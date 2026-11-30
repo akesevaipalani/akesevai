@@ -336,11 +336,21 @@ export const fetchApiResult = async (url, options = {}, config = {}) => {
       });
       if (timeoutId) clearTimeout(timeoutId);
 
+      const rawContentType = typeof res.headers?.get === 'function'
+        ? String(res.headers.get('content-type') || '')
+        : (typeof res.headers?.['content-type'] === 'string' ? res.headers['content-type'] : '');
+      const contentType = rawContentType.trim().toLowerCase();
+      const isNonJsonContentType = Boolean(contentType && !contentType.includes('json'));
+
       let data = null;
-      try {
-        data = await res.json();
-      } catch (e) {
-        data = null;
+      let jsonParseFailed = false;
+      if (!isNonJsonContentType) {
+        try {
+          data = await res.json();
+        } catch (e) {
+          data = null;
+          jsonParseFailed = true;
+        }
       }
 
       if (!res.ok) {
@@ -358,10 +368,29 @@ export const fetchApiResult = async (url, options = {}, config = {}) => {
           code: classified.code,
           message: classified.message,
           data,
+          malformedResponse: false,
           needsAdminReview: Boolean(data?.needsAdminReview),
           timedOut: false,
           networkError: false,
           retryable: classified.retryable
+        };
+      }
+
+      // M-201: Never treat HTTP 200 HTML/non-JSON or unparseable JSON as valid empty data
+      if (isNonJsonContentType || jsonParseFailed) {
+        return {
+          ok: false,
+          status: res.status,
+          code: 'MALFORMED_JSON_RESPONSE',
+          message: isNonJsonContentType
+            ? 'Server returned a non-JSON response instead of valid JSON.'
+            : 'Server returned a malformed JSON response.',
+          data: null,
+          malformedResponse: true,
+          needsAdminReview: false,
+          timedOut: false,
+          networkError: false,
+          retryable: true
         };
       }
 
@@ -371,6 +400,7 @@ export const fetchApiResult = async (url, options = {}, config = {}) => {
         code: 'OK',
         message: '',
         data,
+        malformedResponse: false,
         needsAdminReview: false,
         timedOut: false,
         networkError: false,
@@ -900,12 +930,110 @@ export const subscribeDeletedCustomersMongo = (callback, intervalMs = 30000) => 
 
 // --- NOTIFICATIONS & BANKING EXAM RECRUITMENT ---
 
-export const fetchNotificationsMongo = async (category = 'all', status = 'all') => {
+export function normalizeAdminMutationResult(result, fallbackMessage = 'Request failed.') {
+  if (!result) {
+    return {
+      success: false,
+      status: 0,
+      code: 'EMPTY_RESPONSE',
+      error: 'EMPTY_RESPONSE',
+      message: fallbackMessage,
+      reasons: [],
+      authExpired: false,
+      networkError: true
+    };
+  }
+  if (!result.ok) {
+    const rawData = result.data && typeof result.data === 'object' ? result.data : null;
+    const reasons = Array.isArray(rawData?.reasons)
+      ? rawData.reasons.filter((r) => typeof r === 'string' && r.trim().length > 0).map((r) => r.trim().slice(0, 100))
+      : [];
+    const isAuthError = result.status === 401 || result.status === 403;
+    const safeMessage = isAuthError
+      ? (rawData?.message || 'Admin session expired or permission denied.')
+      : (rawData?.message || result.message || fallbackMessage);
+    return {
+      success: false,
+      status: result.status,
+      code: String(rawData?.error || rawData?.code || result.code || `HTTP_${result.status}`),
+      error: String(rawData?.error || result.code || `HTTP_${result.status}`),
+      message: String(safeMessage).replace(/[\u0000-\u001F\u007F]/g, ' ').trim().slice(0, 300),
+      reasons,
+      authExpired: isAuthError,
+      networkError: Boolean(result.networkError || result.timedOut)
+    };
+  }
+  if (result.data && typeof result.data === 'object') {
+    return {
+      ...result.data,
+      success: result.data.success === true,
+      status: result.status
+    };
+  }
+  return {
+    success: false,
+    status: result.status,
+    code: 'INVALID_RESPONSE',
+    error: 'INVALID_RESPONSE',
+    message: fallbackMessage,
+    reasons: [],
+    authExpired: false,
+    networkError: false
+  };
+}
+
+function buildNotificationsQueryString(category = 'all', status = 'all', options = {}) {
   const params = new URLSearchParams();
   if (category && category !== 'all') params.append('category', category);
   if (status && status !== 'all') params.append('status', status);
-  const queryStr = params.toString() ? `?${params.toString()}` : '';
+  if (options?.includeExpired === true) params.append('includeExpired', 'true');
+  if (options?.includePending === true) params.append('includePending', 'true');
+  if (options?.adminView === true) params.append('adminView', 'true');
+  return params.toString() ? `?${params.toString()}` : '';
+}
+
+export const fetchNotificationsMongo = async (category = 'all', status = 'all', options = {}) => {
+  const queryStr = buildNotificationsQueryString(category, status, options);
   return (await fetchJson(`${API_BASE_URL}/notifications${queryStr}`)) || [];
+};
+
+export const fetchNotificationsResultMongo = async (category = 'all', status = 'all', options = {}) => {
+  const queryStr = buildNotificationsQueryString(category, status, options);
+  const res = await fetchApiResult(`${API_BASE_URL}/notifications${queryStr}`, {}, { timeoutMs: 20000, retries: 0 });
+  if (!res || !res.ok) {
+    return {
+      ok: false,
+      status: Number(res?.status || 0),
+      code: res?.code || 'NETWORK_ERROR',
+      message: res?.message || 'Failed to fetch notifications.',
+      authExpired: res?.status === 401 || res?.status === 403,
+      networkError: Boolean(!res || res.networkError || res.timedOut),
+      malformedResponse: Boolean(res?.malformedResponse),
+      notifications: []
+    };
+  }
+  if (!Array.isArray(res.data)) {
+    return {
+      ok: false,
+      status: res.status,
+      code: 'MALFORMED_JSON_RESPONSE',
+      message: 'Server returned an unexpected notifications payload.',
+      authExpired: false,
+      networkError: false,
+      malformedResponse: true,
+      notifications: []
+    };
+  }
+  return {
+    ok: true,
+    status: res.status,
+    code: 'OK',
+    message: '',
+    authExpired: false,
+    networkError: false,
+    malformedResponse: false,
+    notifications: res.data
+  };
 };
 
 export const syncBankingNotificationsMongo = async () => {
@@ -917,13 +1045,27 @@ export const syncBankingNotificationsMongo = async () => {
 };
 
 export const saveNotificationMongo = async (notifData) => {
-  if (!notifData) return null;
-  const res = await fetchJson(`${API_BASE_URL}/notifications`, {
+  if (!notifData) {
+    return {
+      success: false,
+      status: 400,
+      code: 'MISSING_PAYLOAD',
+      error: 'MISSING_PAYLOAD',
+      message: 'Notification payload is required.',
+      reasons: [],
+      authExpired: false,
+      networkError: false
+    };
+  }
+  const result = await fetchApiResult(`${API_BASE_URL}/notifications`, {
     method: 'POST',
     body: JSON.stringify(notifData)
-  });
-  try { window.dispatchEvent(new CustomEvent('akesevai-data-changed', { detail: { type: 'notification', id: notifData.id } })); } catch (e) {}
-  return res;
+  }, { timeoutMs: 20000, retries: 0 });
+  const normalized = normalizeAdminMutationResult(result, 'Failed to save notification.');
+  if (normalized.success) {
+    try { window.dispatchEvent(new CustomEvent('akesevai-data-changed', { detail: { type: 'notification', id: notifData.id } })); } catch (e) {}
+  }
+  return normalized;
 };
 
 export const deleteNotificationMongo = async (id) => {
@@ -935,12 +1077,23 @@ export const deleteNotificationMongo = async (id) => {
   return Boolean(res?.success);
 };
 
-export const subscribeNotificationsMongo = (callback, intervalMs = 300000) => {
+export const subscribeNotificationsMongo = (callback, intervalMs = 300000, options = {}) => {
   let isMounted = true;
+  let pollSeq = 0;
   const poll = async () => {
     if (!isMounted) return;
-    const data = await fetchNotificationsMongo('all', 'all');
-    if (data && callback && isMounted) callback(data);
+    const mySeq = ++pollSeq;
+    const startedAt = Date.now();
+    const pollGeneration = typeof options?.onPollStart === 'function' ? options.onPollStart() : mySeq;
+    if (options?.detailed === true) {
+      const result = await fetchNotificationsResultMongo('all', 'all', options);
+      if (callback && isMounted && mySeq === pollSeq) {
+        callback({ ...result, _startedAt: startedAt, _generation: pollGeneration });
+      }
+      return;
+    }
+    const data = await fetchNotificationsMongo('all', 'all', options);
+    if (data && callback && isMounted && mySeq === pollSeq) callback(data);
   };
   poll();
   const timer = setInterval(poll, intervalMs);
@@ -948,6 +1101,177 @@ export const subscribeNotificationsMongo = (callback, intervalMs = 300000) => {
     isMounted = false;
     clearInterval(timer);
   };
+};
+
+function normalizeAdminQueueResult(result, fallbackMessage = 'Failed to load admin queue.') {
+  if (!result || !result.ok) {
+    const status = Number(result?.status || 0);
+    const isAuthError = status === 401 || status === 403;
+    const rawData = result?.data && typeof result.data === 'object' ? result.data : null;
+    const safeMessage = isAuthError
+      ? (rawData?.message || 'Admin session expired or permission denied.')
+      : (rawData?.message || result?.message || fallbackMessage);
+    return {
+      ok: false,
+      success: false,
+      status,
+      code: String(rawData?.error || rawData?.code || result?.code || (status ? `HTTP_${status}` : 'NETWORK_ERROR')),
+      message: String(safeMessage).replace(/[\u0000-\u001F\u007F]/g, ' ').trim().slice(0, 300),
+      authExpired: isAuthError,
+      networkError: Boolean(!result || result.networkError || result.timedOut),
+      malformedResponse: Boolean(result?.malformedResponse),
+      notifications: []
+    };
+  }
+  const rawData = result.data;
+  // M-201: Require a valid JSON object containing a notifications array; never treat malformed payload as empty queue
+  if (!rawData || typeof rawData !== 'object' || Array.isArray(rawData) || !Array.isArray(rawData.notifications)) {
+    return {
+      ok: false,
+      success: false,
+      status: result.status,
+      code: 'MALFORMED_JSON_RESPONSE',
+      message: 'Server returned an invalid or malformed queue payload.',
+      authExpired: false,
+      networkError: false,
+      malformedResponse: true,
+      notifications: []
+    };
+  }
+  const list = rawData.notifications;
+  return {
+    ok: true,
+    success: true,
+    status: result.status,
+    code: 'OK',
+    message: '',
+    authExpired: false,
+    networkError: false,
+    malformedResponse: false,
+    notifications: list,
+    count: typeof rawData.count === 'number' ? rawData.count : list.length,
+    totalPending: typeof rawData.totalPending === 'number' ? rawData.totalPending : list.length
+  };
+}
+
+export const fetchPendingNotificationsResultMongo = async () => {
+  const res = await fetchApiResult(`${API_BASE_URL}/notifications/pending`, {}, { timeoutMs: 20000, retries: 0 });
+  return normalizeAdminQueueResult(res, 'Failed to load pending review queue.');
+};
+
+export const fetchQuarantinedNotificationsResultMongo = async () => {
+  const res = await fetchApiResult(`${API_BASE_URL}/notifications/quarantined`, {}, { timeoutMs: 20000, retries: 0 });
+  return normalizeAdminQueueResult(res, 'Failed to load quarantined notifications.');
+};
+
+export const fetchRejectedNotificationsResultMongo = async () => {
+  const res = await fetchApiResult(`${API_BASE_URL}/notifications/rejected`, {}, { timeoutMs: 20000, retries: 0 });
+  return normalizeAdminQueueResult(res, 'Failed to load rejected notifications.');
+};
+
+export const fetchIngestionStatusResultMongo = async () => {
+  const res = await fetchApiResult(`${API_BASE_URL}/notifications/ingestion-status`, {}, { timeoutMs: 20000, retries: 0 });
+  if (!res || !res.ok) {
+    const status = Number(res?.status || 0);
+    const isAuthError = status === 401 || status === 403;
+    const rawData = res?.data && typeof res.data === 'object' ? res.data : null;
+    const safeMessage = isAuthError
+      ? (rawData?.message || 'Admin session expired or permission denied.')
+      : (rawData?.message || res?.message || 'Failed to load ingestion status telemetry.');
+    return {
+      ok: false,
+      success: false,
+      status,
+      code: String(rawData?.error || rawData?.code || res?.code || (status ? `HTTP_${status}` : 'NETWORK_ERROR')),
+      message: String(safeMessage).replace(/[\u0000-\u001F\u007F]/g, ' ').trim().slice(0, 300),
+      authExpired: isAuthError,
+      networkError: Boolean(!res || res.networkError || res.timedOut),
+      malformedResponse: Boolean(res?.malformedResponse),
+      telemetry: null
+    };
+  }
+  const telemetry = res.data && typeof res.data === 'object' && !Array.isArray(res.data) && res.data.status === 'ok' ? res.data : null;
+  return {
+    ok: Boolean(telemetry),
+    success: Boolean(telemetry),
+    status: res.status,
+    code: telemetry ? 'OK' : 'INVALID_TELEMETRY',
+    message: telemetry ? '' : 'Invalid telemetry response.',
+    authExpired: false,
+    networkError: false,
+    malformedResponse: !telemetry,
+    telemetry
+  };
+};
+
+export const approveNotificationResultMongo = async (id) => {
+  if (!id) {
+    return {
+      success: false,
+      status: 400,
+      code: 'MISSING_ID',
+      error: 'MISSING_ID',
+      message: 'Notification ID is required.',
+      reasons: [],
+      authExpired: false,
+      networkError: false
+    };
+  }
+  const result = await fetchApiResult(`${API_BASE_URL}/notifications/${encodeURIComponent(id)}/approve`, {
+    method: 'POST'
+  }, { timeoutMs: 20000, retries: 0 });
+  const normalized = normalizeAdminMutationResult(result, 'Failed to approve notification.');
+  if (normalized.success) {
+    try { window.dispatchEvent(new CustomEvent('akesevai-data-changed', { detail: { type: 'notification', id, action: 'approve' } })); } catch (e) {}
+  }
+  return normalized;
+};
+
+export const deleteNotificationResultMongo = async (id) => {
+  if (!id) {
+    return {
+      success: false,
+      status: 400,
+      code: 'MISSING_ID',
+      error: 'MISSING_ID',
+      message: 'Notification ID is required.',
+      reasons: [],
+      authExpired: false,
+      networkError: false
+    };
+  }
+  const result = await fetchApiResult(`${API_BASE_URL}/notifications/${encodeURIComponent(id)}`, {
+    method: 'DELETE'
+  }, { timeoutMs: 20000, retries: 0 });
+  const normalized = normalizeAdminMutationResult(result, 'Failed to delete notification.');
+  if (normalized.success) {
+    try { window.dispatchEvent(new CustomEvent('akesevai-data-changed', { detail: { type: 'notification', id, action: 'delete' } })); } catch (e) {}
+  }
+  return normalized;
+};
+
+export const rejectNotificationResultMongo = async (id, reason = '') => {
+  if (!id) {
+    return {
+      success: false,
+      status: 400,
+      code: 'MISSING_ID',
+      error: 'MISSING_ID',
+      message: 'Notification ID is required.',
+      reasons: [],
+      authExpired: false,
+      networkError: false
+    };
+  }
+  const result = await fetchApiResult(`${API_BASE_URL}/notifications/${encodeURIComponent(id)}/reject`, {
+    method: 'POST',
+    body: JSON.stringify(reason ? { reason } : {})
+  }, { timeoutMs: 20000, retries: 0 });
+  const normalized = normalizeAdminMutationResult(result, 'Failed to reject notification.');
+  if (normalized.success) {
+    try { window.dispatchEvent(new CustomEvent('akesevai-data-changed', { detail: { type: 'notification', id, action: 'reject' } })); } catch (e) {}
+  }
+  return normalized;
 };
 
 export const fetchPendingNotificationsMongo = async () => {
@@ -960,6 +1284,35 @@ export const fetchQuarantinedNotificationsMongo = async () => {
   return res?.notifications || [];
 };
 
+export const fetchRejectedNotificationsMongo = async () => {
+  const res = await fetchJson(`${API_BASE_URL}/notifications/rejected`);
+  return res?.notifications || [];
+};
+
+export const resolveQuarantinedEvidenceMongo = async (id, payload) => {
+  if (!id) {
+    return {
+      success: false,
+      status: 400,
+      code: 'MISSING_ID',
+      error: 'MISSING_ID',
+      message: 'Notification ID is required.',
+      reasons: [],
+      authExpired: false,
+      networkError: false
+    };
+  }
+  const result = await fetchApiResult(`${API_BASE_URL}/notifications/${encodeURIComponent(id)}/resolve-evidence`, {
+    method: 'POST',
+    body: JSON.stringify(payload || {})
+  }, { timeoutMs: 20000, retries: 0 });
+  const normalized = normalizeAdminMutationResult(result, 'Quarantine remediation failed.');
+  if (normalized.success) {
+    try { window.dispatchEvent(new CustomEvent('akesevai-data-changed', { detail: { type: 'notification', id, action: 'resolve-evidence' } })); } catch (e) {}
+  }
+  return normalized;
+};
+
 export const fetchNotificationRevisionsMongo = async (id) => {
   if (!id) return null;
   return await fetchJson(`${API_BASE_URL}/notifications/${encodeURIComponent(id)}/revisions`);
@@ -967,10 +1320,12 @@ export const fetchNotificationRevisionsMongo = async (id) => {
 
 export const approveNotificationMongo = async (id) => {
   if (!id) return null;
-  const res = await fetchJson(`${API_BASE_URL}/notifications/${id}/approve`, {
+  const res = await fetchJson(`${API_BASE_URL}/notifications/${encodeURIComponent(id)}/approve`, {
     method: 'POST'
   });
-  try { window.dispatchEvent(new CustomEvent('akesevai-data-changed', { detail: { type: 'notification', id, action: 'approve' } })); } catch (e) {}
+  if (res?.success) {
+    try { window.dispatchEvent(new CustomEvent('akesevai-data-changed', { detail: { type: 'notification', id, action: 'approve' } })); } catch (e) {}
+  }
   return res;
 };
 

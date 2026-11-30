@@ -3,7 +3,8 @@ import {
   enrichNotificationWithDateStatus,
   getKolkataToday,
   getNotificationUiLabels,
-  normalizeLanguage
+  normalizeLanguage,
+  resolveSafeNotificationCardLink
 } from '../utils/notificationDateHelper';
 
 export default function NotificationCard({ notification, lang }) {
@@ -21,9 +22,20 @@ export default function NotificationCard({ notification, lang }) {
 
   const title = notification.service || notification.title || 'Official Notification';
   const org = notification.organization || notification.english || 'Government of India / Tamil Nadu';
-  const linkHref = enriched.canShowApplyCta
-    ? notification.applyLink
-    : (notification.detailsLink || notification.href || notification.applyLink || '#');
+  // M-204 / L-221: Strictly separate Apply CTA resolution from Official Details link resolution;
+  // only valid HTTPS URLs become clickable and unverified applyLink NEVER falls back as detailsLink.
+  const applyLinkResolution = enriched.canShowApplyCta
+    ? resolveSafeNotificationCardLink(notification, enriched)
+    : { href: '', isClickable: false };
+  const detailsLinkResolution = resolveSafeNotificationCardLink(notification, { ...enriched, canShowApplyCta: false });
+  const canRenderApplyAnchor = Boolean(enriched.canShowApplyCta && applyLinkResolution.isClickable);
+  const safeLinkHref = canRenderApplyAnchor ? applyLinkResolution.href : detailsLinkResolution.href;
+  const hasSafeLink = canRenderApplyAnchor ? applyLinkResolution.isClickable : detailsLinkResolution.isClickable;
+  const nonApplyLabel = appStatus.isExpired
+    ? ui.cardClosedRefLink
+    : (enriched.applyCtaState === 'NEEDS_REVIEW_DISABLED' && enriched.adminVerificationStatus?.label
+      ? enriched.adminVerificationStatus.label
+      : (enriched.needsAdminReview ? ui.cardReviewRefLink : ui.cardOfficialRefLink));
 
   return (
     <article
@@ -100,23 +112,30 @@ export default function NotificationCard({ notification, lang }) {
 
       {notification.text && <small style={{ display: 'block', color: '#64748b', margin: '6px 0' }}>{notification.text}</small>}
 
-      {enriched.canShowApplyCta ? (
-        <a className="card-link" href={linkHref} target="_blank" rel="noopener noreferrer" style={{ marginTop: '8px' }}>
+      {canRenderApplyAnchor ? (
+        <a className="card-link" href={safeLinkHref} target="_blank" rel="noopener noreferrer" style={{ marginTop: '8px' }}>
           {ui.applyNowCardLink} <ExternalLink size={14} />
         </a>
-      ) : (
+      ) : hasSafeLink ? (
         <a
           className="card-link"
-          href={linkHref}
+          href={safeLinkHref}
           target="_blank"
           rel="noopener noreferrer"
           style={{ marginTop: '8px', color: '#475569' }}
         >
-          {appStatus.isExpired
-            ? ui.cardClosedRefLink
-            : (enriched.needsAdminReview ? ui.cardReviewRefLink : ui.cardOfficialRefLink)}{' '}
+          {nonApplyLabel}{' '}
           <ExternalLink size={14} />
         </a>
+      ) : (
+        <span
+          className="card-link"
+          aria-disabled="true"
+          data-unsafe-link-blocked="true"
+          style={{ marginTop: '8px', color: '#64748b', cursor: 'not-allowed', opacity: 0.85, textDecoration: 'none' }}
+        >
+          {nonApplyLabel}
+        </span>
       )}
     </article>
   );

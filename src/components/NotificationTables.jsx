@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import {
   BriefcaseBusiness,
   CalendarDays,
@@ -30,19 +30,25 @@ import {
   Hourglass,
   CheckCircle,
   XCircle,
-  Info
+  Info,
+  Pencil,
+  History
 } from 'lucide-react';
 import {
   fetchNotificationsCloud,
+  fetchNotificationsResultCloud,
   saveNotificationCloud,
-  deleteNotificationCloud,
+  deleteNotificationResultCloud,
   syncBankingNotificationsCloud,
   subscribeNotificationsCloud,
-  fetchPendingNotificationsCloud,
-  fetchQuarantinedNotificationsCloud,
-  fetchIngestionStatusCloud,
-  approveNotificationCloud,
-  rejectNotificationCloud,
+  fetchPendingNotificationsResultCloud,
+  fetchQuarantinedNotificationsResultCloud,
+  fetchRejectedNotificationsResultCloud,
+  resolveQuarantinedEvidenceCloud,
+  fetchNotificationRevisionsCloud,
+  fetchIngestionStatusResultCloud,
+  approveNotificationResultCloud,
+  rejectNotificationResultCloud,
   triggerIngestionJobCloud
 } from '../utils/dataService';
 import { INITIAL_NOTIFICATIONS } from '../data/initialNotifications';
@@ -55,7 +61,35 @@ import {
   enrichNotificationWithDateStatus,
   parseDateToComponents,
   getNotificationUiLabels,
-  normalizeLanguage
+  normalizeLanguage,
+  isSafeHttpUrl,
+  isSafeHttpsUrl,
+  isSafePdfPathnameUrl,
+  isGenericRootHomepage,
+  isGenericNoticeListingUrl,
+  evaluateDirectApplyUrlPolicy,
+  evaluateOfficialNoticeDetailsUrlPolicy,
+  deduplicateNotificationsById,
+  formatVerificationReason,
+  formatVerificationReasonsList,
+  formatAdminMutationError,
+  syncLegacyGenericDetailsLink,
+  resolveModalNotificationCategory,
+  computeAdminDashboardCounts,
+  createRequestVersionTracker,
+  createInFlightActionLock,
+  createAdminSyncSession,
+  applyPublishedPollResponse,
+  executeAdminPublishedRefresh,
+  commitAdminQueuesResult,
+  commitApprovedNotification,
+  commitRejectedNotification,
+  commitDeletedNotification,
+  commitSavedNotification,
+  commitRemediatedQuarantine,
+  executeAdminManualSync,
+  executeAdminIngestionRun,
+  resolveNotificationDateForSave
 } from '../utils/notificationDateHelper';
 
 export function normalizeCategory(cat) {
@@ -92,19 +126,22 @@ const CATEGORY_CONFIG = {
 };
 
 export default function NotificationTables({ forceAdmin, lang = 'ta' }) {
+  const isAdmin = forceAdmin === true;
   const resolvedLang = normalizeLanguage(lang);
   const ui = getNotificationUiLabels(resolvedLang);
   const [query, setQuery] = useState('');
   const [activeCategory, setActiveCategory] = useState('all');
   const [statusFilter, setStatusFilter] = useState('all'); // 'all' | 'active_app' | 'upcoming_exams' | 'app_closed' | 'exam_completed' | 'updates'
   const [autoHideExpired, setAutoHideExpired] = useState(false);
-  const [notifications, setNotifications] = useState(INITIAL_NOTIFICATIONS);
+  // H-1: Never seed Admin mode with static INITIAL_NOTIFICATIONS — load real backend DB records instead
+  const [notifications, setNotifications] = useState(() => (isAdmin ? [] : INITIAL_NOTIFICATIONS));
+  const [isLoadingNotifications, setIsLoadingNotifications] = useState(() => isAdmin);
+  const [notificationsFetchError, setNotificationsFetchError] = useState(null);
   const [isSyncing, setIsSyncing] = useState(false);
   const [syncMessage, setSyncMessage] = useState('');
 
-  // Admin Add Modal State
-  const [showAddModal, setShowAddModal] = useState(false);
-  const [formData, setFormData] = useState({
+  const EMPTY_FORM = {
+    id: '',
     category: 'banking',
     organization: '',
     service: '',
@@ -115,35 +152,114 @@ export default function NotificationTables({ forceAdmin, lang = 'ta' }) {
     openingDate: '',
     closingDate: '',
     examDate: '',
+    notificationDate: '',
     applicationFee: '₹100',
+    officialNotificationNumber: '',
+    officialPdfUrl: '',
+    officialNotificationUrl: '',
     detailsLink: '',
     applyLink: '',
-    importantDetails: ''
-  });
+    importantDetails: '',
+    auditNote: '',
+    ingestionStatus: 'published'
+  };
 
-  const isAdmin = forceAdmin === true;
+  // Admin Create / Edit & Verify / Quarantine Remediation Modal State
+  const [showAddModal, setShowAddModal] = useState(false);
+  const [modalMode, setModalMode] = useState('create'); // 'create' | 'edit' | 'remediate'
+  const [editingNotification, setEditingNotification] = useState(null);
+  const [confirmRemediation, setConfirmRemediation] = useState(false);
+  const [modalSubmitError, setModalSubmitError] = useState('');
+  const [modalSubmitReasons, setModalSubmitReasons] = useState([]);
+  const [isSavingModal, setIsSavingModal] = useState(false);
+  const [formData, setFormData] = useState(EMPTY_FORM);
+
   const today = useMemo(() => getKolkataToday(), []);
 
-  // Admin Ingestion, Quarantine & Telemetry States
+  // Admin Ingestion, Quarantine, Rejected & Telemetry States (H-R1 / M-R1)
   const [pendingNotifications, setPendingNotifications] = useState([]);
   const [quarantinedNotifications, setQuarantinedNotifications] = useState([]);
+  const [rejectedNotifications, setRejectedNotifications] = useState([]);
+  const [queueStates, setQueueStates] = useState(() => ({
+    pending: { status: isAdmin ? 'loading' : 'idle', authExpired: false, error: '' },
+    quarantined: { status: isAdmin ? 'loading' : 'idle', authExpired: false, error: '' },
+    rejected: { status: isAdmin ? 'loading' : 'idle', authExpired: false, error: '' },
+    telemetry: { status: isAdmin ? 'loading' : 'idle', authExpired: false, error: '' }
+  }));
+  const [adminActionError, setAdminActionError] = useState('');
   const [showPendingQueue, setShowPendingQueue] = useState(false);
   const [showQuarantineQueue, setShowQuarantineQueue] = useState(false);
+  const [showRejectedQueue, setShowRejectedQueue] = useState(false);
   const [showTelemetryPanel, setShowTelemetryPanel] = useState(false);
   const [ingestionTelemetry, setIngestionTelemetry] = useState(null);
   const [ingestionReport, setIngestionReport] = useState(null);
+  const [expandedAuditId, setExpandedAuditId] = useState(null);
+  const [auditDetailsById, setAuditDetailsById] = useState({});
+  // M-202 / M-222: Unified generation-based sync session (published + queues) & per-item in-flight action lock
+  const requestTrackerRef = useRef(null);
+  if (!requestTrackerRef.current) {
+    requestTrackerRef.current = createRequestVersionTracker();
+  }
+  const actionLockRef = useRef(null);
+  if (!actionLockRef.current) {
+    actionLockRef.current = createInFlightActionLock();
+  }
+  const syncSessionRef = useRef(null);
+  if (!syncSessionRef.current) {
+    syncSessionRef.current = createAdminSyncSession({
+      tracker: requestTrackerRef.current,
+      actionLock: actionLockRef.current
+    });
+  }
+  const [inFlightActions, setInFlightActions] = useState({});
 
-  const loadAdminIngestionQueues = () => {
-    if (!isAdmin) return;
-    fetchPendingNotificationsCloud().then((data) => {
-      if (Array.isArray(data)) setPendingNotifications(data);
-    }).catch(() => {});
-    fetchQuarantinedNotificationsCloud().then((data) => {
-      if (Array.isArray(data)) setQuarantinedNotifications(data);
-    }).catch(() => {});
-    fetchIngestionStatusCloud().then((status) => {
-      if (status && status.status === 'ok') setIngestionTelemetry(status);
-    }).catch(() => {});
+  // M-222: Ensure clean mount/unmount lifecycle so no async response updates state after unmount
+  useEffect(() => {
+    syncSessionRef.current = createAdminSyncSession({
+      tracker: requestTrackerRef.current,
+      actionLock: actionLockRef.current
+    });
+    return () => {
+      syncSessionRef.current.dispose();
+    };
+  }, []);
+
+  const loadAdminIngestionQueues = async () => {
+    if (!isAdmin || syncSessionRef.current.isDisposed()) return { applied: false };
+    const reqVersion = syncSessionRef.current.beginQueuesRequest();
+    setQueueStates({
+      pending: { status: 'loading', authExpired: false, error: '' },
+      quarantined: { status: 'loading', authExpired: false, error: '' },
+      rejected: { status: 'loading', authExpired: false, error: '' },
+      telemetry: { status: 'loading', authExpired: false, error: '' }
+    });
+
+    const [pendingRes, quarantinedRes, rejectedRes, telemetryRes] = await Promise.all([
+      fetchPendingNotificationsResultCloud().catch((err) => ({ ok: false, networkError: true, message: err?.message })),
+      fetchQuarantinedNotificationsResultCloud().catch((err) => ({ ok: false, networkError: true, message: err?.message })),
+      fetchRejectedNotificationsResultCloud().catch((err) => ({ ok: false, networkError: true, message: err?.message })),
+      fetchIngestionStatusResultCloud().catch((err) => ({ ok: false, networkError: true, message: err?.message }))
+    ]);
+
+    // M-202 / M-222: Ignore stale or post-unmount queue responses if a newer refresh or mutation invalidated this generation
+    if (syncSessionRef.current.isDisposed() || !requestTrackerRef.current.isLatest('queues', reqVersion)) {
+      return { applied: false };
+    }
+
+    return commitAdminQueuesResult({
+      session: syncSessionRef.current,
+      reqVersion,
+      pendingRes,
+      quarantinedRes,
+      rejectedRes,
+      telemetryRes,
+      lang: resolvedLang,
+      setPendingNotifications,
+      setQuarantinedNotifications,
+      setRejectedNotifications,
+      setIngestionTelemetry,
+      setQueueStates
+    });
   };
 
   // Load pending, quarantined, and source health telemetry when in Admin Mode
@@ -151,28 +267,67 @@ export default function NotificationTables({ forceAdmin, lang = 'ta' }) {
     loadAdminIngestionQueues();
   }, [isAdmin]);
 
+  const refreshAdminNotifications = async () => {
+    if (!isAdmin) return;
+    await executeAdminPublishedRefresh({
+      session: syncSessionRef.current,
+      fetchNotificationsResult: () => fetchNotificationsResultCloud('all', 'all', { includeExpired: true, adminView: true }),
+      lang: resolvedLang,
+      setNotifications,
+      setNotificationsFetchError,
+      setIsLoadingNotifications,
+      setAdminActionError
+    });
+  };
+
+  const refreshAllAdminData = async () => {
+    await Promise.all([refreshAdminNotifications(), loadAdminIngestionQueues()]);
+  };
+
   const handleApprovePending = async (id) => {
+    // M-202: Synchronous per-item in-flight lock blocks rapid duplicate Approve clicks
+    if (!actionLockRef.current.tryAcquire(id, 'approve')) return;
+    setInFlightActions(actionLockRef.current.snapshot());
+    setAdminActionError('');
     try {
-      const res = await approveNotificationCloud(id);
-      if (res?.success) {
-        setPendingNotifications((prev) => prev.filter((p) => p.id !== id));
-        setQuarantinedNotifications((prev) => prev.filter((q) => q.id !== id));
-        const fresh = await fetchNotificationsCloud();
-        if (Array.isArray(fresh) && fresh.length > 0) setNotifications(fresh);
-        setSyncMessage(
-          resolvedLang === 'en'
+      const res = await approveNotificationResultCloud(id);
+      if (syncSessionRef.current.isDisposed()) return;
+      if (res?.success === true) {
+        await commitApprovedNotification({
+          session: syncSessionRef.current,
+          id,
+          fetchNotificationsResult: () => fetchNotificationsResultCloud('all', 'all', { includeExpired: true, adminView: true }),
+          reloadQueues: loadAdminIngestionQueues,
+          setPendingNotifications,
+          setQuarantinedNotifications,
+          setNotifications,
+          setNotificationsFetchError,
+          setSyncMessage,
+          successMessage: resolvedLang === 'en'
             ? '✅ Notification approved and published to the live board.'
             : '✅ புதிய அறிவிப்பு வெற்றிகரமாக அங்கீகரிக்கப்பட்டு நேரலை தளத்தில் வெளியிடப்பட்டது!'
-        );
+        });
       } else {
-        alert(res?.message || (resolvedLang === 'en' ? 'Approval failed' : 'ஒப்புதல் அளிப்பதில் பிழை'));
+        const formatted = formatAdminMutationError(res, resolvedLang);
+        setAdminActionError(formatted.title);
+        alert(formatted.title);
       }
     } catch (e) {
-      alert((resolvedLang === 'en' ? 'Approval failed: ' : 'ஒப்புதல் அளிப்பதில் பிழை: ') + e.message);
+      if (!syncSessionRef.current.isDisposed()) {
+        const formatted = formatAdminMutationError(e, resolvedLang);
+        setAdminActionError(formatted.title);
+        alert(formatted.title);
+      }
+    } finally {
+      actionLockRef.current.release(id);
+      if (!syncSessionRef.current.isDisposed()) {
+        setInFlightActions(actionLockRef.current.snapshot());
+      }
     }
   };
 
   const handleRejectPending = async (id) => {
+    if (actionLockRef.current.isLocked(id)) return;
     if (
       window.confirm(
         resolvedLang === 'en'
@@ -180,55 +335,78 @@ export default function NotificationTables({ forceAdmin, lang = 'ta' }) {
           : 'இந்த அறிவிப்பை நிராகரிக்க விரும்புகிறீர்களா? (Reject and store in suppression memory?)'
       )
     ) {
+      // M-202: Synchronous per-item in-flight lock blocks rapid duplicate Reject clicks
+      if (!actionLockRef.current.tryAcquire(id, 'reject')) return;
+      setInFlightActions(actionLockRef.current.snapshot());
+      setAdminActionError('');
       try {
-        await rejectNotificationCloud(id);
-        setPendingNotifications((prev) => prev.filter((p) => p.id !== id));
-        setQuarantinedNotifications((prev) => prev.filter((q) => q.id !== id));
-        setSyncMessage(
-          resolvedLang === 'en'
+        // H-R1 Part C / M-202 / M-222: Confirm backend success BEFORE mutating local queue state
+        const res = await rejectNotificationResultCloud(id);
+        if (syncSessionRef.current.isDisposed()) return;
+        if (!res || !res.success) {
+          const formatted = formatAdminMutationError(res, resolvedLang);
+          setAdminActionError(formatted.title);
+          alert(formatted.title);
+          return;
+        }
+        commitRejectedNotification({
+          session: syncSessionRef.current,
+          id,
+          reloadQueues: loadAdminIngestionQueues,
+          setPendingNotifications,
+          setQuarantinedNotifications,
+          setSyncMessage,
+          infoMessage: resolvedLang === 'en'
             ? 'ℹ️ Notification rejected and saved to Rejection Memory.'
             : 'ℹ️ அறிவிப்பு நிராகரிக்கப்பட்டு தற்காலிக நினைவகத்தில் (Rejection Memory) சேமிக்கப்பட்டது.'
-        );
+        });
       } catch (e) {
-        alert((resolvedLang === 'en' ? 'Rejection failed: ' : 'நிராகரிப்பதில் பிழை: ') + e.message);
+        if (!syncSessionRef.current.isDisposed()) {
+          const formatted = formatAdminMutationError(e, resolvedLang);
+          setAdminActionError(formatted.title);
+          alert(formatted.title);
+        }
+      } finally {
+        actionLockRef.current.release(id);
+        if (!syncSessionRef.current.isDisposed()) {
+          setInFlightActions(actionLockRef.current.snapshot());
+        }
       }
     }
   };
 
   const handleRunIngestion = async () => {
     setIsSyncing(true);
+    setAdminActionError('');
     setSyncMessage(
       resolvedLang === 'en'
         ? '⏳ Scanning official portals for new notifications...'
         : '⏳ அனைத்து அரசு தளங்களிலும் புதிய அறிவிப்புகள் தானாகத் தேடப்படுகின்றன (Scanning official sources)...'
     );
     try {
-      const res = await triggerIngestionJobCloud();
-      if (res?.success) {
-        setIngestionReport(res.summary);
-        setSyncMessage(
-          resolvedLang === 'en'
-            ? `✅ Automated scan completed! New: ${res.summary?.newRecordsInserted || 0}, Duplicates skipped: ${res.summary?.duplicatesSkipped || 0}`
-            : `✅ தானியங்கி ஸ்கேன் நிறைவடைந்தது! புதியவை: ${res.summary?.newRecordsInserted || 0}, நகல்கள்: ${res.summary?.duplicatesSkipped || 0}`
-        );
-        loadAdminIngestionQueues();
-        const freshPending = await fetchPendingNotificationsCloud();
-        setPendingNotifications(freshPending || []);
-        if (freshPending && freshPending.length > 0) {
-          setShowPendingQueue(true);
-        }
-      } else {
-        setSyncMessage(
-          resolvedLang === 'en'
-            ? '⚠️ Error running automated scan.'
-            : '⚠️ தானியங்கி ஸ்கேன் செய்வதில் பிழை ஏற்பட்டது.'
-        );
-      }
+      await executeAdminIngestionRun({
+        session: syncSessionRef.current,
+        triggerIngestionJob: () => triggerIngestionJobCloud(),
+        reloadQueues: loadAdminIngestionQueues,
+        lang: resolvedLang,
+        setIngestionReport,
+        setSyncMessage,
+        setShowPendingQueue,
+        setAdminActionError
+      });
     } catch (err) {
-      setSyncMessage((resolvedLang === 'en' ? '⚠️ Scan error: ' : '⚠️ ஸ்கேன் பிழை: ') + err.message);
+      if (!syncSessionRef.current.isDisposed()) {
+        const formatted = formatAdminMutationError(err, resolvedLang);
+        setAdminActionError(formatted.title);
+        setSyncMessage((resolvedLang === 'en' ? '⚠️ Scan error: ' : '⚠️ ஸ்கேன் பிழை: ') + err.message);
+      }
     } finally {
-      setIsSyncing(false);
-      setTimeout(() => setSyncMessage(''), 6000);
+      if (!syncSessionRef.current.isDisposed()) {
+        setIsSyncing(false);
+        setTimeout(() => {
+          if (!syncSessionRef.current.isDisposed()) setSyncMessage('');
+        }, 6000);
+      }
     }
   };
 
@@ -236,19 +414,44 @@ export default function NotificationTables({ forceAdmin, lang = 'ta' }) {
   useEffect(() => {
     let isMounted = true;
 
+    if (isAdmin) {
+      // H-1 / H-R1 / M-222: Admin fetches ALL published DB records under the unified 'published'
+      // generation channel without seed fallback or auto-sync on mount; invalid token fails closed with 401.
+      setIsLoadingNotifications(true);
+      setNotificationsFetchError(null);
+
+      const unsub = subscribeNotificationsCloud((res) => {
+        if (!isMounted) return;
+        applyPublishedPollResponse({
+          session: syncSessionRef.current,
+          res,
+          lang: resolvedLang,
+          setNotifications,
+          setNotificationsFetchError,
+          setIsLoadingNotifications
+        });
+      }, 300000, {
+        includeExpired: true,
+        adminView: true,
+        detailed: true,
+        onPollStart: () => syncSessionRef.current.beginPublishedRequest()
+      });
+
+      return () => {
+        isMounted = false;
+        syncSessionRef.current.invalidatePublished();
+        unsub();
+      };
+    }
+
+    // Public users: exact read-only listing behavior unchanged
+    setIsLoadingNotifications(false);
+    setNotificationsFetchError(null);
     const loadData = async () => {
       try {
         const data = await fetchNotificationsCloud();
         if (isMounted && Array.isArray(data) && data.length > 0) {
           setNotifications(data);
-        } else if (isMounted && isAdmin && (!data || data.length === 0)) {
-          // Only admins trigger master feed sync when DB is empty; public users stay strictly read-only
-          syncBankingNotificationsCloud().then(async () => {
-            const fresh = await fetchNotificationsCloud();
-            if (isMounted && Array.isArray(fresh) && fresh.length > 0) {
-              setNotifications(fresh);
-            }
-          });
         }
       } catch (e) {}
     };
@@ -270,111 +473,372 @@ export default function NotificationTables({ forceAdmin, lang = 'ta' }) {
   const handleManualSync = async () => {
     setIsSyncing(true);
     setSyncMessage('');
+    setAdminActionError('');
     try {
       if (isAdmin) {
-        const res = await syncBankingNotificationsCloud();
-        if (res?.success) {
-          setSyncMessage(ui.syncSuccessAdmin(res.count));
-        }
+        await executeAdminManualSync({
+          session: syncSessionRef.current,
+          syncBankingNotifications: () => syncBankingNotificationsCloud(),
+          fetchNotificationsResult: () => fetchNotificationsResultCloud('all', 'all', { includeExpired: true, adminView: true }),
+          reloadQueues: loadAdminIngestionQueues,
+          lang: resolvedLang,
+          formatSyncSuccess: ui.syncSuccessAdmin,
+          setSyncMessage,
+          setNotifications,
+          setNotificationsFetchError
+        });
       } else {
         // Public users strictly use read-only GET /api/notifications (zero 403 write calls)
         setSyncMessage(ui.syncSuccessPublic);
-      }
-      const fresh = await fetchNotificationsCloud();
-      if (Array.isArray(fresh) && fresh.length > 0) {
-        setNotifications(fresh);
+        const fresh = await fetchNotificationsCloud();
+        if (!syncSessionRef.current.isDisposed() && Array.isArray(fresh) && fresh.length > 0) {
+          setNotifications(fresh);
+        }
       }
     } catch (err) {
-      setSyncMessage(ui.syncError);
+      if (!syncSessionRef.current.isDisposed()) {
+        setSyncMessage(ui.syncError);
+      }
     } finally {
-      setIsSyncing(false);
-      setTimeout(() => setSyncMessage(''), 4500);
+      if (!syncSessionRef.current.isDisposed()) {
+        setIsSyncing(false);
+        setTimeout(() => {
+          if (!syncSessionRef.current.isDisposed()) setSyncMessage('');
+        }, 4500);
+      }
     }
   };
 
   const handleDeleteNotification = async (id) => {
+    if (actionLockRef.current.isLocked(id)) return;
     if (window.confirm(ui.deleteConfirm)) {
-      await deleteNotificationCloud(id);
-      setNotifications((prev) => prev.filter((n) => n.id !== id));
+      // M-202: Synchronous per-item in-flight lock blocks rapid duplicate Delete clicks
+      if (!actionLockRef.current.tryAcquire(id, 'delete')) return;
+      setInFlightActions(actionLockRef.current.snapshot());
+      setAdminActionError('');
+      try {
+        // H-R1 Part C / M-202 / M-222: Confirm backend success BEFORE removing from local list
+        const res = await deleteNotificationResultCloud(id);
+        if (syncSessionRef.current.isDisposed()) return;
+        if (!res || !res.success) {
+          const formatted = formatAdminMutationError(res, resolvedLang);
+          setAdminActionError(formatted.title);
+          alert(formatted.title);
+          return;
+        }
+        commitDeletedNotification({
+          session: syncSessionRef.current,
+          id,
+          reloadQueues: loadAdminIngestionQueues,
+          setNotifications
+        });
+      } catch (err) {
+        if (!syncSessionRef.current.isDisposed()) {
+          const formatted = formatAdminMutationError(err, resolvedLang);
+          setAdminActionError(formatted.title);
+          alert(formatted.title);
+        }
+      } finally {
+        actionLockRef.current.release(id);
+        if (!syncSessionRef.current.isDisposed()) {
+          setInFlightActions(actionLockRef.current.snapshot());
+        }
+      }
     }
   };
 
-  // Form Validation Preview for Admin
+  const openCreateModal = () => {
+    setModalMode('create');
+    setEditingNotification(null);
+    setConfirmRemediation(false);
+    setModalSubmitError('');
+    setModalSubmitReasons([]);
+    setFormData(EMPTY_FORM);
+    setShowAddModal(true);
+  };
+
+  const populateModalFromItem = (item, mode) => {
+    setModalMode(mode);
+    setEditingNotification(item);
+    setConfirmRemediation(false);
+    setModalSubmitError('');
+    setModalSubmitReasons([]);
+    setFormData({
+      id: item.id || '',
+      // L-1: Map 'other' and unknown legacy categories explicitly to 'other' (never silently snapping to 'banking')
+      category: resolveModalNotificationCategory(item.category, normalizeCategory),
+      organization: item.organization || '',
+      service: item.service || '',
+      postName: item.postName || '',
+      qualification: item.qualification || '',
+      ageLimit: item.ageLimit || '18 - 30 Years',
+      posts: item.posts || '',
+      openingDate: item.openingDate || '',
+      closingDate: item.closingDate || '',
+      examDate: item.examDate || '',
+      notificationDate: item.notificationDate || '',
+      applicationFee: item.applicationFee || '',
+      officialNotificationNumber: item.officialNotificationNumber || item.notificationNo || '',
+      // L-202: Strict URL pathname PDF detection (never match query-string ?file=notice.pdf)
+      officialPdfUrl: item.officialPdfUrl || (isSafePdfPathnameUrl(item.detailsLink) ? item.detailsLink : ''),
+      officialNotificationUrl: item.officialNotificationUrl || '',
+      detailsLink: item.detailsLink || '',
+      applyLink: item.applyLink || '',
+      importantDetails: item.importantDetails || '',
+      auditNote: item.auditNote || '',
+      ingestionStatus: item.ingestionStatus || 'published'
+    });
+    setShowAddModal(true);
+  };
+
+  const openEditVerifyModal = (notif) => populateModalFromItem(notif, 'edit');
+  const openRemediateModal = (qItem) => populateModalFromItem(qItem, 'remediate');
+
+  const toggleAuditTrail = async (notif) => {
+    if (expandedAuditId === notif.id) {
+      setExpandedAuditId(null);
+      return;
+    }
+    setExpandedAuditId(notif.id);
+    if (!auditDetailsById[notif.id]) {
+      try {
+        const res = await fetchNotificationRevisionsCloud(notif.id);
+        if (!syncSessionRef.current.isDisposed() && res?.success) {
+          setAuditDetailsById((prev) => ({ ...prev, [notif.id]: res }));
+        }
+      } catch (_) {}
+    }
+  };
+
+  // Form Validation Preview for Admin (dates + shared Apply URL policy + legacy generic detailsLink check)
   const adminValidation = useMemo(() => {
     return validateNotificationDateForm(formData.openingDate, formData.closingDate, formData.examDate, { lang: resolvedLang });
   }, [formData.openingDate, formData.closingDate, formData.examDate, resolvedLang]);
 
+  const isLegacyGenericDetailsLink = useMemo(() => {
+    const details = String(formData.detailsLink || '').trim();
+    return Boolean(modalMode === 'edit' && details && isGenericNoticeListingUrl(details));
+  }, [modalMode, formData.detailsLink]);
+
+  const modalEvidenceWarnings = useMemo(() => {
+    const warnings = [];
+    const details = String(formData.detailsLink || '').trim();
+    const apply = String(formData.applyLink || '').trim();
+    const pdf = String(formData.officialPdfUrl || '').trim();
+    const noticeNo = String(formData.officialNotificationNumber || '').trim();
+    if (!String(formData.organization || '').trim()) {
+      warnings.push(formatVerificationReason('MISSING_ISSUING_DEPARTMENT', resolvedLang));
+    }
+    // L-R2: Use shared detailsLink policy aligned with backend validation
+    const detailsPolicy = evaluateOfficialNoticeDetailsUrlPolicy(details);
+    if (!detailsPolicy.valid) {
+      warnings.push(formatVerificationReason(detailsPolicy.reason, resolvedLang));
+    }
+    // M-1: Use the exact shared Apply URL policy aligned with backend validation
+    const applyPolicy = evaluateDirectApplyUrlPolicy(apply);
+    if (!applyPolicy.valid) {
+      warnings.push(formatVerificationReason(applyPolicy.reason, resolvedLang));
+    }
+    // L-R2: Strict pathname-only PDF detection (query string ?x=fake.pdf never counts as PDF)
+    if (!isSafePdfPathnameUrl(pdf) && !isSafePdfPathnameUrl(details)) {
+      warnings.push(formatVerificationReason('MISSING_OFFICIAL_SOURCE_EVIDENCE', resolvedLang));
+    }
+    if (!noticeNo || noticeNo.length < 3 || !/\d/.test(noticeNo)) {
+      warnings.push(
+        resolvedLang === 'en'
+          ? 'Valid Official Notification Number containing digits (e.g. Advt. 08/2026) is required.'
+          : 'எண்கள் கொண்ட அதிகாரப்பூர்வ அறிவிப்பு எண் தேவை (உதா: Advt. 08/2026).'
+      );
+    }
+    return warnings;
+  }, [formData.organization, formData.detailsLink, formData.applyLink, formData.officialPdfUrl, formData.officialNotificationNumber, resolvedLang]);
+
   const handleAddSubmit = async (e) => {
     e.preventDefault();
     if (!formData.service.trim()) return;
+    setModalSubmitError('');
+    setModalSubmitReasons([]);
 
     if (!adminValidation.isValid) {
-      alert(adminValidation.errors.join('\n'));
+      setModalSubmitError(adminValidation.errors.join(' | '));
       return;
     }
 
-    const notifPayload = {
-      id: `notif-${Date.now()}`,
+    if (modalMode === 'remediate' && !confirmRemediation) {
+      setModalSubmitError(formatVerificationReason('ADMIN_CONFIRMATION_REQUIRED', resolvedLang));
+      return;
+    }
+
+    const basePayload = {
       category: formData.category,
-      organization: formData.organization || 'Official Govt Agency',
-      service: formData.service,
-      postName: formData.postName || formData.service,
-      qualification: formData.qualification || 'Any Graduation / Relevant Qualification',
-      ageLimit: formData.ageLimit || 'As per official rules',
-      posts: formData.posts || 'Multiple Vacancies',
-      openingDate: formData.openingDate || today.displayDate,
-      closingDate: formData.closingDate || '31-12-2026',
-      examDate: formData.examDate || '',
-      applicationFee: formData.applicationFee || 'Official Fee',
-      notificationDate: formData.openingDate || today.displayDate,
-      importantDetails: formData.importantDetails || 'Official Verified Government Exam Notification',
+      organization: formData.organization.trim(),
+      service: formData.service.trim(),
+      postName: (formData.postName || formData.service).trim(),
+      qualification: (formData.qualification || 'Refer Official Notification').trim(),
+      ageLimit: (formData.ageLimit || 'Refer Official Notification').trim(),
+      posts: (formData.posts || 'Refer Official Notification').trim(),
+      openingDate: (formData.openingDate || '').trim(),
+      closingDate: (formData.closingDate || '').trim(),
+      examDate: (formData.examDate || '').trim(),
+      applicationFee: (formData.applicationFee || 'Refer Official Notification').trim(),
+      // L-203: Never fabricate notificationDate from runtime today when dates are missing
+      notificationDate: resolveNotificationDateForSave({ modalMode, formData, editingNotification }),
+      importantDetails: (formData.importantDetails || '').trim(),
+      officialNotificationNumber: (formData.officialNotificationNumber || '').trim(),
+      notificationNo: (formData.officialNotificationNumber || '').trim(),
+      officialPdfUrl: (formData.officialPdfUrl || '').trim(),
+      officialNotificationUrl: (formData.officialNotificationUrl || '').trim(),
       detailsLink: (formData.detailsLink || '').trim(),
       applyLink: (formData.applyLink || '').trim(),
-      isVerified: true,
-      source: 'Verified Admin Entry',
-      isNew: true,
-      ingestionStatus: 'published',
-      ingestionSource: 'manual_admin'
+      auditNote: (formData.auditNote || '').trim()
     };
 
-    await saveNotificationCloud(notifPayload);
-    setNotifications((prev) => [notifPayload, ...prev]);
-    setShowAddModal(false);
-    setFormData({
-      category: 'banking',
-      organization: '',
-      service: '',
-      postName: '',
-      qualification: '',
-      ageLimit: '18 - 30 Years',
-      posts: '',
-      openingDate: '',
-      closingDate: '',
-      examDate: '',
-      applicationFee: '₹100',
-      detailsLink: '',
-      applyLink: '',
-      importantDetails: ''
-    });
+    setIsSavingModal(true);
+    try {
+      if (modalMode === 'remediate' && editingNotification?.id) {
+        const res = await resolveQuarantinedEvidenceCloud(editingNotification.id, {
+          ...basePayload,
+          confirmRemediation: true
+        });
+        if (syncSessionRef.current.isDisposed()) return;
+        if (!res || !res.success) {
+          const formattedErr = formatAdminMutationError(res, resolvedLang);
+          setModalSubmitError(formattedErr.title);
+          setModalSubmitReasons(formattedErr.reasons);
+          return;
+        }
+        commitRemediatedQuarantine({
+          session: syncSessionRef.current,
+          id: editingNotification.id,
+          reloadQueues: loadAdminIngestionQueues,
+          setQuarantinedNotifications,
+          setShowPendingQueue
+        });
+        setSyncMessage(res.message || '✅ Quarantined record remediated and moved to Pending Review (not published).');
+        setShowAddModal(false);
+        setFormData(EMPTY_FORM);
+        setEditingNotification(null);
+        setConfirmRemediation(false);
+        return;
+      }
+
+      const notifPayload = {
+        ...basePayload,
+        id: modalMode === 'edit' && editingNotification?.id ? editingNotification.id : `notif-${Date.now()}`,
+        // Never silently auto-publish pending_review records during evidence verification edits
+        ingestionStatus: modalMode === 'edit'
+          ? (editingNotification?.ingestionStatus || 'published')
+          : 'pending_review',
+        source: modalMode === 'edit' ? (editingNotification?.source || 'Official Govt Portal') : 'Verified Admin Entry',
+        isNew: modalMode === 'edit' ? Boolean(editingNotification?.isNew) : true
+      };
+
+      const res = await saveNotificationCloud(notifPayload);
+      if (syncSessionRef.current.isDisposed()) return;
+      if (!res || !res.success) {
+        const formattedErr = formatAdminMutationError(res, resolvedLang);
+        setModalSubmitError(formattedErr.title);
+        setModalSubmitReasons(formattedErr.reasons);
+        return;
+      }
+
+      const savedDoc = res.notification || res;
+      commitSavedNotification({
+        session: syncSessionRef.current,
+        savedDoc,
+        reloadQueues: loadAdminIngestionQueues,
+        setNotifications,
+        setShowPendingQueue
+      });
+
+      const vInfo = res.verification;
+      if (vInfo?.isVerified) {
+        setSyncMessage(`✅ Saved & Verified by ${vInfo.verifiedBy || 'admin'} (${savedDoc.ingestionStatus}).`);
+      } else if (vInfo?.evidenceReady && savedDoc.ingestionStatus === 'pending_review') {
+        setSyncMessage('✅ Evidence verified and saved to Pending Review. Use Approve in Pending Queue for final publication.');
+      } else {
+        const formattedGaps = formatVerificationReasonsList(vInfo?.reasons || [], resolvedLang).map((r) => r.label);
+        const gaps = formattedGaps.length > 0 ? formattedGaps.join('; ') : 'Verification evidence incomplete';
+        setSyncMessage(`ℹ️ Saved (${savedDoc.ingestionStatus}), still requires evidence before Apply CTA activates: ${gaps}`);
+      }
+
+      setShowAddModal(false);
+      setFormData(EMPTY_FORM);
+      setEditingNotification(null);
+    } catch (err) {
+      if (!syncSessionRef.current.isDisposed()) {
+        const formattedErr = formatAdminMutationError(err, resolvedLang);
+        setModalSubmitError(formattedErr.title);
+        setModalSubmitReasons(formattedErr.reasons);
+      }
+    } finally {
+      if (!syncSessionRef.current.isDisposed()) {
+        setIsSavingModal(false);
+      }
+    }
   };
 
-  // Category counts with normalization
+  // H-1 / M-R1: Compute deduplicated published notifications & live Admin queue counts (zero seed fallback, no sticky Math.max)
+  const adminDashboard = useMemo(() => {
+    const sourceList = isAdmin
+      ? (Array.isArray(notifications) ? notifications : [])
+      : (notifications && notifications.length > 0 ? notifications : INITIAL_NOTIFICATIONS);
+    return computeAdminDashboardCounts({
+      isAdmin,
+      isLoading: isAdmin && isLoadingNotifications,
+      fetchError: isAdmin ? notificationsFetchError : null,
+      publishedList: sourceList,
+      pendingList: pendingNotifications,
+      quarantinedList: quarantinedNotifications,
+      rejectedList: rejectedNotifications,
+      queueStates: isAdmin ? queueStates : null,
+      ingestionTelemetry,
+      today,
+      lang: resolvedLang
+    });
+  }, [
+    isAdmin,
+    isLoadingNotifications,
+    notificationsFetchError,
+    notifications,
+    pendingNotifications,
+    quarantinedNotifications,
+    rejectedNotifications,
+    queueStates,
+    ingestionTelemetry,
+    today,
+    resolvedLang
+  ]);
+
+  const enrichedPublishedNotifications = adminDashboard.enrichedPublished;
+  const adminSummaryCounts = adminDashboard.counts;
+
+  const adminQueueAuthError = useMemo(() => {
+    if (!isAdmin) return '';
+    const authEntry = Object.values(queueStates).find((qs) => qs?.status === 'auth_error' || qs?.authExpired);
+    return authEntry?.error || '';
+  }, [isAdmin, queueStates]);
+
+  const adminQueueFetchError = useMemo(() => {
+    if (!isAdmin || adminQueueAuthError) return '';
+    const errEntry = Object.values(queueStates).find((qs) => qs?.status === 'error');
+    return errEntry?.error || '';
+  }, [isAdmin, adminQueueAuthError, queueStates]);
+
+  // Category counts with normalization (uses deduplicated real list)
   const counts = useMemo(() => {
-    const res = { all: notifications.length };
+    const res = { all: enrichedPublishedNotifications.length };
     Object.keys(CATEGORY_CONFIG).forEach((k) => {
       if (k !== 'all') {
-        res[k] = notifications.filter((n) => normalizeCategory(n.category) === k).length;
+        res[k] = enrichedPublishedNotifications.filter((n) => normalizeCategory(n.category) === k).length;
       }
     });
     return res;
-  }, [notifications]);
+  }, [enrichedPublishedNotifications]);
 
   // Enriched & Filtered Notifications
   const filteredNotifications = useMemo(() => {
-    const rawList = notifications && notifications.length > 0 ? notifications : INITIAL_NOTIFICATIONS;
-
-    // 1. Enrich every notification with live computed statuses
-    const enrichedList = rawList.map((item) => enrichNotificationWithDateStatus(item, today, { lang: resolvedLang }));
+    const enrichedList = enrichedPublishedNotifications;
 
     // 2. Filter list
     let list = enrichedList.filter((item) => {
@@ -389,10 +853,12 @@ export default function NotificationTables({ forceAdmin, lang = 'ta' }) {
         return false;
       }
 
-      // Status filter
+      // Status filter (includes Admin verification filter buckets)
       if ((statusFilter === 'active_app' || statusFilter === 'active_jobs') && !item.isActiveApplication) return false;
+      if (statusFilter === 'verified_only' && !item.adminVerificationStatus?.isVerifiedPublished) return false;
+      if (statusFilter === 'review_needed' && !item.adminVerificationStatus?.needsPublishedReview) return false;
       if (statusFilter === 'upcoming_exams' && !item.examStatus.isUpcoming && !item.examStatus.isToday) return false;
-      if (statusFilter === 'app_closed' && !item.appStatus.isExpired) return false;
+      if (statusFilter === 'app_closed' && !item.adminVerificationStatus?.isClosed && !item.appStatus.isExpired) return false;
       if (statusFilter === 'exam_completed' && !item.examStatus.isCompleted) return false;
       if (statusFilter === 'updates') {
         const hasUpdateKeywords = `${item.service} ${item.importantDetails || ''}`.toLowerCase();
@@ -449,7 +915,7 @@ export default function NotificationTables({ forceAdmin, lang = 'ta' }) {
       // Both closed: sort by newest notification first
       return (b.updatedAt ? new Date(b.updatedAt) : 0) - (a.updatedAt ? new Date(a.updatedAt) : 0);
     });
-  }, [notifications, activeCategory, statusFilter, autoHideExpired, query, today, resolvedLang]);
+  }, [enrichedPublishedNotifications, activeCategory, statusFilter, autoHideExpired, query]);
 
   return (
     <div className="notification-tables-wrapper" data-lang={resolvedLang} style={{ marginTop: '16px', maxWidth: '1440px', marginInline: 'auto' }}>
@@ -543,9 +1009,9 @@ export default function NotificationTables({ forceAdmin, lang = 'ta' }) {
                 <button
                   onClick={() => setShowPendingQueue(!showPendingQueue)}
                   style={{
-                    background: pendingNotifications.length > 0 ? '#fef3c7' : '#f8fafc',
-                    color: pendingNotifications.length > 0 ? '#b45309' : '#475569',
-                    border: pendingNotifications.length > 0 ? '1px solid #fde68a' : '1px solid #cbd5e1',
+                    background: (adminSummaryCounts.pending || 0) > 0 ? '#fef3c7' : '#f8fafc',
+                    color: (adminSummaryCounts.pending || 0) > 0 ? '#b45309' : '#475569',
+                    border: (adminSummaryCounts.pending || 0) > 0 ? '1px solid #fde68a' : '1px solid #cbd5e1',
                     padding: '10px 16px',
                     borderRadius: '12px',
                     fontWeight: 800,
@@ -559,7 +1025,7 @@ export default function NotificationTables({ forceAdmin, lang = 'ta' }) {
                   <span>{ui.pendingApprovals}</span>
                   <span
                     style={{
-                      background: pendingNotifications.length > 0 ? '#ea580c' : '#64748b',
+                      background: (adminSummaryCounts.pending || 0) > 0 ? '#ea580c' : '#64748b',
                       color: '#ffffff',
                       borderRadius: '20px',
                       padding: '2px 8px',
@@ -567,16 +1033,18 @@ export default function NotificationTables({ forceAdmin, lang = 'ta' }) {
                       fontWeight: 900
                     }}
                   >
-                    {pendingNotifications.length}
+                    {adminSummaryCounts.pending === null
+                      ? (queueStates.pending?.status === 'loading' ? '…' : '—')
+                      : adminSummaryCounts.pending}
                   </span>
                 </button>
 
                 <button
                   onClick={() => setShowQuarantineQueue(!showQuarantineQueue)}
                   style={{
-                    background: quarantinedNotifications.length > 0 ? '#fee2e2' : '#f8fafc',
-                    color: quarantinedNotifications.length > 0 ? '#b91c1c' : '#475569',
-                    border: quarantinedNotifications.length > 0 ? '1px solid #fca5a5' : '1px solid #cbd5e1',
+                    background: (adminSummaryCounts.quarantine || 0) > 0 ? '#fee2e2' : '#f8fafc',
+                    color: (adminSummaryCounts.quarantine || 0) > 0 ? '#b91c1c' : '#475569',
+                    border: (adminSummaryCounts.quarantine || 0) > 0 ? '1px solid #fca5a5' : '1px solid #cbd5e1',
                     padding: '10px 14px',
                     borderRadius: '12px',
                     fontWeight: 800,
@@ -587,7 +1055,14 @@ export default function NotificationTables({ forceAdmin, lang = 'ta' }) {
                     gap: '6px'
                   }}
                 >
-                  <ShieldAlert size={15} /> <span>{ui.quarantineBtn} ({quarantinedNotifications.length})</span>
+                  <ShieldAlert size={15} />
+                  <span>
+                    {ui.quarantineBtn} (
+                    {adminSummaryCounts.quarantine === null
+                      ? (queueStates.quarantined?.status === 'loading' ? '…' : '—')
+                      : adminSummaryCounts.quarantine}
+                    )
+                  </span>
                 </button>
 
                 <button
@@ -610,7 +1085,7 @@ export default function NotificationTables({ forceAdmin, lang = 'ta' }) {
                 </button>
 
                 <button
-                  onClick={() => setShowAddModal(true)}
+                  onClick={openCreateModal}
                   style={{
                     background: 'linear-gradient(135deg, #16a34a 0%, #15803d 100%)',
                     color: '#ffffff',
@@ -632,6 +1107,209 @@ export default function NotificationTables({ forceAdmin, lang = 'ta' }) {
             )}
           </div>
         </div>
+
+        {/* Admin Separate Verification & Lifecycle Status Counters Bar */}
+        {isAdmin && (
+          <div
+            data-testid="admin-status-counts-bar"
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))',
+              gap: '10px',
+              background: '#f8fafc',
+              border: '1px solid #e2e8f0',
+              borderRadius: '14px',
+              padding: '12px'
+            }}
+          >
+            <button
+              type="button"
+              onClick={() => setShowPendingQueue((v) => !v)}
+              style={{
+                background: '#e0f2fe',
+                color: '#0369a1',
+                border: '1px solid #7dd3fc',
+                borderRadius: '10px',
+                padding: '8px 12px',
+                cursor: 'pointer',
+                textAlign: 'left',
+                fontWeight: 800,
+                fontSize: '12px'
+              }}
+            >
+              <div>📥 {ui.adminCounts?.pending || 'Pending'}</div>
+              <div style={{ fontSize: '18px', fontWeight: 900 }}>
+                {adminSummaryCounts.pending === null ? (queueStates.pending?.status === 'loading' ? '…' : '—') : adminSummaryCounts.pending}
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setStatusFilter(statusFilter === 'verified_only' ? 'all' : 'verified_only')}
+              style={{
+                background: statusFilter === 'verified_only' ? '#15803d' : '#dcfce7',
+                color: statusFilter === 'verified_only' ? '#ffffff' : '#15803d',
+                border: '1px solid #86efac',
+                borderRadius: '10px',
+                padding: '8px 12px',
+                cursor: 'pointer',
+                textAlign: 'left',
+                fontWeight: 800,
+                fontSize: '12px'
+              }}
+            >
+              <div>✅ {ui.adminCounts?.verified || 'Verified'}</div>
+              <div style={{ fontSize: '18px', fontWeight: 900 }}>
+                {adminSummaryCounts.verified === null ? (isLoadingNotifications ? '…' : '—') : adminSummaryCounts.verified}
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setStatusFilter(statusFilter === 'review_needed' ? 'all' : 'review_needed')}
+              style={{
+                background: statusFilter === 'review_needed' ? '#d97706' : '#fef3c7',
+                color: statusFilter === 'review_needed' ? '#ffffff' : '#92400e',
+                border: '1px solid #f59e0b',
+                borderRadius: '10px',
+                padding: '8px 12px',
+                cursor: 'pointer',
+                textAlign: 'left',
+                fontWeight: 800,
+                fontSize: '12px'
+              }}
+            >
+              <div>🛠️ {ui.adminCounts?.reviewNeeded || 'Review Needed'}</div>
+              <div style={{ fontSize: '18px', fontWeight: 900 }}>
+                {adminSummaryCounts.reviewNeeded === null ? (isLoadingNotifications ? '…' : '—') : adminSummaryCounts.reviewNeeded}
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setStatusFilter(statusFilter === 'app_closed' ? 'all' : 'app_closed')}
+              style={{
+                background: statusFilter === 'app_closed' ? '#475569' : '#f1f5f9',
+                color: statusFilter === 'app_closed' ? '#ffffff' : '#475569',
+                border: '1px solid #cbd5e1',
+                borderRadius: '10px',
+                padding: '8px 12px',
+                cursor: 'pointer',
+                textAlign: 'left',
+                fontWeight: 800,
+                fontSize: '12px'
+              }}
+            >
+              <div>🔒 {ui.adminCounts?.closed || 'Closed'}</div>
+              <div style={{ fontSize: '18px', fontWeight: 900 }}>
+                {adminSummaryCounts.closed === null ? (isLoadingNotifications ? '…' : '—') : adminSummaryCounts.closed}
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowQuarantineQueue((v) => !v)}
+              style={{
+                background: '#fef2f2',
+                color: '#991b1b',
+                border: '1px solid #fca5a5',
+                borderRadius: '10px',
+                padding: '8px 12px',
+                cursor: 'pointer',
+                textAlign: 'left',
+                fontWeight: 800,
+                fontSize: '12px'
+              }}
+            >
+              <div>🛡️ {ui.adminCounts?.quarantine || 'Quarantine'}</div>
+              <div style={{ fontSize: '18px', fontWeight: 900 }}>
+                {adminSummaryCounts.quarantine === null ? (queueStates.quarantined?.status === 'loading' ? '…' : '—') : adminSummaryCounts.quarantine}
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowRejectedQueue((v) => !v)}
+              style={{
+                background: '#f8fafc',
+                color: '#64748b',
+                border: '1px solid #cbd5e1',
+                borderRadius: '10px',
+                padding: '8px 12px',
+                cursor: 'pointer',
+                textAlign: 'left',
+                fontWeight: 800,
+                fontSize: '12px'
+              }}
+            >
+              <div>⛔ {ui.adminCounts?.rejected || 'Rejected'}</div>
+              <div style={{ fontSize: '18px', fontWeight: 900 }}>
+                {adminSummaryCounts.rejected === null ? (queueStates.rejected?.status === 'loading' ? '…' : '—') : adminSummaryCounts.rejected}
+              </div>
+            </button>
+          </div>
+        )}
+
+        {/* H-R1: Explicit Bilingual Admin Session Expired / Queue Fetch Error / Action Error Banners */}
+        {isAdmin && (adminQueueAuthError || adminQueueFetchError || adminActionError) && (
+          <div
+            role="alert"
+            data-testid={adminQueueAuthError ? 'admin-session-expired-banner' : 'admin-queue-error-banner'}
+            style={{
+              background: '#fef2f2',
+              color: '#991b1b',
+              border: '1.5px solid #ef4444',
+              padding: '10px 16px',
+              borderRadius: '12px',
+              fontSize: '12.5px',
+              fontWeight: 700,
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              flexWrap: 'wrap',
+              gap: '10px'
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <ShieldAlert size={18} color="#dc2626" />
+              <span>{adminQueueAuthError || adminQueueFetchError || adminActionError}</span>
+            </div>
+            <button
+              type="button"
+              onClick={refreshAllAdminData}
+              style={{
+                background: '#dc2626',
+                color: '#ffffff',
+                border: 'none',
+                padding: '6px 12px',
+                borderRadius: '8px',
+                fontSize: '12px',
+                fontWeight: 800,
+                cursor: 'pointer'
+              }}
+            >
+              {resolvedLang === 'en' ? '🔄 Retry Queues' : '🔄 மீண்டும் முயற்சிக்கவும் (Retry)'}
+            </button>
+          </div>
+        )}
+
+        {/* M-R1: Explicit diagnostic notice if legacy published docs have rejected/quarantined markers */}
+        {isAdmin && adminDashboard.publishedDiagnostics?.excludedLegacyCount > 0 && (
+          <div
+            data-testid="admin-published-legacy-diagnostics"
+            style={{
+              background: '#fffbeb',
+              color: '#92400e',
+              border: '1px solid #f59e0b',
+              padding: '8px 14px',
+              borderRadius: '10px',
+              fontSize: '12px',
+              fontWeight: 700
+            }}
+          >
+            ℹ️ Legacy Published Diagnostics: {adminDashboard.publishedDiagnostics.excludedLegacyCount} published record(s) carry legacy rejected/quarantined flags (Rejected: {adminDashboard.publishedDiagnostics.legacyRejectedInPublished}, Quarantined: {adminDashboard.publishedDiagnostics.legacyQuarantinedInPublished}).
+          </div>
+        )}
 
         {syncMessage && (
           <div
@@ -658,13 +1336,21 @@ export default function NotificationTables({ forceAdmin, lang = 'ta' }) {
           <div style={{ background: '#fef2f2', border: '2px solid #fca5a5', borderRadius: '16px', padding: '18px', display: 'grid', gap: '12px' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <h3 style={{ margin: 0, fontSize: '15px', fontWeight: 800, color: '#991b1b' }}>
-                {ui.quarantineQueueTitle} {quarantinedNotifications.length})
+                {ui.quarantineQueueTitle} {adminSummaryCounts.quarantine === null ? (queueStates.quarantined?.status === 'loading' ? '…' : '—') : adminSummaryCounts.quarantine})
               </h3>
               <button onClick={() => setShowQuarantineQueue(false)} style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: '#991b1b' }}>
                 <X size={18} />
               </button>
             </div>
-            {quarantinedNotifications.length === 0 ? (
+            {queueStates.quarantined?.status === 'loading' ? (
+              <div style={{ background: '#ffffff', padding: '12px', borderRadius: '10px', textAlign: 'center', color: '#0369a1', fontWeight: 700, fontSize: '12.5px' }}>
+                {resolvedLang === 'en' ? 'Loading quarantined notifications...' : 'தனிமைப்படுத்தப்பட்ட அறிவிப்புகள் ஏற்றப்படுகின்றன...'}
+              </div>
+            ) : (queueStates.quarantined?.status === 'auth_error' || queueStates.quarantined?.status === 'error') ? (
+              <div role="alert" style={{ background: '#ffffff', padding: '12px', borderRadius: '10px', textAlign: 'center', color: '#991b1b', fontWeight: 700, fontSize: '12.5px' }}>
+                {queueStates.quarantined.error}
+              </div>
+            ) : quarantinedNotifications.length === 0 ? (
               <div style={{ background: '#ffffff', padding: '12px', borderRadius: '10px', textAlign: 'center', color: '#15803d', fontWeight: 700, fontSize: '12.5px' }}>
                 {ui.quarantineQueueEmpty}
               </div>
@@ -673,14 +1359,47 @@ export default function NotificationTables({ forceAdmin, lang = 'ta' }) {
                 {quarantinedNotifications.map((qItem) => (
                   <div key={qItem.id} style={{ background: '#ffffff', border: '1px solid #fecaca', borderRadius: '10px', padding: '12px', display: 'flex', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap', alignItems: 'center' }}>
                     <div style={{ flex: 1 }}>
+                      <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', alignItems: 'center', marginBottom: '4px' }}>
+                        <span style={{ fontSize: '11px', fontWeight: 800, background: '#fef2f2', color: '#991b1b', border: '1px solid #fca5a5', padding: '2px 8px', borderRadius: '6px' }}>
+                          {ui.statusLabels?.QUARANTINED_EVIDENCE_REQUIRED || 'Quarantined — Evidence Required'}
+                        </span>
+                        {Array.isArray(qItem.quarantineHistory) && qItem.quarantineHistory.length > 0 && (
+                          <span style={{ fontSize: '11px', fontWeight: 700, color: '#64748b' }}>
+                            History: {qItem.quarantineHistory.length}
+                          </span>
+                        )}
+                      </div>
                       <div style={{ fontWeight: 800, fontSize: '13.5px', color: '#0f172a' }}>{qItem.service}</div>
                       <div style={{ fontSize: '11.5px', color: '#b91c1c', fontWeight: 700, marginTop: '4px' }}>
                         Reason: {qItem.quarantineReason || 'LOW_TRUST_OR_SUSPICIOUS'} • Score: {qItem.trustScore ?? 0}/100
                       </div>
                     </div>
-                    <div style={{ display: 'flex', gap: '8px' }}>
-                      <button onClick={() => handleApprovePending(qItem.id)} style={{ background: '#16a34a', color: '#fff', border: 'none', padding: '6px 12px', borderRadius: '8px', fontSize: '12px', fontWeight: 700, cursor: 'pointer' }}>{ui.approveOverrideBtn}</button>
-                      <button onClick={() => handleRejectPending(qItem.id)} style={{ background: '#fee2e2', color: '#b91c1c', border: '1px solid #fca5a5', padding: '6px 12px', borderRadius: '8px', fontSize: '12px', fontWeight: 700, cursor: 'pointer' }}>{ui.rejectOverrideBtn}</button>
+                    <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                      <button
+                        type="button"
+                        onClick={() => openRemediateModal(qItem)}
+                        style={{ background: '#0284c7', color: '#fff', border: 'none', padding: '7px 12px', borderRadius: '8px', fontSize: '12px', fontWeight: 700, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '5px' }}
+                      >
+                        <Pencil size={13} /> <span>{ui.remediateEvidenceBtn || 'Remediate Evidence'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleRejectPending(qItem.id)}
+                        disabled={Boolean(inFlightActions[qItem.id])}
+                        style={{
+                          background: '#fee2e2',
+                          color: '#b91c1c',
+                          border: '1px solid #fca5a5',
+                          padding: '7px 12px',
+                          borderRadius: '8px',
+                          fontSize: '12px',
+                          fontWeight: 700,
+                          cursor: inFlightActions[qItem.id] ? 'not-allowed' : 'pointer',
+                          opacity: inFlightActions[qItem.id] ? 0.6 : 1
+                        }}
+                      >
+                        {inFlightActions[qItem.id] === 'reject' ? '…' : ui.rejectOverrideBtn}
+                      </button>
                     </div>
                   </div>
                 ))}
@@ -689,35 +1408,99 @@ export default function NotificationTables({ forceAdmin, lang = 'ta' }) {
           </div>
         )}
 
-        {/* Admin Ingestion Source Health & Safety Telemetry Panel */}
-        {isAdmin && showTelemetryPanel && ingestionTelemetry && (
+        {/* Admin Rejected Notifications Panel (Preserves Rejection & Quarantine History) */}
+        {isAdmin && showRejectedQueue && (
+          <div style={{ background: '#f8fafc', border: '2px solid #cbd5e1', borderRadius: '16px', padding: '18px', display: 'grid', gap: '12px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <h3 style={{ margin: 0, fontSize: '15px', fontWeight: 800, color: '#334155' }}>
+                ⛔ {ui.statusLabels?.REJECTED || 'Rejected'} ({adminSummaryCounts.rejected === null ? (queueStates.rejected?.status === 'loading' ? '…' : '—') : adminSummaryCounts.rejected})
+              </h3>
+              <button onClick={() => setShowRejectedQueue(false)} style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: '#475569' }}>
+                <X size={18} />
+              </button>
+            </div>
+            {queueStates.rejected?.status === 'loading' ? (
+              <div style={{ background: '#ffffff', padding: '12px', borderRadius: '10px', textAlign: 'center', color: '#0369a1', fontWeight: 700, fontSize: '12.5px' }}>
+                {resolvedLang === 'en' ? 'Loading rejected notifications...' : 'நிராகரிக்கப்பட்ட அறிவிப்புகள் ஏற்றப்படுகின்றன...'}
+              </div>
+            ) : (queueStates.rejected?.status === 'auth_error' || queueStates.rejected?.status === 'error') ? (
+              <div role="alert" style={{ background: '#ffffff', padding: '12px', borderRadius: '10px', textAlign: 'center', color: '#991b1b', fontWeight: 700, fontSize: '12.5px' }}>
+                {queueStates.rejected.error}
+              </div>
+            ) : rejectedNotifications.length === 0 ? (
+              <div style={{ background: '#ffffff', padding: '12px', borderRadius: '10px', textAlign: 'center', color: '#64748b', fontWeight: 700, fontSize: '12.5px' }}>
+                No rejected notifications recorded.
+              </div>
+            ) : (
+              <div style={{ display: 'grid', gap: '8px', maxHeight: '260px', overflowY: 'auto' }}>
+                {rejectedNotifications.map((rItem) => (
+                  <div key={rItem.id} style={{ background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '10px', padding: '10px 12px' }}>
+                    <div style={{ fontWeight: 800, fontSize: '13px', color: '#0f172a' }}>{rItem.service}</div>
+                    <div style={{ fontSize: '11.5px', color: '#64748b', marginTop: '3px' }}>
+                      Reason: {rItem.rejectedReason || 'Rejected by Admin'} {rItem.rejectedAt ? `• ${new Date(rItem.rejectedAt).toLocaleString()}` : ''}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Admin Ingestion Source Health & Safety Telemetry Panel (L-204: loading / error / ready states) */}
+        {isAdmin && showTelemetryPanel && (
           <div style={{ background: '#f0f9ff', border: '2px solid #bae6fd', borderRadius: '16px', padding: '18px', display: 'grid', gap: '10px', fontSize: '12.5px' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <strong style={{ color: '#0369a1', fontSize: '14px' }}>
-                📡 Persistent Source Health Telemetry (Auto-Publish: {ingestionTelemetry.safetyFlags?.autoPublishEnabled ? 'ON' : 'OFF (Safe Mode)'})
+                📡 Persistent Source Health Telemetry
+                {ingestionTelemetry?.safetyFlags && (
+                  <> (Auto-Publish: {ingestionTelemetry.safetyFlags.autoPublishEnabled ? 'ON' : 'OFF (Safe Mode)'})</>
+                )}
               </strong>
               <button onClick={() => setShowTelemetryPanel(false)} style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: '#0369a1' }}>
                 <X size={18} />
               </button>
             </div>
-            <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', color: '#0c4a6e', fontWeight: 700 }}>
-              <span>Published: {ingestionTelemetry.counts?.published ?? 0}</span>
-              <span>Pending: {ingestionTelemetry.counts?.pending ?? 0}</span>
-              <span>Quarantined: {ingestionTelemetry.counts?.quarantined ?? 0}</span>
-              <span>Rejected Memory: {ingestionTelemetry.counts?.rejected ?? 0}</span>
-              <span>Fencing Token: #{ingestionTelemetry.lockState?.fencingToken ?? 0}</span>
-            </div>
-            {Array.isArray(ingestionTelemetry.sourceHealth) && ingestionTelemetry.sourceHealth.length > 0 && (
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: '8px', maxHeight: '220px', overflowY: 'auto' }}>
-                {ingestionTelemetry.sourceHealth.map((sh) => (
-                  <div key={sh.sourceKey} style={{ background: '#ffffff', border: '1px solid #e0f2fe', padding: '8px 10px', borderRadius: '8px' }}>
-                    <div style={{ fontWeight: 800, color: '#0f172a' }}>{sh.sourceKey}</div>
-                    <div style={{ fontSize: '11px', color: sh.lastStatus === 'ok' ? '#15803d' : '#b91c1c', fontWeight: 700 }}>
-                      Status: {sh.lastStatus} • Failures: {sh.consecutiveFailures || 0}
-                    </div>
-                  </div>
-                ))}
+            {queueStates.telemetry?.status === 'loading' ? (
+              <div style={{ background: '#ffffff', padding: '12px', borderRadius: '10px', textAlign: 'center', color: '#0369a1', fontWeight: 700 }}>
+                {resolvedLang === 'en' ? 'Loading telemetry status...' : 'தரவுத்தள நிலை ஏற்றப்படுகிறது...'}
               </div>
+            ) : (queueStates.telemetry?.status === 'auth_error' || queueStates.telemetry?.status === 'error' || !ingestionTelemetry) ? (
+              <div
+                role="alert"
+                data-testid="admin-telemetry-error"
+                style={{ background: '#fef2f2', border: '1px solid #fca5a5', padding: '12px', borderRadius: '10px', color: '#991b1b', fontWeight: 700, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}
+              >
+                <span>{queueStates.telemetry?.error || (resolvedLang === 'en' ? 'Unable to retrieve database telemetry (HTTP 503 / Error).' : 'தரவுத்தள நிலையைப் பெற முடியவில்லை (Telemetry unavailable).')}</span>
+                <button
+                  type="button"
+                  onClick={refreshAllAdminData}
+                  style={{ background: '#dc2626', color: '#ffffff', border: 'none', padding: '6px 12px', borderRadius: '8px', fontSize: '12px', fontWeight: 800, cursor: 'pointer' }}
+                >
+                  {resolvedLang === 'en' ? '🔄 Retry Telemetry' : '🔄 மீண்டும் முயற்சிக்கவும்'}
+                </button>
+              </div>
+            ) : (
+              <>
+                <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', color: '#0c4a6e', fontWeight: 700 }}>
+                  <span>Published: {ingestionTelemetry.counts?.published ?? 0}</span>
+                  <span>Pending: {ingestionTelemetry.counts?.pending ?? 0}</span>
+                  <span>Quarantined: {ingestionTelemetry.counts?.quarantined ?? 0}</span>
+                  <span>Rejected Memory: {ingestionTelemetry.counts?.rejected ?? 0}</span>
+                  <span>Fencing Token: #{ingestionTelemetry.lockState?.fencingToken ?? 0}</span>
+                </div>
+                {Array.isArray(ingestionTelemetry.sourceHealth) && ingestionTelemetry.sourceHealth.length > 0 && (
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: '8px', maxHeight: '220px', overflowY: 'auto' }}>
+                    {ingestionTelemetry.sourceHealth.map((sh) => (
+                      <div key={sh.sourceKey} style={{ background: '#ffffff', border: '1px solid #e0f2fe', padding: '8px 10px', borderRadius: '8px' }}>
+                        <div style={{ fontWeight: 800, color: '#0f172a' }}>{sh.sourceKey}</div>
+                        <div style={{ fontSize: '11px', color: sh.lastStatus === 'ok' ? '#15803d' : '#b91c1c', fontWeight: 700 }}>
+                          Status: {sh.lastStatus} • Failures: {sh.consecutiveFailures || 0}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </>
             )}
           </div>
         )}
@@ -740,7 +1523,7 @@ export default function NotificationTables({ forceAdmin, lang = 'ta' }) {
                 <h3 style={{ margin: 0, fontSize: '16px', fontWeight: 800, color: '#92400e', display: 'flex', alignItems: 'center', gap: '8px' }}>
                   <span>{ui.pendingQueueTitle}</span>
                   <span style={{ background: '#ea580c', color: 'white', padding: '2px 8px', borderRadius: '12px', fontSize: '12px' }}>
-                    {pendingNotifications.length} {ui.pendingQueueCount}
+                    {adminSummaryCounts.pending === null ? (queueStates.pending?.status === 'loading' ? '…' : '—') : adminSummaryCounts.pending} {ui.pendingQueueCount}
                   </span>
                 </h3>
                 <p style={{ margin: '4px 0 0', fontSize: '12px', color: '#b45309' }}>
@@ -755,7 +1538,15 @@ export default function NotificationTables({ forceAdmin, lang = 'ta' }) {
               </button>
             </div>
 
-            {pendingNotifications.length === 0 ? (
+            {queueStates.pending?.status === 'loading' ? (
+              <div style={{ background: '#ffffff', padding: '16px', borderRadius: '10px', textAlign: 'center', color: '#0369a1', fontWeight: 700, fontSize: '13px' }}>
+                {resolvedLang === 'en' ? 'Loading pending review queue...' : 'ஒப்புதல் நிலுவை வரிசை ஏற்றப்படுகிறது...'}
+              </div>
+            ) : (queueStates.pending?.status === 'auth_error' || queueStates.pending?.status === 'error') ? (
+              <div role="alert" style={{ background: '#ffffff', padding: '16px', borderRadius: '10px', textAlign: 'center', color: '#991b1b', fontWeight: 700, fontSize: '13px' }}>
+                {queueStates.pending.error}
+              </div>
+            ) : pendingNotifications.length === 0 ? (
               <div style={{ background: '#ffffff', padding: '16px', borderRadius: '10px', textAlign: 'center', color: '#15803d', fontWeight: 700, fontSize: '13px' }}>
                 {ui.pendingQueueEmpty}
               </div>
@@ -777,13 +1568,21 @@ export default function NotificationTables({ forceAdmin, lang = 'ta' }) {
                     }}
                   >
                     <div style={{ flex: 1, minWidth: '280px' }}>
-                      <div style={{ display: 'flex', gap: '8px', alignItems: 'center', marginBottom: '6px' }}>
+                      <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap', marginBottom: '6px' }}>
+                        <span style={{ fontSize: '11px', fontWeight: 800, background: '#e0f2fe', color: '#0369a1', border: '1px solid #7dd3fc', padding: '2px 8px', borderRadius: '6px' }}>
+                          {ui.statusLabels?.AWAITING_ADMIN_APPROVAL || 'Awaiting Admin Approval'}
+                        </span>
                         <span style={{ fontSize: '11px', fontWeight: 800, background: '#fef3c7', color: '#b45309', padding: '2px 8px', borderRadius: '6px' }}>
                           {cand.category?.toUpperCase() || 'EXAM'}
                         </span>
                         <span style={{ fontSize: '12px', color: '#64748b', fontWeight: 600 }}>{cand.organization}</span>
-                        {cand.notificationNo && (
-                          <span style={{ fontSize: '11px', color: '#0369a1', fontWeight: 700 }}>#{cand.notificationNo}</span>
+                        {(cand.officialNotificationNumber || cand.notificationNo) && (
+                          <span style={{ fontSize: '11px', color: '#0369a1', fontWeight: 700 }}>#{cand.officialNotificationNumber || cand.notificationNo}</span>
+                        )}
+                        {cand.verifiedBy && (
+                          <span style={{ fontSize: '11px', fontWeight: 700, background: '#dcfce7', color: '#15803d', padding: '2px 8px', borderRadius: '6px' }}>
+                            Evidence Checked: {cand.verifiedBy}
+                          </span>
                         )}
                         {typeof cand.trustScore === 'number' && (
                           <span style={{ fontSize: '11px', fontWeight: 800, background: cand.trustScore >= 85 ? '#dcfce7' : '#e0f2fe', color: cand.trustScore >= 85 ? '#15803d' : '#0369a1', padding: '2px 8px', borderRadius: '6px' }}>
@@ -807,7 +1606,7 @@ export default function NotificationTables({ forceAdmin, lang = 'ta' }) {
                       <div style={{ display: 'flex', gap: '14px', flexWrap: 'wrap', fontSize: '12px', color: '#475569' }}>
                         <span>📅 {ui.openingDateLabel} <strong>{cand.openingDate || (resolvedLang === 'en' ? 'Announced Soon' : 'அறிவிக்கப்படும்')}</strong></span>
                         <span>⏳ {ui.closingDateLabel} <strong>{cand.closingDate || (resolvedLang === 'en' ? 'Announced Soon' : 'அறிவிக்கப்படும்')}</strong></span>
-                        {cand.detailsLink && (
+                        {isSafeHttpUrl(cand.detailsLink) && (
                           <a href={cand.detailsLink} target="_blank" rel="noopener noreferrer" style={{ color: '#0284c7', textDecoration: 'underline', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
                             <span>{ui.pdfDetailsBtn}</span> <ExternalLink size={12} />
                           </a>
@@ -815,9 +1614,31 @@ export default function NotificationTables({ forceAdmin, lang = 'ta' }) {
                       </div>
                     </div>
 
-                    <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                    <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
                       <button
+                        type="button"
+                        onClick={() => openEditVerifyModal(cand)}
+                        style={{
+                          background: '#eff6ff',
+                          color: '#1d4ed8',
+                          border: '1px solid #93c5fd',
+                          padding: '8px 12px',
+                          borderRadius: '8px',
+                          fontWeight: 700,
+                          fontSize: '12px',
+                          cursor: 'pointer',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '5px'
+                        }}
+                      >
+                        <Pencil size={13} /> <span>{ui.editVerifyBtn || 'Edit & Verify'}</span>
+                      </button>
+
+                      <button
+                        type="button"
                         onClick={() => handleApprovePending(cand.id)}
+                        disabled={Boolean(inFlightActions[cand.id])}
                         style={{
                           background: 'linear-gradient(135deg, #16a34a 0%, #15803d 100%)',
                           color: '#ffffff',
@@ -826,18 +1647,21 @@ export default function NotificationTables({ forceAdmin, lang = 'ta' }) {
                           borderRadius: '8px',
                           fontWeight: 800,
                           fontSize: '12px',
-                          cursor: 'pointer',
+                          cursor: inFlightActions[cand.id] ? 'not-allowed' : 'pointer',
+                          opacity: inFlightActions[cand.id] ? 0.6 : 1,
                           display: 'inline-flex',
                           alignItems: 'center',
                           gap: '6px',
                           boxShadow: '0 2px 8px rgba(22, 163, 74, 0.25)'
                         }}
                       >
-                        <Check size={14} /> <span>{ui.approveBtn}</span>
+                        <Check size={14} /> <span>{inFlightActions[cand.id] === 'approve' ? '…' : ui.approveBtn}</span>
                       </button>
 
                       <button
+                        type="button"
                         onClick={() => handleRejectPending(cand.id)}
+                        disabled={Boolean(inFlightActions[cand.id])}
                         style={{
                           background: '#fee2e2',
                           color: '#b91c1c',
@@ -846,13 +1670,14 @@ export default function NotificationTables({ forceAdmin, lang = 'ta' }) {
                           borderRadius: '8px',
                           fontWeight: 700,
                           fontSize: '12px',
-                          cursor: 'pointer',
+                          cursor: inFlightActions[cand.id] ? 'not-allowed' : 'pointer',
+                          opacity: inFlightActions[cand.id] ? 0.6 : 1,
                           display: 'inline-flex',
                           alignItems: 'center',
                           gap: '4px'
                         }}
                       >
-                        <Trash2 size={14} /> <span>{ui.rejectBtn}</span>
+                        <Trash2 size={14} /> <span>{inFlightActions[cand.id] === 'reject' ? '…' : ui.rejectBtn}</span>
                       </button>
                     </div>
                   </div>
@@ -1018,8 +1843,72 @@ export default function NotificationTables({ forceAdmin, lang = 'ta' }) {
 
       {/* 4. NOTIFICATION CARDS GRID */}
       <div style={{ marginTop: '20px' }}>
-        {filteredNotifications.length === 0 ? (
+        {isAdmin && isLoadingNotifications ? (
           <div
+            data-testid="admin-notifications-loading"
+            style={{
+              textAlign: 'center',
+              background: '#ffffff',
+              border: '1.5px solid #bae6fd',
+              borderRadius: '20px',
+              padding: '44px 20px',
+              color: '#0369a1'
+            }}
+          >
+            <RefreshCw size={36} className="animate-spin" style={{ marginBottom: '12px' }} />
+            <h3 style={{ fontSize: '17px', fontWeight: 800, color: '#0f172a', margin: '0 0 6px' }}>
+              {resolvedLang === 'en'
+                ? 'Loading database notifications...'
+                : 'தரவுத்தள அறிவிப்புகள் ஏற்றப்படுகின்றன (Loading database notifications)...'}
+            </h3>
+            <p style={{ fontSize: '13px', color: '#475569', margin: 0 }}>
+              {resolvedLang === 'en'
+                ? 'Fetching live records directly from MongoDB (static seed data is never used for Admin counts).'
+                : 'நேரடி தரவுத்தளப் பதிவுகள் பெறப்படுகின்றன (தற்காலிக seed பதிவுகள் காட்டப்படாது).'}
+            </p>
+          </div>
+        ) : isAdmin && notificationsFetchError ? (
+          <div
+            role="alert"
+            data-testid="admin-notifications-fetch-error"
+            style={{
+              textAlign: 'center',
+              background: '#fef2f2',
+              border: '1.5px solid #fca5a5',
+              borderRadius: '20px',
+              padding: '40px 20px',
+              color: '#991b1b'
+            }}
+          >
+            <ShieldAlert size={42} color="#dc2626" style={{ marginBottom: '12px' }} />
+            <h3 style={{ fontSize: '17px', fontWeight: 800, color: '#991b1b', margin: '0 0 8px' }}>
+              {resolvedLang === 'en'
+                ? 'Unable to load notifications from backend database'
+                : 'தரவுத்தள அறிவிப்புகளைப் பெற முடியவில்லை (Database Fetch Error)'}
+            </h3>
+            <p style={{ fontSize: '13px', margin: '0 0 18px', maxWidth: '540px', marginInline: 'auto', fontWeight: 600 }}>
+              {notificationsFetchError}
+            </p>
+            <button
+              type="button"
+              onClick={refreshAllAdminData}
+              style={{
+                background: '#dc2626',
+                color: '#ffffff',
+                border: 'none',
+                padding: '10px 20px',
+                borderRadius: '12px',
+                fontWeight: 800,
+                fontSize: '13px',
+                cursor: 'pointer'
+              }}
+            >
+              {resolvedLang === 'en' ? '🔄 Retry Database Fetch' : '🔄 மீண்டும் முயற்சிக்கவும் (Retry)'}
+            </button>
+          </div>
+        ) : filteredNotifications.length === 0 ? (
+          <div
+            data-testid={isAdmin && notifications.length === 0 ? 'admin-notifications-empty-db' : 'notifications-empty-filter'}
             style={{
               textAlign: 'center',
               background: '#ffffff',
@@ -1031,10 +1920,16 @@ export default function NotificationTables({ forceAdmin, lang = 'ta' }) {
           >
             <Building2 size={48} color="#94a3b8" style={{ marginBottom: '14px' }} />
             <h3 style={{ fontSize: '18px', fontWeight: 800, color: '#334155', margin: '0 0 8px' }}>
-              {ui.emptyTitle}
+              {isAdmin && notifications.length === 0
+                ? (resolvedLang === 'en' ? 'No Published Notifications in Database (0)' : 'தரவுத்தளத்தில் வெளியிடப்பட்ட அறிவிப்புகள் இல்லை (0)')
+                : ui.emptyTitle}
             </h3>
             <p style={{ fontSize: '13px', margin: '0 0 20px', maxWidth: '500px', marginInline: 'auto' }}>
-              {ui.emptySubtitle}
+              {isAdmin && notifications.length === 0
+                ? (resolvedLang === 'en'
+                  ? 'The database currently contains 0 published notifications. Use Add Notification, Pending Approvals, or explicit Master Feed Sync if needed.'
+                  : 'தற்போது தரவுத்தளத்தில் 0 வெளியிடப்பட்ட அறிவிப்புகள் உள்ளன. புதிய அறிவிப்பு சேர்க்கவும் அல்லது Pending Approvals சரிபார்க்கவும்.')
+                : ui.emptySubtitle}
             </p>
             <button
               onClick={handleManualSync}
@@ -1062,6 +1957,10 @@ export default function NotificationTables({ forceAdmin, lang = 'ta' }) {
               const examSt = notif.examStatus;
               const resSt = notif.resultStatus;
               const needsReview = notif.needsAdminReview === true;
+              const adminSt = notif.adminVerificationStatus;
+              const auditInfo = auditDetailsById[notif.id] || null;
+              const auditTrailItems = auditInfo?.revisionHistory || notif.revisionHistory || [];
+              const quarantineHistoryItems = auditInfo?.quarantineHistory || notif.quarantineHistory || [];
 
               return (
                 <div
@@ -1072,6 +1971,7 @@ export default function NotificationTables({ forceAdmin, lang = 'ta' }) {
                   data-app-status={notif.applicationStatus}
                   data-exam-status={notif.examStatusCode}
                   data-result-status={notif.resultStatusCode}
+                  data-admin-status={adminSt?.code || ''}
                   style={{
                     background: '#ffffff',
                     border: needsReview
@@ -1392,6 +2292,109 @@ export default function NotificationTables({ forceAdmin, lang = 'ta' }) {
                       )}
                     </div>
 
+                    {/* ADMIN VERIFICATION STATUS, BLOCKING REASONS & AUDIT TRAIL */}
+                    {isAdmin && adminSt && (
+                      <div
+                        data-testid="admin-verification-status-panel"
+                        style={{
+                          marginTop: '8px',
+                          background: '#f8fafc',
+                          border: `1px solid ${adminSt.border}`,
+                          borderRadius: '10px',
+                          padding: '8px 10px',
+                          display: 'grid',
+                          gap: '6px',
+                          fontSize: '11.5px'
+                        }}
+                      >
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '6px' }}>
+                          <span
+                            style={{
+                              background: adminSt.bg,
+                              color: adminSt.color,
+                              border: `1px solid ${adminSt.border}`,
+                              padding: '2px 8px',
+                              borderRadius: '8px',
+                              fontWeight: 800,
+                              fontSize: '11px'
+                            }}
+                          >
+                            {adminSt.label}
+                          </span>
+
+                          <button
+                            type="button"
+                            onClick={() => toggleAuditTrail(notif)}
+                            style={{
+                              background: 'transparent',
+                              color: '#0369a1',
+                              border: 'none',
+                              cursor: 'pointer',
+                              fontSize: '11px',
+                              fontWeight: 700,
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '4px',
+                              padding: 0
+                            }}
+                          >
+                            <History size={12} /> <span>{ui.auditTrailTitle || 'Audit Trail'} ({auditTrailItems.length})</span>
+                          </button>
+                        </div>
+
+                        {adminSt.blockingReasons?.length > 0 && !adminSt.isVerifiedPublished && !adminSt.isClosed && (
+                          <div style={{ display: 'flex', gap: '5px', flexWrap: 'wrap' }}>
+                            {adminSt.blockingReasons.map((br) => (
+                              <span
+                                key={br.code}
+                                style={{
+                                  fontSize: '10.5px',
+                                  fontWeight: 700,
+                                  background: '#fffbeb',
+                                  color: '#92400e',
+                                  border: '1px solid #fde68a',
+                                  padding: '1px 7px',
+                                  borderRadius: '6px'
+                                }}
+                              >
+                                • {br.label}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+
+                        {(adminSt.verifiedBy || adminSt.verifiedAt) && (
+                          <div style={{ fontSize: '10.5px', color: '#475569' }}>
+                            <strong>{ui.verifiedByLabel || 'Verified By:'}</strong> {adminSt.verifiedBy || 'admin'}
+                            {adminSt.verifiedAt && (
+                              <span> • <strong>{ui.verifiedAtLabel || 'Verified At:'}</strong> {new Date(adminSt.verifiedAt).toLocaleString()}</span>
+                            )}
+                          </div>
+                        )}
+
+                        {expandedAuditId === notif.id && (
+                          <div style={{ borderTop: '1px dashed #cbd5e1', paddingTop: '6px', display: 'grid', gap: '4px', maxHeight: '140px', overflowY: 'auto', fontSize: '10.5px', color: '#334155' }}>
+                            {quarantineHistoryItems.length > 0 && (
+                              <div style={{ color: '#991b1b', fontWeight: 700 }}>
+                                Quarantine History ({quarantineHistoryItems.length}): {quarantineHistoryItems.map((qh) => `${qh.previousQuarantineReason} → ${qh.movedToStatus} (${qh.remediatedBy || 'admin'})`).join(' | ')}
+                              </div>
+                            )}
+                            {auditTrailItems.length === 0 ? (
+                              <div style={{ color: '#64748b' }}>No recorded admin audit entries yet.</div>
+                            ) : (
+                              auditTrailItems.slice().reverse().map((entry, idx) => (
+                                <div key={idx} style={{ background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '6px', padding: '4px 6px' }}>
+                                  <strong>{entry.changeType || 'update'}</strong> by <strong>{entry.actor || entry.verifiedBy || 'admin'}</strong>
+                                  {entry.revisedAt ? ` (${new Date(entry.revisedAt).toLocaleString()})` : ''}
+                                  {entry.summary ? ` — ${entry.summary}` : ''}
+                                </div>
+                              ))
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    )}
+
                     {/* DATE INCONSISTENCY / ADMIN REVIEW WARNING BANNER */}
                     {needsReview && notif.dateConsistency?.warnings?.length > 0 && (
                       <div
@@ -1434,8 +2437,8 @@ export default function NotificationTables({ forceAdmin, lang = 'ta' }) {
                         alignItems: 'center'
                       }}
                     >
-                      {/* Official PDF / Details Button */}
-                      {notif.detailsLink && (
+                      {/* Official PDF / Details Button — M-R3: strictly gated by safe HTTP/HTTPS scheme check */}
+                      {isSafeHttpUrl(notif.detailsLink) && (
                         <a
                           href={notif.detailsLink}
                           target="_blank"
@@ -1460,8 +2463,8 @@ export default function NotificationTables({ forceAdmin, lang = 'ta' }) {
                         </a>
                       )}
 
-                      {/* Official Apply CTA — strictly gated by application OPEN + safe URL + date consistency */}
-                      {notif.applyCtaState === 'ACTIVE' ? (
+                      {/* Official Apply CTA — strictly gated by application OPEN + safe HTTPS official URL + date consistency */}
+                      {notif.applyCtaState === 'ACTIVE' && isSafeHttpsUrl(notif.applyLink) ? (
                         <a
                           href={notif.applyLink}
                           target="_blank"
@@ -1494,9 +2497,9 @@ export default function NotificationTables({ forceAdmin, lang = 'ta' }) {
                             alignItems: 'center',
                             justifyContent: 'center',
                             gap: '6px',
-                            background: notif.applyCtaState === 'NEEDS_REVIEW_DISABLED' ? '#fef3c7' : '#f1f5f9',
-                            color: notif.applyCtaState === 'NEEDS_REVIEW_DISABLED' ? '#92400e' : '#94a3b8',
-                            border: notif.applyCtaState === 'NEEDS_REVIEW_DISABLED' ? '1px solid #f59e0b' : '1px solid #e2e8f0',
+                            background: notif.applyCtaState === 'NEEDS_REVIEW_DISABLED' ? (adminSt?.bg || '#fef3c7') : '#f1f5f9',
+                            color: notif.applyCtaState === 'NEEDS_REVIEW_DISABLED' ? (adminSt?.color || '#92400e') : '#94a3b8',
+                            border: notif.applyCtaState === 'NEEDS_REVIEW_DISABLED' ? `1px solid ${adminSt?.border || '#f59e0b'}` : '1px solid #e2e8f0',
                             padding: '10px 12px',
                             borderRadius: '10px',
                             fontSize: '12px',
@@ -1506,7 +2509,7 @@ export default function NotificationTables({ forceAdmin, lang = 'ta' }) {
                         >
                           <span>
                             {notif.applyCtaState === 'NEEDS_REVIEW_DISABLED'
-                              ? ui.applyPendingReviewBtn
+                              ? (adminSt?.label || ui.applyPendingReviewBtn)
                               : (appSt.isExpired
                                 ? ui.applyClosedBtn
                                 : (appSt.status === 'NOT_STARTED' ? ui.applyNotStartedBtn : ui.applyDateUnverifiedBtn))}
@@ -1515,25 +2518,51 @@ export default function NotificationTables({ forceAdmin, lang = 'ta' }) {
                       )}
 
                       {isAdmin && (
-                        <button
-                          onClick={() => handleDeleteNotification(notif.id)}
-                          title="Delete notification"
-                          style={{
-                            background: '#fee2e2',
-                            color: '#dc2626',
-                            border: '1px solid #fca5a5',
-                            padding: '9px',
-                            borderRadius: '10px',
-                            cursor: 'pointer'
-                          }}
-                        >
-                          <Trash2 size={15} />
-                        </button>
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => openEditVerifyModal(notif)}
+                            title={ui.editVerifyBtn || 'Edit & Verify Evidence'}
+                            style={{
+                              background: '#eff6ff',
+                              color: '#1d4ed8',
+                              border: '1px solid #93c5fd',
+                              padding: '9px 10px',
+                              borderRadius: '10px',
+                              cursor: 'pointer',
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '4px',
+                              fontSize: '11.5px',
+                              fontWeight: 800
+                            }}
+                          >
+                            <Pencil size={14} />
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteNotification(notif.id)}
+                            disabled={Boolean(inFlightActions[notif.id])}
+                            title="Delete notification"
+                            style={{
+                              background: '#fee2e2',
+                              color: '#dc2626',
+                              border: '1px solid #fca5a5',
+                              padding: '9px',
+                              borderRadius: '10px',
+                              cursor: inFlightActions[notif.id] ? 'not-allowed' : 'pointer',
+                              opacity: inFlightActions[notif.id] ? 0.6 : 1
+                            }}
+                          >
+                            <Trash2 size={15} />
+                          </button>
+                        </>
                       )}
                     </div>
 
                     {/* Reference-only official URL when application is CLOSED (never an active Apply CTA) */}
-                    {appSt.isExpired && notif.hasVerifiedReferenceApplyUrl && (
+                    {appSt.isExpired && notif.hasVerifiedReferenceApplyUrl && isSafeHttpsUrl(notif.applyLink) && (
                       <div style={{ fontSize: '11px', color: '#64748b', display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: '#f8fafc', padding: '6px 10px', borderRadius: '8px', border: '1px dashed #cbd5e1' }}>
                         <span>{ui.referenceFooterLabel}</span>
                         <a
@@ -1600,8 +2629,102 @@ export default function NotificationTables({ forceAdmin, lang = 'ta' }) {
             </button>
 
             <h2 style={{ fontSize: '18px', fontWeight: 800, color: '#0f172a', margin: '0 0 16px' }}>
-              {ui.modalTitle}
+              {modalMode === 'remediate'
+                ? (ui.modalRemediateTitle || '🛡️ Quarantine Evidence Remediation')
+                : (modalMode === 'edit' ? (ui.modalEditTitle || '🛡️ Edit & Verify Notification Evidence') : ui.modalTitle)}
             </h2>
+
+            {modalMode === 'remediate' && editingNotification?.quarantineReason && (
+              <div
+                style={{
+                  background: '#fef2f2',
+                  border: '1px solid #fca5a5',
+                  padding: '10px 14px',
+                  borderRadius: '10px',
+                  marginBottom: '12px',
+                  color: '#991b1b',
+                  fontSize: '12px',
+                  fontWeight: 700
+                }}
+              >
+                Quarantine Reason: {editingNotification.quarantineReason} • Remediating moves this record to <strong>Pending Review</strong> only (never auto-published).
+              </div>
+            )}
+
+            {isLegacyGenericDetailsLink && (
+              <div
+                data-testid="legacy-generic-details-warning"
+                style={{
+                  background: '#eff6ff',
+                  border: '1px solid #93c5fd',
+                  padding: '10px 14px',
+                  borderRadius: '10px',
+                  marginBottom: '12px',
+                  color: '#1e3a8a',
+                  fontSize: '12px',
+                  fontWeight: 700
+                }}
+              >
+                {resolvedLang === 'en'
+                  ? 'ℹ️ Legacy Generic Details URL detected: Entering a valid Official Notification PDF URL or Official Notification Page URL below will automatically sync Details URL so this record is not accidentally unverified.'
+                  : 'ℹ️ பழைய பொதுவான அறிவிப்பு URL (Legacy Generic Details URL) கண்டறியப்பட்டது: கீழே செல்லுபடியாகும் அதிகாரப்பூர்வ PDF URL அல்லது அறிவிப்புப் பக்க URL-ஐ உள்ளிடும்போது Details URL தானாகப் புதுப்பிக்கப்படும்.'}
+              </div>
+            )}
+
+            {(modalSubmitError || modalSubmitReasons.length > 0) && (
+              <div
+                role="alert"
+                data-testid="modal-submit-error"
+                style={{
+                  background: '#fef2f2',
+                  border: '1.5px solid #ef4444',
+                  padding: '10px 14px',
+                  borderRadius: '10px',
+                  marginBottom: '12px',
+                  color: '#991b1b',
+                  fontSize: '12.5px',
+                  fontWeight: 700,
+                  display: 'grid',
+                  gap: '6px'
+                }}
+              >
+                {modalSubmitError && <div>{modalSubmitError}</div>}
+                {modalSubmitReasons.length > 0 && (
+                  <ul style={{ margin: '2px 0 0', paddingLeft: '18px', display: 'grid', gap: '4px', fontSize: '12px' }}>
+                    {modalSubmitReasons.map((reason) => (
+                      <li key={reason.code}>
+                        <span>{reason.label}</span>
+                        <span style={{ color: '#b91c1c', opacity: 0.8, marginLeft: '6px', fontSize: '11px' }}>
+                          [{reason.code}]
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
+
+            {modalEvidenceWarnings.length > 0 && (
+              <div
+                style={{
+                  background: '#fffbeb',
+                  border: '1px solid #f59e0b',
+                  padding: '10px 14px',
+                  borderRadius: '10px',
+                  marginBottom: '12px',
+                  color: '#92400e',
+                  fontSize: '12px',
+                  fontWeight: 700,
+                  display: 'grid',
+                  gap: '3px'
+                }}
+              >
+                <div>Verification Readiness Checklist:</div>
+                {modalEvidenceWarnings.map((w, i) => (
+                  <div key={i}>• {w}</div>
+                ))}
+              </div>
+            )}
 
             {/* Live Admin Date Validation Warnings / Errors */}
             {adminValidation.errors.length > 0 && (
@@ -1692,6 +2815,7 @@ export default function NotificationTables({ forceAdmin, lang = 'ta' }) {
                   <option value="medical">🏥 {ui.categories?.medical || 'Medical & Health'}</option>
                   <option value="entrance">🎓 {ui.categories?.entrance || 'Entrance Exams'}</option>
                   <option value="psu">🏭 {ui.categories?.psu || 'PSU & Technical'}</option>
+                  <option value="other">📌 {ui.categories?.other || 'பிற தேர்வுகள் (Other Govt Jobs)'}</option>
                 </select>
               </label>
 
@@ -1846,6 +2970,46 @@ export default function NotificationTables({ forceAdmin, lang = 'ta' }) {
               </label>
 
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+                <label htmlFor="modal-notif-number" style={{ fontSize: '12px', fontWeight: 700, color: '#334155' }}>
+                  {ui.modalOfficialNoticeNo || 'Official Notification Number:'}
+                  <input
+                    id="modal-notif-number"
+                    name="notification_official_number"
+                    type="text"
+                    value={formData.officialNotificationNumber}
+                    onChange={(e) => setFormData({ ...formData, officialNotificationNumber: e.target.value })}
+                    placeholder="e.g. Advt. No. 08/2026"
+                    style={{ width: '100%', padding: '9px', borderRadius: '8px', border: '1px solid #cbd5e1', marginTop: '4px', fontSize: '13px' }}
+                  />
+                </label>
+                <label htmlFor="modal-notif-official-pdf" style={{ fontSize: '12px', fontWeight: 700, color: '#334155' }}>
+                  {ui.modalOfficialPdfUrl || 'Official Notification PDF URL:'}
+                  <input
+                    id="modal-notif-official-pdf"
+                    name="notification_official_pdf_url"
+                    type="url"
+                    value={formData.officialPdfUrl}
+                    onChange={(e) => setFormData((prev) => syncLegacyGenericDetailsLink(prev, 'officialPdfUrl', e.target.value))}
+                    placeholder="https://official-agency.gov.in/.../notice.pdf"
+                    style={{ width: '100%', padding: '9px', borderRadius: '8px', border: '1px solid #cbd5e1', marginTop: '4px', fontSize: '13px' }}
+                  />
+                </label>
+              </div>
+
+              <label htmlFor="modal-notif-official-page" style={{ fontSize: '12px', fontWeight: 700, color: '#334155' }}>
+                {ui.modalOfficialNoticeUrl || 'Official Notification Page URL:'}
+                <input
+                  id="modal-notif-official-page"
+                  name="notification_official_page_url"
+                  type="url"
+                  value={formData.officialNotificationUrl}
+                  onChange={(e) => setFormData((prev) => syncLegacyGenericDetailsLink(prev, 'officialNotificationUrl', e.target.value))}
+                  placeholder="https://official-agency.gov.in/recruitment/notice-2026"
+                  style={{ width: '100%', padding: '9px', borderRadius: '8px', border: '1px solid #cbd5e1', marginTop: '4px', fontSize: '13px' }}
+                />
+              </label>
+
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
                 <label htmlFor="modal-notif-pdf-url" style={{ fontSize: '12px', fontWeight: 700, color: '#334155' }}>
                   {ui.modalPdfUrl}
                   <input
@@ -1872,12 +3036,53 @@ export default function NotificationTables({ forceAdmin, lang = 'ta' }) {
                 </label>
               </div>
 
+              <label htmlFor="modal-notif-audit-note" style={{ fontSize: '12px', fontWeight: 700, color: '#334155' }}>
+                {ui.modalAuditNote || 'Admin Verification / Audit Note:'}
+                <input
+                  id="modal-notif-audit-note"
+                  name="notification_audit_note"
+                  type="text"
+                  value={formData.auditNote}
+                  onChange={(e) => setFormData({ ...formData, auditNote: e.target.value })}
+                  placeholder="e.g. Verified PDF Advt. 08/2026 & direct apply portal"
+                  style={{ width: '100%', padding: '9px', borderRadius: '8px', border: '1px solid #cbd5e1', marginTop: '4px', fontSize: '13px' }}
+                />
+              </label>
+
+              {modalMode === 'remediate' && (
+                <label
+                  htmlFor="modal-confirm-remediation"
+                  style={{
+                    display: 'flex',
+                    alignItems: 'flex-start',
+                    gap: '8px',
+                    background: '#eff6ff',
+                    border: '1px solid #93c5fd',
+                    borderRadius: '10px',
+                    padding: '10px 12px',
+                    fontSize: '12px',
+                    fontWeight: 700,
+                    color: '#1e3a8a',
+                    cursor: 'pointer'
+                  }}
+                >
+                  <input
+                    id="modal-confirm-remediation"
+                    type="checkbox"
+                    checked={confirmRemediation}
+                    onChange={(e) => setConfirmRemediation(e.target.checked)}
+                    style={{ marginTop: '2px' }}
+                  />
+                  <span>{ui.modalConfirmRemediationLabel || 'I confirm official evidence has been reviewed and approve moving this record to Pending Review only (it will NOT auto-publish).'}</span>
+                </label>
+              )}
+
               <button
                 type="submit"
-                disabled={!adminValidation.isValid}
+                disabled={!adminValidation.isValid || isSavingModal || (modalMode === 'remediate' && !confirmRemediation)}
                 style={{
-                  background: adminValidation.isValid
-                    ? 'linear-gradient(135deg, #16a34a 0%, #15803d 100%)'
+                  background: (adminValidation.isValid && !isSavingModal && (modalMode !== 'remediate' || confirmRemediation))
+                    ? (modalMode === 'remediate' ? 'linear-gradient(135deg, #0284c7 0%, #0369a1 100%)' : 'linear-gradient(135deg, #16a34a 0%, #15803d 100%)')
                     : '#94a3b8',
                   color: 'white',
                   border: 'none',
@@ -1885,11 +3090,13 @@ export default function NotificationTables({ forceAdmin, lang = 'ta' }) {
                   borderRadius: '10px',
                   fontWeight: 800,
                   fontSize: '13px',
-                  cursor: adminValidation.isValid ? 'pointer' : 'not-allowed',
+                  cursor: (adminValidation.isValid && !isSavingModal && (modalMode !== 'remediate' || confirmRemediation)) ? 'pointer' : 'not-allowed',
                   marginTop: '8px'
                 }}
               >
-                {ui.modalSaveBtn}
+                {modalMode === 'remediate'
+                  ? (ui.modalSubmitRemediationBtn || '🛡️ Confirm & Move to Pending Review')
+                  : (modalMode === 'edit' ? (ui.modalSaveVerifyBtn || '💾 Save & Re-Verify Evidence') : ui.modalSaveBtn)}
               </button>
             </form>
           </div>

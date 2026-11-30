@@ -109,8 +109,40 @@ export const NOTIFICATION_UI_LABELS = {
     rejectBtn: 'நிராகரி',
     quarantineQueueTitle: '🛡️ தனிமைப்படுத்தப்பட்ட சந்தேக/முழுமையற்ற அறிவிப்புகள் (Quarantined Queue:',
     quarantineQueueEmpty: 'தனிமைப்படுத்தப்பட்ட அறிவிப்புகள் ஏதுமில்லை.',
-    approveOverrideBtn: 'Approve Override',
+    approveOverrideBtn: 'Confirm & Move to Pending Review',
+    remediateEvidenceBtn: 'ஆதாரம் திருத்தி சமர்ப்பி (Remediate Evidence)',
+    editVerifyBtn: 'திருத்தி சரிபார் (Edit & Verify)',
     rejectOverrideBtn: 'Reject',
+    statusLabels: {
+      PUBLISHED_VERIFIED: 'வெளியிடப்பட்டு சரிபார்க்கப்பட்டது (Published & Verified)',
+      OFFICIAL_SOURCE_MISSING: 'அதிகாரப்பூர்வ மூலம் இல்லை (Official Source Missing)',
+      DIRECT_APPLY_LINK_MISSING: 'நேரடி விண்ணப்ப இணைப்பு இல்லை (Direct Apply Link Missing)',
+      DATE_CORRECTION_NEEDED: 'தேதி திருத்தம் தேவை (Date Correction Needed)',
+      APPLICATION_CLOSED: 'விண்ணப்பம் முடிந்தது (Application Closed)',
+      AWAITING_ADMIN_APPROVAL: 'Admin ஒப்புதல் நிலுவை (Awaiting Admin Approval)',
+      QUARANTINED_EVIDENCE_REQUIRED: 'தனிமைப்படுத்தப்பட்டது — ஆதாரம் தேவை (Quarantined)',
+      REJECTED: 'நிராகரிக்கப்பட்டது (Rejected)'
+    },
+    adminCounts: {
+      pending: 'Pending',
+      verified: 'Verified',
+      reviewNeeded: 'Review Needed',
+      closed: 'Closed',
+      quarantine: 'Quarantine',
+      rejected: 'Rejected'
+    },
+    modalEditTitle: '🛡️ அறிவிப்பு ஆதாரம் திருத்தம் & சரிபார்ப்பு (Edit & Verify Evidence)',
+    modalRemediateTitle: '🛡️ தனிமைப்படுத்தப்பட்ட அறிவிப்பு ஆதாரம் சரிசெய்தல் (Quarantine Remediation)',
+    modalOfficialNoticeNo: 'அதிகாரப்பூர்வ அறிவிப்பு எண் (Notification Number):',
+    modalOfficialPdfUrl: 'அதிகாரப்பூர்வ PDF URL (Official PDF URL):',
+    modalOfficialNoticeUrl: 'அதிகாரப்பூர்வ அறிவிப்புப் பக்கம் (Official Notification URL):',
+    modalAuditNote: 'Admin சரிபார்ப்புக் குறிப்பு (Audit Note):',
+    modalConfirmRemediationLabel: 'ஆதாரங்களைச் சரிபார்த்துவிட்டேன்; இதனை Pending Review வரிசைக்கு மட்டும் நகர்த்த உறுதிப்படுத்துகிறேன் (நேரடியாக Publish ஆகாது).',
+    modalSubmitRemediationBtn: '🛡️ உறுதிப்படுத்தி Pending Review-க்கு நகர்த்து',
+    modalSaveVerifyBtn: '💾 சேமித்து ஆதாரத்தைச் சரிபார் (Save & Re-Verify)',
+    verifiedByLabel: 'சரிபார்த்தவர் (Verified By):',
+    verifiedAtLabel: 'சரிபார்த்த நேரம்:',
+    auditTrailTitle: 'சரிபார்ப்பு & மாற்ற வரலாறு (Audit Trail)',
     categories: {
       all: 'அனைத்து தேர்வுகள் (All)',
       banking: 'வங்கி & நிதி (Banking)',
@@ -231,8 +263,40 @@ export const NOTIFICATION_UI_LABELS = {
     rejectBtn: 'Reject',
     quarantineQueueTitle: '🛡️ Quarantined / Incomplete Notifications (Count:',
     quarantineQueueEmpty: 'No quarantined notifications.',
-    approveOverrideBtn: 'Approve Override',
+    approveOverrideBtn: 'Confirm & Move to Pending Review',
+    remediateEvidenceBtn: 'Remediate Evidence',
+    editVerifyBtn: 'Edit & Verify',
     rejectOverrideBtn: 'Reject',
+    statusLabels: {
+      PUBLISHED_VERIFIED: 'Published & Verified',
+      OFFICIAL_SOURCE_MISSING: 'Official Source Missing',
+      DIRECT_APPLY_LINK_MISSING: 'Direct Apply Link Missing',
+      DATE_CORRECTION_NEEDED: 'Date Correction Needed',
+      APPLICATION_CLOSED: 'Application Closed',
+      AWAITING_ADMIN_APPROVAL: 'Awaiting Admin Approval',
+      QUARANTINED_EVIDENCE_REQUIRED: 'Quarantined — Evidence Required',
+      REJECTED: 'Rejected'
+    },
+    adminCounts: {
+      pending: 'Pending',
+      verified: 'Verified',
+      reviewNeeded: 'Review Needed',
+      closed: 'Closed',
+      quarantine: 'Quarantine',
+      rejected: 'Rejected'
+    },
+    modalEditTitle: '🛡️ Edit & Verify Notification Evidence',
+    modalRemediateTitle: '🛡️ Quarantine Evidence Remediation (Moves to Pending Review Only)',
+    modalOfficialNoticeNo: 'Official Notification Number:',
+    modalOfficialPdfUrl: 'Official Notification PDF URL:',
+    modalOfficialNoticeUrl: 'Official Notification Page URL:',
+    modalAuditNote: 'Admin Verification / Audit Note:',
+    modalConfirmRemediationLabel: 'I confirm official evidence has been reviewed and approve moving this record to Pending Review only (it will NOT auto-publish).',
+    modalSubmitRemediationBtn: '🛡️ Confirm & Move to Pending Review',
+    modalSaveVerifyBtn: '💾 Save & Re-Verify Evidence',
+    verifiedByLabel: 'Verified By:',
+    verifiedAtLabel: 'Verified At:',
+    auditTrailTitle: 'Verification & Audit Trail',
     categories: {
       all: 'All Exams',
       banking: 'Banking & Finance',
@@ -949,16 +1013,70 @@ function buildDateComponents(year, month, day, originalText) {
   return { year, month, day, epochDays, isoDate, displayDate, originalText };
 }
 
-function isSafeHttpUrl(urlStr) {
+export function isSafeHttpUrl(urlStr) {
   if (!urlStr || typeof urlStr !== 'string') return false;
   const trimmed = urlStr.trim();
-  if (!trimmed) return false;
+  if (!trimmed || /[\\\u0000-\u001F\u007F]/.test(trimmed)) return false;
+  if (trimmed.startsWith('//')) return false;
   try {
     const parsed = new URL(trimmed);
-    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return false;
+    if (parsed.username || parsed.password) return false;
+    return Boolean(parsed.hostname && parsed.hostname.trim().length > 0);
   } catch (e) {
     return false;
   }
+}
+
+/**
+ * M-204: Strict HTTPS-only safe link validator for clickable notification card anchors.
+ * Blocks http:, javascript:, data:, file:, vbscript:, protocol-relative //, credentials,
+ * control characters, backslashes, and malformed URLs.
+ */
+export function isSafeHttpsUrl(urlStr) {
+  if (!urlStr || typeof urlStr !== 'string') return false;
+  const trimmed = urlStr.trim();
+  if (!trimmed || /[\\\u0000-\u001F\u007F]/.test(trimmed)) return false;
+  if (trimmed.startsWith('//')) return false;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol.toLowerCase() !== 'https:') return false;
+    if (parsed.username || parsed.password) return false;
+    return Boolean(parsed.hostname && parsed.hostname.trim().length > 0);
+  } catch (e) {
+    return false;
+  }
+}
+
+/**
+ * M-204 / L-221: Safely resolves the clickable link for NotificationCard.jsx.
+ * - When enriched.canShowApplyCta === true: ONLY notification.applyLink is eligible, and it
+ *   MUST pass BOTH isSafeHttpsUrl() and evaluateDirectApplyUrlPolicy() (HTTPS + official domain,
+ *   non-PDF, non-generic).
+ * - When enriched.canShowApplyCta !== true: ONLY [notification.detailsLink, notification.href]
+ *   are eligible (validated by isSafeHttpsUrl()). NEVER falls back to notification.applyLink.
+ * - Unsafe/HTTP/empty/malformed values return { href: '', isClickable: false } so no <a> anchor is rendered.
+ */
+export function resolveSafeNotificationCardLink(notification = {}, enriched = {}) {
+  if (enriched?.canShowApplyCta === true) {
+    const rawApply = notification?.applyLink;
+    if (
+      typeof rawApply === 'string' &&
+      isSafeHttpsUrl(rawApply) &&
+      evaluateDirectApplyUrlPolicy(rawApply).valid
+    ) {
+      return { href: rawApply.trim(), isClickable: true };
+    }
+    return { href: '', isClickable: false };
+  }
+
+  const detailCandidates = [notification?.detailsLink, notification?.href];
+  for (const raw of detailCandidates) {
+    if (typeof raw === 'string' && isSafeHttpsUrl(raw)) {
+      return { href: raw.trim(), isClickable: true };
+    }
+  }
+  return { href: '', isClickable: false };
 }
 
 export function isGenericRootHomepage(urlStr) {
@@ -1000,6 +1118,1539 @@ export function isGenericRootHomepage(urlStr) {
   } catch (e) {
     return false;
   }
+}
+
+// ============================================================================
+// SHARED BROWSER- & SERVER-SAFE DIRECT APPLY URL & NOTICE POLICY (Zero Node deps)
+// ============================================================================
+const SHARED_URL_SHORTENER_HOSTS = new Set([
+  'bit.ly',
+  'tinyurl.com',
+  't.co',
+  'goo.gl',
+  'ow.ly',
+  'is.gd',
+  'buff.ly',
+  'rebrand.ly',
+  'rb.gy',
+  'cutt.ly',
+  'shorturl.at',
+  'tiny.cc',
+  'lnkd.in',
+  'v.gd',
+  's.id',
+  'short.io'
+]);
+
+const SHARED_THIRD_PARTY_AGGREGATOR_RE =
+  /(^|\.)(sarkariresult|freejobalert|freshersnow|fresherslive|testbook|adda247|oliveboard|byjus|gradeup|jagranjosh|careerpower|govtjobsportal|indgovtjobs|jobsarkari|blogspot|wordpress|github\.io)\./i;
+
+const SHARED_REDIRECT_PATH_SEGMENT_RE = /(^|\/)(redirect|redir|out|away|exit|goto|jump|forward)(\/|$)/i;
+const SHARED_REDIRECT_QUERY_KEYS = new Set([
+  'redirect', 'redir', 'url', 'next', 'target', 'dest', 'destination', 'return', 'returnurl', 'continue', 'goto', 'out'
+]);
+
+// Generic directory/listing paths that are NOT direct application endpoints.
+// Note: Legitimate official portal login/apply paths (e.g. /login, /en/account/login, /portal, /apply-now)
+// are NOT blindly rejected here; official domain/source allowlist validation remains enforced on the backend.
+const GENERIC_APPLY_LISTING_PATH_RE =
+  /^\/((english|en|tamil|ta)\/)?((examinations?|web|site|portal)\/)?(notifications?|notices?|recruitments?(\/list)?|recruitment[-_]?notices?|careers?(\/current[-_]?openings?)?|current[-_]?openings?|active[-_]?exams?|latest[-_]?news?|announcements?|vacancies?|jobs?|apprenticeships?|home[-_]?notices?|dashboard|results?|whats[-_]?new|archive[s]?)(\.(aspx?|html?|php|jsp))?\/?$/i;
+
+const GENERIC_NOTICE_LISTING_PATH_RE =
+  /^\/((english|en|tamil|ta)\/)?((examinations?|web|site|portal)\/)?(notifications?|notices?|recruitments?(\/list)?|recruitment[-_]?notices?|careers?(\/current[-_]?openings?)?|current[-_]?openings?|active[-_]?exams?|latest[-_]?news?|announcements?|vacancies?|jobs?|apprenticeships?|home[-_]?notices?|portal|login|dashboard|results?|whats[-_]?new|archive[s]?)(\.(aspx?|html?|php|jsp))?\/?$/i;
+
+const SPECIFIC_URL_QUERY_KEYS = [
+  'id', 'notice', 'noticeid', 'advt', 'file', 'doc', 'pdf', 'notification', 'notif_id', 'notifid', 'postid', 'examid', 'jobid', 'vacancyid', 'applicationid'
+];
+
+function isBrowserSafeShortenerHost(hostname) {
+  if (!hostname) return false;
+  const host = String(hostname).toLowerCase().trim();
+  if (SHARED_URL_SHORTENER_HOSTS.has(host)) return true;
+  for (const shortener of SHARED_URL_SHORTENER_HOSTS) {
+    if (host.endsWith(`.${shortener}`)) return true;
+  }
+  return false;
+}
+
+function isBrowserSafeIpLiteral(hostname) {
+  if (!hostname) return false;
+  const clean = String(hostname).trim().toLowerCase().replace(/^\[|\]$/g, '');
+  if (!clean) return false;
+  if (clean.includes(':')) return true; // IPv6 / IPv4-mapped IPv6 literal (::1, fe80::, fc00::, ::ffff:...)
+  if (/^\d{1,3}(\.\d{1,3}){3}$/.test(clean)) return true; // IPv4 dotted decimal
+  if (/^\d+$/.test(clean) || /^0x[0-9a-f]+$/.test(clean)) return true; // Integer / hex IPv4 literal
+  if (/^(0x[0-9a-f]+|\d+)(\.(0x[0-9a-f]+|\d+)){1,3}$/.test(clean)) return true; // Octal/hex/partial IPv4 literal
+  return false;
+}
+
+// M-205: Shared browser- & server-safe official domain allowlist (exact hosts + strict .gov.in/.nic.in label boundary)
+const SHARED_STRICT_INDIAN_GOV_HOST_RE = /^[a-z0-9-]+(\.[a-z0-9-]+)*\.(gov|nic)\.in$/i;
+
+export const SHARED_APPROVED_OFFICIAL_EXACT_HOSTS = new Set([
+  // TNPSC Apply Portals
+  'apply.tnpscexams.in',
+  'www.tnpscexams.in',
+  'tnpscexams.in',
+  // Banking, RBI, Insurance & Financial Institutions
+  'ibps.in',
+  'www.ibps.in',
+  'ibpsonline.ibps.in',
+  'ibpsreg.ibps.in',
+  'sbi.co.in',
+  'www.sbi.co.in',
+  'sbi.bank.in',
+  'www.sbi.bank.in',
+  'bank.sbi',
+  'www.bank.sbi',
+  'recruitment.bank.sbi',
+  'recruitment.sbi.bank.in',
+  'rbi.org.in',
+  'www.rbi.org.in',
+  'opportunities.rbi.org.in',
+  'licindia.in',
+  'www.licindia.in',
+  'newindia.co.in',
+  'www.newindia.co.in',
+  'nabard.org',
+  'www.nabard.org',
+  'gicre.in',
+  'www.gicre.in',
+  // Defence / CDAC
+  'agnipathvayu.cdac.in',
+  'joinindiancoastguard.cdac.in',
+  'www.joinindiancoastguard.cdac.in',
+  // Railway / State / PSU / Research
+  'rrcmas.in',
+  'www.rrcmas.in',
+  'bel-india.in',
+  'www.bel-india.in',
+  'careers.bhel.in',
+  'www.bhel.com',
+  'bhel.in',
+  'tncoopsrb.in',
+  'www.tncoopsrb.in',
+  'csir.res.in',
+  'www.csir.res.in',
+  'asrb.org.in',
+  'www.asrb.org.in',
+  'iocl.com',
+  'www.iocl.com',
+  'ongcindia.com',
+  'www.ongcindia.com',
+  'ongcrecruit.in',
+  'www.ongcrecruit.in',
+  'maduraicorporation.co.in',
+  'www.maduraicorporation.co.in',
+  // AIIMS / NTA / Central & State Universities / IIT / IISc
+  'aiimsexams.ac.in',
+  'www.aiimsexams.ac.in',
+  'aiims.edu',
+  'www.aiims.edu',
+  'nta.ac.in',
+  'www.nta.ac.in',
+  'exams.nta.ac.in',
+  'cuetug.ntaonline.in',
+  'cutn.ac.in',
+  'www.cutn.ac.in',
+  'curec.samarth.ac.in',
+  'iitr.ac.in',
+  'www.iitr.ac.in',
+  'gate2026.iitr.ac.in',
+  'goaps.iitr.ac.in',
+  'iitm.ac.in',
+  'www.iitm.ac.in',
+  'gate.iitm.ac.in',
+  'iitb.ac.in',
+  'www.iitb.ac.in',
+  'iitd.ac.in',
+  'www.iitd.ac.in',
+  'iitk.ac.in',
+  'www.iitk.ac.in',
+  'gate.iitk.ac.in',
+  'iitkgp.ac.in',
+  'www.iitkgp.ac.in',
+  'iitg.ac.in',
+  'www.iitg.ac.in',
+  'gate.iitg.ac.in',
+  'iisc.ac.in',
+  'www.iisc.ac.in',
+  'annauniv.edu',
+  'www.annauniv.edu',
+  'tancet.annauniv.edu',
+  'unom.ac.in',
+  'www.unom.ac.in',
+  'bdu.ac.in',
+  'www.bdu.ac.in',
+  'b-u.ac.in',
+  'www.b-u.ac.in',
+  'mkuniversity.ac.in',
+  'www.mkuniversity.ac.in'
+]);
+
+export function normalizeUrlHostname(rawHost) {
+  return String(rawHost || '').trim().toLowerCase().replace(/^\[|\]$/g, '').replace(/\.+$/, '');
+}
+
+export function isBlockedLocalOrInternalHost(hostname) {
+  const host = normalizeUrlHostname(hostname);
+  if (!host) return true;
+  if (
+    host === 'localhost' ||
+    host.endsWith('.localhost') ||
+    host === 'local' ||
+    host.endsWith('.local') ||
+    host === 'internal' ||
+    host.endsWith('.internal') ||
+    host.endsWith('.localdomain') ||
+    host.endsWith('.home.arpa') ||
+    host.endsWith('.lan') ||
+    host.includes('xn--') ||
+    !host.includes('.')
+  ) {
+    return true;
+  }
+  return isBrowserSafeIpLiteral(host);
+}
+
+export function isApprovedOfficialHost(hostname) {
+  const host = normalizeUrlHostname(hostname);
+  if (!host) return false;
+  if (isBlockedLocalOrInternalHost(host)) return false;
+  if (isBrowserSafeShortenerHost(host) || SHARED_THIRD_PARTY_AGGREGATOR_RE.test(host)) return false;
+  if (SHARED_APPROVED_OFFICIAL_EXACT_HOSTS.has(host)) return true;
+  return SHARED_STRICT_INDIAN_GOV_HOST_RE.test(host);
+}
+
+function hasSuspiciousRedirect(parsed, host) {
+  if (SHARED_REDIRECT_PATH_SEGMENT_RE.test(parsed.pathname || '')) {
+    return true;
+  }
+  for (const [k, v] of parsed.searchParams.entries()) {
+    const keyLower = String(k || '').trim().toLowerCase();
+    const valTrim = String(v || '').trim();
+    if (!valTrim) continue;
+    if (/^(https?:)?\/\//i.test(valTrim) || SHARED_REDIRECT_QUERY_KEYS.has(keyLower)) {
+      if (/^(https?:)?\/\//i.test(valTrim)) {
+        try {
+          const targetUrl = new URL(valTrim.startsWith('//') ? `https:${valTrim}` : valTrim);
+          const targetHost = normalizeUrlHostname(targetUrl.hostname);
+          if (!targetHost || targetHost !== host || !isApprovedOfficialHost(targetHost)) return true;
+        } catch {
+          return true;
+        }
+      } else if (
+        SHARED_REDIRECT_QUERY_KEYS.has(keyLower) &&
+        /(%2f%2f|https?%3a|%252f%252f|https?%253a|\/\/)/i.test(valTrim)
+      ) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+function hasSpecificQueryIdentifier(parsed) {
+  return SPECIFIC_URL_QUERY_KEYS.some((k) => {
+    const v = parsed.searchParams.get(k);
+    return Boolean(v && String(v).trim().length >= 2);
+  });
+}
+
+/**
+ * Shared direct Apply URL policy used by BOTH frontend (Admin modal / card CTA)
+ * and backend (ingestionRoutes). Browser-safe (zero Node-only dependencies).
+ *
+ * Blocks: missing/malformed URLs, non-HTTPS, credentials, non-standard ports,
+ * IP literals/localhost/.localhost/.internal/shorteners/third-party aggregators,
+ * unapproved external domains & suffix spoofing, suspicious redirects,
+ * PDF document URLs, root homepages, and generic directory/listing paths
+ * (/notifications, /notices, /vacancies, /results, /careers/current-openings, etc.).
+ *
+ * Does NOT blindly reject legitimate official portal login/apply paths (/login, /portal, etc.);
+ * backend per-source allowlist validation remains final authority.
+ */
+export function evaluateDirectApplyUrlPolicy(rawUrl, options = {}) {
+  if (!rawUrl || typeof rawUrl !== 'string') {
+    return { valid: false, reason: 'APPLY_LINK:MISSING_URL', isGeneric: true, isPdf: false, host: '', isHardUnsafe: false };
+  }
+  const trimmed = rawUrl.trim();
+  if (!trimmed) {
+    return { valid: false, reason: 'APPLY_LINK:MISSING_URL', isGeneric: true, isPdf: false, host: '', isHardUnsafe: false };
+  }
+  if (trimmed.startsWith('//') || /[\\\u0000-\u001F\u007F]/.test(trimmed)) {
+    return { valid: false, reason: 'APPLY_LINK:MALFORMED_URL', isGeneric: true, isPdf: false, host: '', isHardUnsafe: true };
+  }
+
+  let parsed;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return { valid: false, reason: 'APPLY_LINK:MALFORMED_URL', isGeneric: true, isPdf: false, host: '', isHardUnsafe: true };
+  }
+
+  const protocol = parsed.protocol.toLowerCase();
+  const allowHttpForLocalMock = Boolean(options.allowHttpForLocalMock);
+  if (protocol !== 'https:' && !(allowHttpForLocalMock && protocol === 'http:')) {
+    return { valid: false, reason: 'APPLY_LINK:NON_HTTPS_URL', isGeneric: true, isPdf: false, host: '', isHardUnsafe: true };
+  }
+  if (parsed.username || parsed.password) {
+    return { valid: false, reason: 'APPLY_LINK:URL_CREDENTIALS_FORBIDDEN', isGeneric: true, isPdf: false, host: '', isHardUnsafe: true };
+  }
+  if (parsed.port && parsed.port !== '443' && !allowHttpForLocalMock) {
+    return { valid: false, reason: 'APPLY_LINK:NON_STANDARD_PORT', isGeneric: true, isPdf: false, host: '', isHardUnsafe: true };
+  }
+
+  const host = normalizeUrlHostname(parsed.hostname);
+  if (
+    !host ||
+    isBlockedLocalOrInternalHost(host) ||
+    isBrowserSafeShortenerHost(host) ||
+    SHARED_THIRD_PARTY_AGGREGATOR_RE.test(host)
+  ) {
+    return { valid: false, reason: 'APPLY_LINK:UNTRUSTED_OR_THIRD_PARTY_HOST', isGeneric: true, isPdf: false, host, isHardUnsafe: true };
+  }
+
+  if (!isApprovedOfficialHost(host)) {
+    return { valid: false, reason: 'APPLY_LINK:UNVERIFIED_EXTERNAL_DOMAIN', isGeneric: true, isPdf: false, host, isHardUnsafe: true };
+  }
+
+  if (hasSuspiciousRedirect(parsed, host)) {
+    return { valid: false, reason: 'APPLY_LINK:SUSPICIOUS_REDIRECT_URL', isGeneric: true, isPdf: false, host, isHardUnsafe: true };
+  }
+
+  const pathname = String(parsed.pathname || '/');
+  if (/[^/]+\.pdf$/i.test(pathname.trim())) {
+    return { valid: false, reason: 'APPLY_LINK:PDF_URL_FORBIDDEN', isGeneric: true, isPdf: true, host, isHardUnsafe: false };
+  }
+
+  if (isGenericRootHomepage(trimmed)) {
+    return { valid: false, reason: 'APPLY_LINK:GENERIC_LISTING_OR_HOMEPAGE', isGeneric: true, isPdf: false, host, isHardUnsafe: false };
+  }
+
+  if (!hasSpecificQueryIdentifier(parsed)) {
+    if (
+      GENERIC_APPLY_LISTING_PATH_RE.test(pathname) ||
+      /\/wps\/wcm\/connect\/[^/]+\/career\/recruitment-notice\/?$/i.test(pathname)
+    ) {
+      return { valid: false, reason: 'APPLY_LINK:GENERIC_LISTING_OR_HOMEPAGE', isGeneric: true, isPdf: false, host, isHardUnsafe: false };
+    }
+  }
+
+  return { valid: true, reason: '', isGeneric: false, isPdf: false, host, isHardUnsafe: false };
+}
+
+export function isGenericOrListingApplyUrl(rawUrl, options = {}) {
+  return !evaluateDirectApplyUrlPolicy(rawUrl, options).valid;
+}
+
+/**
+ * Browser- & server-safe strict PDF pathname detector (L-R2 / L-202).
+ * Parses URL and inspects ONLY parsed.pathname — query params (?file=notice.pdf)
+ * and hashes (#notice.pdf) never count as PDF, while genuine PDFs with query strings
+ * (/notice.pdf?download=1) or fragments (/notice.pdf#page=2) return true.
+ */
+export function isSafePdfPathnameUrl(rawUrl, options = {}) {
+  if (!rawUrl || typeof rawUrl !== 'string') return false;
+  const trimmed = rawUrl.trim();
+  if (!trimmed || trimmed.startsWith('//') || /[\\\u0000-\u001F\u007F]/.test(trimmed)) return false;
+  let parsed;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return false;
+  }
+  const protocol = parsed.protocol.toLowerCase();
+  const allowHttpForLocalMock = Boolean(options.allowHttpForLocalMock);
+  if (protocol !== 'https:' && !(allowHttpForLocalMock && protocol === 'http:')) {
+    return false;
+  }
+  if (parsed.username || parsed.password) return false;
+  const pathname = String(parsed.pathname || '').trim();
+  return pathname.startsWith('/') && /[^/]+\.pdf$/i.test(pathname);
+}
+
+/**
+ * Shared browser- & server-safe Official Notice / Details URL policy (L-R2 / M-R3 / M-205).
+ * Enforces HTTPS, blocks malformed/credentials/non-standard ports/IP/localhost/.internal/
+ * shorteners/third-party/unapproved external domains/redirects, and rejects root homepages
+ * and generic directory/listing paths (/notifications, /notices, /vacancies, /results,
+ * /recruitments/list, /careers/current-openings, etc.) while allowing specific official
+ * notice pages and official PDFs (including PDFs with query strings or hashes).
+ */
+export function evaluateOfficialNoticeDetailsUrlPolicy(rawUrl, options = {}) {
+  if (!rawUrl || typeof rawUrl !== 'string') {
+    return { valid: false, reason: 'DETAILS_LINK:MISSING_URL', isGeneric: true, isPdf: false, host: '', isHardUnsafe: false };
+  }
+  const trimmed = rawUrl.trim();
+  if (!trimmed) {
+    return { valid: false, reason: 'DETAILS_LINK:MISSING_URL', isGeneric: true, isPdf: false, host: '', isHardUnsafe: false };
+  }
+  if (trimmed.startsWith('//') || /[\\\u0000-\u001F\u007F]/.test(trimmed)) {
+    return { valid: false, reason: 'DETAILS_LINK:MALFORMED_URL', isGeneric: true, isPdf: false, host: '', isHardUnsafe: true };
+  }
+
+  let parsed;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return { valid: false, reason: 'DETAILS_LINK:MALFORMED_URL', isGeneric: true, isPdf: false, host: '', isHardUnsafe: true };
+  }
+
+  const protocol = parsed.protocol.toLowerCase();
+  const allowHttpForLocalMock = Boolean(options.allowHttpForLocalMock);
+  if (protocol !== 'https:' && !(allowHttpForLocalMock && protocol === 'http:')) {
+    return { valid: false, reason: 'DETAILS_LINK:NON_HTTPS_URL', isGeneric: true, isPdf: false, host: '', isHardUnsafe: true };
+  }
+  if (parsed.username || parsed.password) {
+    return { valid: false, reason: 'DETAILS_LINK:URL_CREDENTIALS_FORBIDDEN', isGeneric: true, isPdf: false, host: '', isHardUnsafe: true };
+  }
+  if (parsed.port && parsed.port !== '443' && !allowHttpForLocalMock) {
+    return { valid: false, reason: 'DETAILS_LINK:NON_STANDARD_PORT', isGeneric: true, isPdf: false, host: '', isHardUnsafe: true };
+  }
+
+  const host = normalizeUrlHostname(parsed.hostname);
+  if (
+    !host ||
+    isBlockedLocalOrInternalHost(host) ||
+    isBrowserSafeShortenerHost(host) ||
+    SHARED_THIRD_PARTY_AGGREGATOR_RE.test(host)
+  ) {
+    return { valid: false, reason: 'DETAILS_LINK:UNTRUSTED_OR_THIRD_PARTY_HOST', isGeneric: true, isPdf: false, host, isHardUnsafe: true };
+  }
+
+  if (!isApprovedOfficialHost(host)) {
+    return { valid: false, reason: 'DETAILS_LINK:UNVERIFIED_EXTERNAL_DOMAIN', isGeneric: true, isPdf: false, host, isHardUnsafe: true };
+  }
+
+  if (hasSuspiciousRedirect(parsed, host)) {
+    return { valid: false, reason: 'DETAILS_LINK:SUSPICIOUS_REDIRECT_URL', isGeneric: true, isPdf: false, host, isHardUnsafe: true };
+  }
+
+  const isPdf = isSafePdfPathnameUrl(trimmed, options);
+  if (isPdf) {
+    return { valid: true, reason: '', isGeneric: false, isPdf: true, host, isHardUnsafe: false };
+  }
+
+  if (isGenericRootHomepage(trimmed)) {
+    return { valid: false, reason: 'DETAILS_LINK:GENERIC_ROOT_HOMEPAGE', isGeneric: true, isPdf: false, host, isHardUnsafe: false };
+  }
+
+  const pathname = String(parsed.pathname || '/');
+  if (!hasSpecificQueryIdentifier(parsed)) {
+    if (
+      GENERIC_NOTICE_LISTING_PATH_RE.test(pathname) ||
+      /\/wps\/wcm\/connect\/[^/]+\/career\/recruitment-notice\/?$/i.test(pathname)
+    ) {
+      return { valid: false, reason: 'DETAILS_LINK:GENERIC_LISTING_PAGE', isGeneric: true, isPdf: false, host, isHardUnsafe: false };
+    }
+  }
+
+  return { valid: true, reason: '', isGeneric: false, isPdf: false, host, isHardUnsafe: false };
+}
+
+/**
+ * Browser-safe notice/details URL check for detecting legacy generic root homepages
+ * or bare listing directories (allows specific notice pages and PDFs).
+ */
+export function isGenericNoticeListingUrl(rawUrl) {
+  if (!rawUrl || typeof rawUrl !== 'string') return true;
+  const trimmed = rawUrl.trim();
+  if (!trimmed || trimmed.startsWith('//') || isGenericRootHomepage(trimmed)) return true;
+  let parsed;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return true;
+  }
+  const pathname = String(parsed.pathname || '/');
+  if (isSafePdfPathnameUrl(trimmed, { allowHttpForLocalMock: true })) return false;
+  if (hasSpecificQueryIdentifier(parsed)) return false;
+  if (GENERIC_NOTICE_LISTING_PATH_RE.test(pathname)) return true;
+  if (/\/wps\/wcm\/connect\/[^/]+\/career\/recruitment-notice\/?$/i.test(pathname)) return true;
+  return false;
+}
+
+function parseValidTimestampMs(val) {
+  if (val === null || val === undefined || val === '') return null;
+  if (val instanceof Date) {
+    const ms = val.getTime();
+    return Number.isFinite(ms) ? ms : null;
+  }
+  if (typeof val === 'number') {
+    return Number.isFinite(val) ? val : null;
+  }
+  if (typeof val === 'string') {
+    const trimmed = val.trim();
+    if (!trimmed) return null;
+    const ms = Date.parse(trimmed);
+    return Number.isFinite(ms) ? ms : null;
+  }
+  return null;
+}
+
+function compareMongoIdDesc(candidateId, currentId) {
+  const a = candidateId !== null && candidateId !== undefined ? String(candidateId).trim() : '';
+  const b = currentId !== null && currentId !== undefined ? String(currentId).trim() : '';
+  if (!a && !b) return 0;
+  if (a && !b) return 1;
+  if (!a && b) return -1;
+  if (a === b) return 0;
+  return a > b ? 1 : -1;
+}
+
+/**
+ * L-R4: Deterministically deduplicates notification arrays by stable ID without mutating input.
+ * Resolution priority for duplicate stable IDs:
+ * 1. Valid updatedAt timestamp beats missing/invalid timestamp.
+ * 2. Strictly newer updatedAt timestamp wins.
+ * 3. On equal (or both missing/invalid) timestamps: deterministic MongoDB sort order
+ *    (_id DESC if distinct _id values exist, otherwise preserve first-seen item matching
+ *    MongoDB's pre-sorted { updatedAt: -1, _id: -1 } result order).
+ */
+export function deduplicateNotificationsById(list = []) {
+  if (!Array.isArray(list) || list.length === 0) return [];
+  const byId = new Map();
+  const order = [];
+  for (let i = 0; i < list.length; i += 1) {
+    const item = list[i];
+    if (!item || typeof item !== 'object') continue;
+    const rawKey = String(item.id || item._id || '').trim();
+    const key = rawKey || `__anon_${i}`;
+    if (!byId.has(key)) {
+      byId.set(key, item);
+      order.push(key);
+    } else {
+      const prev = byId.get(key);
+      const prevTime = parseValidTimestampMs(prev?.updatedAt);
+      const nextTime = parseValidTimestampMs(item?.updatedAt);
+      let shouldReplace = false;
+      if (nextTime !== null && prevTime === null) {
+        shouldReplace = true;
+      } else if (nextTime !== null && prevTime !== null && nextTime !== prevTime) {
+        shouldReplace = nextTime > prevTime;
+      } else if (nextTime === prevTime) {
+        // Equal or both missing/invalid timestamps: follow MongoDB _id DESC; keep first-seen on full tie
+        shouldReplace = compareMongoIdDesc(item?._id, prev?._id) > 0;
+      }
+      if (shouldReplace) {
+        byId.set(key, item);
+      }
+    }
+  }
+  return order.map((k) => byId.get(k)).filter(Boolean);
+}
+
+/**
+ * Bilingual Tamil + English explanations for backend evidence validation reason codes.
+ * Unknown reason codes are safely sanitized and shown without leaking sensitive data.
+ */
+export const VERIFICATION_REASON_EXPLANATIONS = Object.freeze({
+  MISSING_NOTIFICATION_TITLE: {
+    ta: 'அறிவிப்பு தலைப்பு இல்லை (Notification title is required)',
+    en: 'Notification title is required (அறிவிப்பு தலைப்பு இல்லை)'
+  },
+  MISSING_ISSUING_DEPARTMENT: {
+    ta: 'வெளியிடும் துறை / அமைப்பு பெயர் இல்லை (Issuing department/organization is required)',
+    en: 'Issuing department / organization is required (வெளியிடும் துறை பெயர் இல்லை)'
+  },
+  MISSING_OFFICIAL_SOURCE_EVIDENCE: {
+    ta: 'அதிகாரப்பூர்வ PDF URL மற்றும் செல்லுபடியாகும் அறிவிப்பு எண் தேவை (Official PDF URL and valid notification number required)',
+    en: 'Official PDF URL and valid notification number required (அதிகாரப்பூர்வ PDF URL & அறிவிப்பு எண் தேவை)'
+  },
+  MISSING_OR_INVALID_APPLICATION_DATES: {
+    ta: 'விண்ணப்ப தொடக்க தேதி மற்றும் கடைசி தேதி சரியாக இல்லை (Valid application opening and closing dates are required)',
+    en: 'Valid application opening and closing dates are required (தொடக்க & கடைசி தேதி சரியாக தேவை)'
+  },
+  DATE_CONSISTENCY_CONFLICT: {
+    ta: 'தேதிகளில் முரண்பாடு உள்ளது — தேர்வு தேதி கடைசி தேதிக்கு முன் அல்லது தவறான தேதி (Date conflict — e.g. exam date earlier than closing date)',
+    en: 'Date consistency conflict — e.g. exam date before closing date (தேதிகளில் முரண்பாடு உள்ளது)'
+  },
+  'APPLY_LINK:MISSING_URL': {
+    ta: 'நேரடி விண்ணப்ப URL இல்லை (Direct application URL is missing)',
+    en: 'Direct application URL is missing (நேரடி விண்ணப்ப URL இல்லை)'
+  },
+  'APPLY_LINK:GENERIC_LISTING_OR_HOMEPAGE': {
+    ta: 'விண்ணப்ப URL பொதுவான முகப்பு/பட்டியல் பக்கத்தைக் காட்டுகிறது — நேரடி விண்ணப்ப இணைப்பை உள்ளிடவும் (Apply URL points to a generic homepage or listing page; enter the direct application link)',
+    en: 'Apply URL points to a generic homepage or listing page — enter the direct application URL (பொதுவான முகப்பு/பட்டியல் பக்கம் அனுமதிக்கப்படாது)'
+  },
+  'APPLY_LINK:GENERIC_ROOT_HOMEPAGE': {
+    ta: 'விண்ணப்ப URL பொதுவான முகப்புப் பக்கம் — நேரடி விண்ணப்ப இணைப்பு தேவை (Apply URL cannot be a generic root homepage)',
+    en: 'Apply URL cannot be a generic root homepage (நேரடி விண்ணப்ப இணைப்பு தேவை)'
+  },
+  'APPLY_LINK:GENERIC_LISTING_PAGE': {
+    ta: 'விண்ணப்ப URL பொதுவான அறிவிப்புப் பட்டியல் பக்கம் — நேரடி விண்ணப்ப இணைப்பு தேவை (Apply URL cannot be a generic listing page)',
+    en: 'Apply URL cannot be a generic listing page (நேரடி விண்ணப்ப இணைப்பு தேவை)'
+  },
+  'APPLY_LINK:PDF_URL_FORBIDDEN': {
+    ta: 'PDF கோப்பை நேரடி விண்ணப்ப URL ஆகப் பயன்படுத்த முடியாது (A PDF document URL cannot be used as the direct Apply URL)',
+    en: 'PDF document URL cannot be used as the direct Apply URL (PDF கோப்பு விண்ணப்ப இணைப்பாகாது)'
+  },
+  'APPLY_LINK:NON_HTTPS_URL': {
+    ta: 'விண்ணப்ப URL பாதுகாப்பான HTTPS இணைப்பாக இருக்க வேண்டும் (Apply URL must use HTTPS)',
+    en: 'Apply URL must use HTTPS (பாதுகாப்பான HTTPS இணைப்பு தேவை)'
+  },
+  'APPLY_LINK:MALFORMED_URL': {
+    ta: 'விண்ணப்ப URL வடிவம் தவறானது (Apply URL format is invalid)',
+    en: 'Apply URL format is invalid (விண்ணப்ப URL வடிவம் தவறானது)'
+  },
+  'APPLY_LINK:UNTRUSTED_OR_THIRD_PARTY_HOST': {
+    ta: 'மூன்றாம் தரப்பு / நம்பத்தகாத தள இணைப்பு விண்ணப்ப URL ஆக அனுமதிக்கப்படாது (Third-party or untrusted Apply URL host is blocked)',
+    en: 'Third-party or untrusted Apply URL host is blocked (மூன்றாம் தரப்பு தளம் அனுமதிக்கப்படாது)'
+  },
+  'APPLY_LINK:UNVERIFIED_EXTERNAL_DOMAIN': {
+    ta: 'விண்ணப்ப URL அங்கீகரிக்கப்பட்ட அரசு/நிறுவன டொமைனில் இல்லை (Apply URL domain is not an approved official domain)',
+    en: 'Apply URL domain is not in the approved official domain allowlist (அங்கீகரிக்கப்பட்ட அரசு டொமைன் இல்லை)'
+  },
+  'APPLY_LINK:SUSPICIOUS_REDIRECT_URL': {
+    ta: 'விண்ணப்ப URL-ல் சந்தேகத்திற்குரிய திசைதிருப்பல் உள்ளது (Apply URL contains a suspicious redirect)',
+    en: 'Apply URL contains a suspicious redirect (சந்தேகத்திற்குரிய திசைதிருப்பல் தடுக்கப்பட்டது)'
+  },
+  'APPLY_LINK:URL_CREDENTIALS_FORBIDDEN': {
+    ta: 'URL-ல் பயனர்பெயர்/கடவுச்சொல் இருக்கக் கூடாது (Credentials in Apply URL are forbidden)',
+    en: 'Credentials in Apply URL are forbidden (URL-ல் கடவுச்சொல் அனுமதிக்கப்படாது)'
+  },
+  'APPLY_LINK:NON_STANDARD_PORT': {
+    ta: 'விண்ணப்ப URL-ல் அனுமதிக்கப்படாத port உள்ளது (Non-standard port in Apply URL is blocked)',
+    en: 'Non-standard port in Apply URL is blocked (தவறான port தடுக்கப்பட்டது)'
+  },
+  'APPLY_LINK:SOURCE_DOMAIN_MISMATCH': {
+    ta: 'விண்ணப்ப URL இந்தத் துறையின் அங்கீகரிக்கப்பட்ட தளத்துடன் பொருந்தவில்லை (Apply URL host does not match this source allowlist)',
+    en: 'Apply URL host does not match the official allowlist for this source (துறை தளத்துடன் பொருந்தவில்லை)'
+  },
+  'APPLY_LINK:HOST_NOT_IN_EXPLICIT_ALLOWLIST': {
+    ta: 'விண்ணப்ப URL இந்தத் துறையின் அதிகாரப்பூர்வ பட்டியலில் இல்லை (Apply URL host is not in the explicit source allowlist)',
+    en: 'Apply URL host is not in the explicit source allowlist (அதிகாரப்பூர்வ தளப் பட்டியலில் இல்லை)'
+  },
+  'DETAILS_LINK:MISSING_URL': {
+    ta: 'அதிகாரப்பூர்வ அறிவிப்பு / PDF URL இல்லை (Official notice/details URL is missing)',
+    en: 'Official notice / details URL is missing (அதிகாரப்பூர்வ அறிவிப்பு URL இல்லை)'
+  },
+  'DETAILS_LINK:GENERIC_ROOT_HOMEPAGE': {
+    ta: 'அறிவிப்பு URL பொதுவான முகப்புப் பக்கம் — குறிப்பிட்ட PDF அல்லது அறிவிப்புப் பக்க URL உள்ளிடவும் (Details URL is a generic homepage; provide specific official PDF or notice page URL)',
+    en: 'Details URL is a generic homepage — provide a specific official PDF or notice page URL (பொதுவான முகப்புப் பக்கம் அனுமதிக்கப்படாது)'
+  },
+  'DETAILS_LINK:GENERIC_LISTING_PAGE': {
+    ta: 'அறிவிப்பு URL பொதுவான பட்டியல் பக்கம் — குறிப்பிட்ட அறிவிப்பு/PDF URL உள்ளிடவும் (Details URL is a generic listing page; provide specific notice or PDF URL)',
+    en: 'Details URL is a generic listing page — provide specific notice or PDF URL (பொதுவான பட்டியல் பக்கம் அனுமதிக்கப்படாது)'
+  },
+  'DETAILS_LINK:NON_HTTPS_URL': {
+    ta: 'அதிகாரப்பூர்வ அறிவிப்பு URL பாதுகாப்பான HTTPS ஆக இருக்க வேண்டும் (Official notice URL must use HTTPS)',
+    en: 'Official notice URL must use HTTPS (HTTPS இணைப்பு தேவை)'
+  },
+  'DETAILS_LINK:MALFORMED_URL': {
+    ta: 'அதிகாரப்பூர்வ அறிவிப்பு URL வடிவம் தவறானது (Official notice URL format is invalid)',
+    en: 'Official notice URL format is invalid (அறிவிப்பு URL வடிவம் தவறானது)'
+  },
+  'DETAILS_LINK:UNTRUSTED_OR_THIRD_PARTY_HOST': {
+    ta: 'மூன்றாம் தரப்பு தளம் அதிகாரப்பூர்வ ஆதாரமாக ஏற்கப்படாது (Third-party host cannot be used as official notice source)',
+    en: 'Third-party host cannot be used as official notice source (மூன்றாம் தரப்பு தளம் ஏற்கப்படாது)'
+  },
+  'DETAILS_LINK:UNVERIFIED_EXTERNAL_DOMAIN': {
+    ta: 'அறிவிப்பு URL அங்கீகரிக்கப்பட்ட அரசு டொமைனில் இல்லை (Official notice URL domain is not verified)',
+    en: 'Official notice URL domain is not in the verified official allowlist (அங்கீகரிக்கப்பட்ட அரசு டொமைன் இல்லை)'
+  },
+  'DETAILS_LINK:SOURCE_DOMAIN_MISMATCH': {
+    ta: 'அறிவிப்பு URL இந்தத் துறையின் அங்கீகரிக்கப்பட்ட தளத்துடன் பொருந்தவில்லை (Notice URL host does not match this source allowlist)',
+    en: 'Notice URL host does not match this source allowlist (துறை தளத்துடன் பொருந்தவில்லை)'
+  },
+  'DETAILS_LINK:HOST_NOT_IN_EXPLICIT_ALLOWLIST': {
+    ta: 'அறிவிப்பு URL இந்தத் துறையின் அதிகாரப்பூர்வ தளப் பட்டியலில் இல்லை (Notice URL host is not in explicit source allowlist)',
+    en: 'Notice URL host is not in explicit source allowlist (அதிகாரப்பூர்வ தளப் பட்டியலில் இல்லை)'
+  },
+  CROSS_AGENCY_URL_MISMATCH: {
+    ta: 'அறிவிப்பு URL மற்றும் விண்ணப்ப URL வெவ்வேறு அமைப்புகளைச் சேர்ந்தவை (Notice URL and Apply URL belong to different agencies)',
+    en: 'Notice URL and Apply URL belong to different agencies (வெவ்வேறு அமைப்புகளின் இணைப்புகள்)'
+  },
+  CROSS_AGENCY_DOC_URL_MISMATCH: {
+    ta: 'PDF ஆவண URL மற்றும் அறிவிப்பு URL வெவ்வேறு அமைப்புகளைச் சேர்ந்தவை (Official PDF URL and Details URL belong to different agencies)',
+    en: 'Official PDF URL and Details URL belong to different agencies (வெவ்வேறு அமைப்புகளின் ஆவண இணைப்புகள்)'
+  },
+  THIRD_PARTY_SOURCE: {
+    ta: 'மூன்றாம் தரப்பு ஆதாரம் சரிபார்க்கப்பட்டதாக ஏற்கப்படாது (Third-party sources cannot be verified)',
+    en: 'Third-party sources cannot be marked verified (மூன்றாம் தரப்பு ஆதாரம் ஏற்கப்படாது)'
+  },
+  QUARANTINED_RECORD: {
+    ta: 'இந்தப் பதிவு Quarantine நிலையில் உள்ளது — Quarantine Remediation வழியாக மட்டும் சரிசெய்யவும் (Record is quarantined; use Quarantine Remediation workflow)',
+    en: 'Record is quarantined — use Quarantine Remediation workflow (Quarantine Remediation வழியாக சரிசெய்யவும்)'
+  },
+  REJECTED_RECORD: {
+    ta: 'நிராகரிக்கப்பட்ட பதிவை மாற்ற முடியாது (Rejected records cannot be modified here)',
+    en: 'Rejected records cannot be modified here (நிராகரிக்கப்பட்ட பதிவை மாற்ற முடியாது)'
+  },
+  MALFORMED_DOCUMENT: {
+    ta: 'அதிகாரப்பூர்வ ஆவணம் பழுதடைந்துள்ளது (Official document is malformed)',
+    en: 'Official document is malformed (ஆவணம் பழுதடைந்துள்ளது)'
+  },
+  SOURCE_KEY_CHANGE_FORBIDDEN: {
+    ta: 'Quarantine சரிசெய்தலின் போது ஏற்கெனவே உள்ள sourceKey-ஐ மாற்ற முடியாது (Existing sourceKey cannot be changed during quarantine remediation)',
+    en: 'Existing sourceKey cannot be changed during quarantine remediation (sourceKey மாற்ற அனுமதியில்லை)'
+  },
+  EVIDENCE_UPDATE_REJECTED: {
+    ta: 'வெளியிடப்பட்ட சரிபார்க்கப்பட்ட பதிவை முழுமையற்ற ஆதாரத்தால் தரம் தாழ்த்த முடியாது (Update rejected to protect existing verified published record)',
+    en: 'Update rejected to prevent demoting an existing verified published record (சரிபார்க்கப்பட்ட பதிவு பாதுகாக்கப்பட்டது)'
+  },
+  ADMIN_CONFIRMATION_REQUIRED: {
+    ta: 'Pending Review-க்கு நகர்த்த Admin உறுதிப்படுத்தல் தேர்வு தேவை (Explicit Admin confirmation checkbox is required)',
+    en: 'Explicit Admin confirmation checkbox is required (Admin உறுதிப்படுத்தல் தேவை)'
+  },
+  APPROVAL_REQUIRED_FOR_PUBLICATION: {
+    ta: 'Pending Review பதிவை Approve பொத்தான் மூலம் மட்டுமே வெளியிட முடியும் (Use explicit Approve button to publish pending_review records)',
+    en: 'Use the explicit Approve button to publish pending_review records (Approve மூலம் மட்டுமே வெளியிட முடியும்)'
+  },
+  UNREGISTERED_SOURCE_POLICY: {
+    ta: 'பதிவு செய்யப்படாத sourceKey அனுமதிக்கப்படாது (Unregistered sourceKey is not permitted)',
+    en: 'Unregistered sourceKey is not permitted (பதிவு செய்யப்படாத sourceKey அனுமதிக்கப்படாது)'
+  },
+  UNREGISTERED_SOURCE_KEY: {
+    ta: 'பதிவு செய்யப்படாத sourceKey அனுமதிக்கப்படாது (Unregistered sourceKey is not permitted)',
+    en: 'Unregistered sourceKey is not permitted (பதிவு செய்யப்படாத sourceKey அனுமதிக்கப்படாது)'
+  },
+  'DETAILS_LINK:UNTRUSTED_NOTICE_DOMAIN': {
+    ta: 'அறிவிப்பு URL இந்த sourceKey-க்கு அங்கீகரிக்கப்பட்ட அரசு தளத்துடன் பொருந்தவில்லை (Notice URL host does not match registered sourceKey allowlist)',
+    en: 'Notice URL host does not match registered sourceKey allowlist (sourceKey தளத்துடன் பொருந்தவில்லை)'
+  },
+  'APPLY_LINK:UNTRUSTED_APPLY_DOMAIN': {
+    ta: 'விண்ணப்ப URL இந்த sourceKey-க்கு அங்கீகரிக்கப்பட்ட அரசு தளத்துடன் பொருந்தவில்லை (Apply URL host does not match registered sourceKey allowlist)',
+    en: 'Apply URL host does not match registered sourceKey allowlist (sourceKey தளத்துடன் பொருந்தவில்லை)'
+  },
+  'DETAILS_LINK:UNREGISTERED_SOURCE_POLICY': {
+    ta: 'பதிவு செய்யப்படாத sourceKey-க்கு அறிவிப்பு URL ஏற்கப்படாது (Unregistered sourceKey policy rejected)',
+    en: 'Unregistered sourceKey policy rejected (பதிவு செய்யப்படாத sourceKey)'
+  },
+  'APPLY_LINK:UNREGISTERED_SOURCE_POLICY': {
+    ta: 'பதிவு செய்யப்படாத sourceKey-க்கு விண்ணப்ப URL ஏற்கப்படாது (Unregistered sourceKey policy rejected)',
+    en: 'Unregistered sourceKey policy rejected (பதிவு செய்யப்படாத sourceKey)'
+  },
+  'DETAILS_LINK:INTERNAL_HOST_FORBIDDEN': {
+    ta: 'உள்நெட்வொர்க் / localhost / .internal URL-கள் தடைசெய்யப்பட்டுள்ளன (Internal/localhost hosts are forbidden)',
+    en: 'Internal/localhost hosts are forbidden (localhost / .internal தடுக்கப்பட்டது)'
+  },
+  'APPLY_LINK:INTERNAL_HOST_FORBIDDEN': {
+    ta: 'உள்நெட்வொர்க் / localhost / .internal URL-கள் தடைசெய்யப்பட்டுள்ளன (Internal/localhost hosts are forbidden)',
+    en: 'Internal/localhost hosts are forbidden (localhost / .internal தடுக்கப்பட்டது)'
+  },
+  MALFORMED_JSON_RESPONSE: {
+    ta: 'சர்வர் தவறான (Malformed JSON) பதிலை அனுப்பியுள்ளது — மீண்டும் முயற்சிக்கவும் (Server returned malformed/non-JSON response)',
+    en: 'Server returned malformed or non-JSON response — please retry (தவறான சர்வர் பதில்)'
+  },
+  DATABASE_UNAVAILABLE: {
+    ta: 'தரவுத்தள இணைப்பு தற்காலிகமாக இல்லை — மீண்டும் முயற்சிக்கவும் (Database temporarily unavailable)',
+    en: 'Database is temporarily unavailable — please retry (தரவுத்தள இணைப்பு இல்லை)'
+  },
+  DATABASE_READ_FAILED: {
+    ta: 'தரவுத்தளப் படிப்பு தோல்வியடைந்தது — மீண்டும் முயற்சிக்கவும் (Database read failed)',
+    en: 'Database read failed — please retry (தரவுத்தளப் படிப்பு தோல்வி)'
+  }
+});
+
+export function formatVerificationReason(rawCode, lang = 'ta') {
+  const safeCode = String(rawCode || '')
+    .replace(/[\u0000-\u001F\u007F<>]/g, '')
+    .trim()
+    .slice(0, 80);
+  if (!safeCode) return '';
+  const resolvedLang = normalizeLanguage(lang);
+  const entry = VERIFICATION_REASON_EXPLANATIONS[safeCode];
+  if (entry) {
+    return resolvedLang === 'en' ? entry.en : entry.ta;
+  }
+  // Handle prefixed unknown codes safely without revealing sensitive payload strings
+  if (safeCode.startsWith('APPLY_LINK:')) {
+    const suffix = safeCode.slice('APPLY_LINK:'.length);
+    return resolvedLang === 'en'
+      ? `Direct Apply URL validation issue (${suffix}) / விண்ணப்ப URL சிக்கல்`
+      : `நேரடி விண்ணப்ப URL சிக்கல் (${suffix}) / Apply URL validation issue`;
+  }
+  if (safeCode.startsWith('DETAILS_LINK:')) {
+    const suffix = safeCode.slice('DETAILS_LINK:'.length);
+    return resolvedLang === 'en'
+      ? `Official Notice URL validation issue (${suffix}) / அறிவிப்பு URL சிக்கல்`
+      : `அதிகாரப்பூர்வ அறிவிப்பு URL சிக்கல் (${suffix}) / Notice URL validation issue`;
+  }
+  if (safeCode.startsWith('OFFICIAL_PDF_URL:')) {
+    const suffix = safeCode.slice('OFFICIAL_PDF_URL:'.length);
+    return resolvedLang === 'en'
+      ? `Official PDF URL domain mismatch (${suffix}) / அதிகாரப்பூர்வ PDF URL சிக்கல்`
+      : `அதிகாரப்பூர்வ PDF URL தள முரண்பாடு (${suffix}) / Official PDF URL validation issue`;
+  }
+  if (safeCode.startsWith('OFFICIAL_NOTIFICATION_URL:')) {
+    const suffix = safeCode.slice('OFFICIAL_NOTIFICATION_URL:'.length);
+    return resolvedLang === 'en'
+      ? `Official Notification Page URL domain mismatch (${suffix}) / அறிவிப்புப் பக்க URL சிக்கல்`
+      : `அதிகாரப்பூர்வ அறிவிப்புப் பக்க URL தள முரண்பாடு (${suffix}) / Official Notification URL validation issue`;
+  }
+  if (safeCode.startsWith('SOURCE_URL:')) {
+    const suffix = safeCode.slice('SOURCE_URL:'.length);
+    return resolvedLang === 'en'
+      ? `Source URL domain mismatch (${suffix}) / மூல URL தள முரண்பாடு`
+      : `மூல URL தள முரண்பாடு (${suffix}) / Source URL validation issue`;
+  }
+  return resolvedLang === 'en'
+    ? `Validation issue (${safeCode}) / சரிபார்ப்பு சிக்கல்`
+    : `சரிபார்ப்பு சிக்கல் (${safeCode}) / Validation issue`;
+}
+
+export function formatVerificationReasonsList(reasons = [], lang = 'ta') {
+  if (!Array.isArray(reasons) || reasons.length === 0) return [];
+  const seen = new Set();
+  const formatted = [];
+  for (const r of reasons) {
+    if (typeof r !== 'string') continue;
+    const key = r.trim();
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    const msg = formatVerificationReason(key, lang);
+    if (msg) formatted.push({ code: key.slice(0, 80), label: msg });
+  }
+  return formatted;
+}
+
+/**
+ * H-2: Formats structured mutation failures (HTTP 400 with reasons[], HTTP 401/403
+ * expired session, res === null, network error, or thrown Error with err.data)
+ * into safe bilingual Tamil + English UI alert messages without leaking sensitive data.
+ */
+export function formatAdminMutationError(resOrErr, lang = 'ta') {
+  const resolvedLang = normalizeLanguage(lang);
+  const isEn = resolvedLang === 'en';
+
+  if (resOrErr === null || resOrErr === undefined) {
+    return {
+      isAuthError: true,
+      isNetworkError: false,
+      title: isEn
+        ? 'Admin session expired or permission denied. Please sign in again (Admin அமர்வு காலாவதியானது / அனுமதி மறுக்கப்பட்டது).'
+        : 'Admin அமர்வு காலாவதியானது அல்லது அனுமதி மறுக்கப்பட்டது. மீண்டும் உள்நுழையவும் (Admin session expired or permission denied).',
+      reasons: []
+    };
+  }
+
+  const status = Number(resOrErr.status || resOrErr.data?.status || 0);
+  const isAuthError = Boolean(
+    resOrErr.authExpired === true ||
+    status === 401 ||
+    status === 403 ||
+    resOrErr.code === 'FORBIDDEN' ||
+    resOrErr.code === 'UNAUTHORIZED' ||
+    resOrErr.code === 'SESSION_EXPIRED' ||
+    resOrErr.code === 'ADMIN_SESSION_EXPIRED' ||
+    resOrErr.error === 'FORBIDDEN' ||
+    resOrErr.error === 'ADMIN_SESSION_EXPIRED'
+  );
+  if (isAuthError) {
+    return {
+      isAuthError: true,
+      isNetworkError: false,
+      title: isEn
+        ? 'Admin session expired or permission denied (HTTP 401/403). Please login again (Admin அமர்வு காலாவதியானது / அனுமதி இல்லை).'
+        : 'Admin அமர்வு காலாவதியானது அல்லது அனுமதி மறுக்கப்பட்டது (HTTP 401/403). மீண்டும் உள்நுழையவும் (Admin session expired or permission denied).',
+      reasons: []
+    };
+  }
+
+  const isNetworkError = Boolean(
+    resOrErr.networkError === true ||
+    resOrErr.timedOut === true ||
+    resOrErr.code === 'NETWORK_ERROR' ||
+    resOrErr.code === 'TIMEOUT'
+  );
+  if (isNetworkError) {
+    return {
+      isAuthError: false,
+      isNetworkError: true,
+      isMalformedResponse: false,
+      title: isEn
+        ? 'Network connection error while contacting server. Please retry (சர்வர் இணைப்பு பிழை — மீண்டும் முயற்சிக்கவும்).'
+        : 'சர்வர் இணைப்பு பிழை ஏற்பட்டது. இணைய இணைப்பைச் சரிபார்த்து மீண்டும் முயற்சிக்கவும் (Network connection error).',
+      reasons: []
+    };
+  }
+
+  const isMalformedResponse = Boolean(
+    resOrErr.malformedResponse === true ||
+    resOrErr.code === 'MALFORMED_JSON_RESPONSE' ||
+    resOrErr.code === 'INVALID_TELEMETRY' ||
+    resOrErr.code === 'INVALID_RESPONSE'
+  );
+  if (isMalformedResponse) {
+    return {
+      isAuthError: false,
+      isNetworkError: false,
+      isMalformedResponse: true,
+      title: isEn
+        ? 'Server returned an invalid or non-JSON response. Please retry (சர்வர் தவறான JSON அல்லாத பதிலை அனுப்பியது).'
+        : 'சர்வர் தவறான அல்லது JSON அல்லாத பதிலை அனுப்பியது. தயவுசெய்து மீண்டும் முயற்சிக்கவும் (Malformed server response).',
+      reasons: []
+    };
+  }
+
+  const isDbUnavailable = Boolean(
+    status === 503 ||
+    resOrErr.code === 'DATABASE_UNAVAILABLE' ||
+    resOrErr.code === 'DATABASE_READ_FAILED' ||
+    resOrErr.error === 'DATABASE_UNAVAILABLE' ||
+    resOrErr.error === 'DATABASE_READ_FAILED'
+  );
+  if (isDbUnavailable) {
+    return {
+      isAuthError: false,
+      isNetworkError: false,
+      isMalformedResponse: false,
+      isServerUnavailable: true,
+      title: isEn
+        ? 'Database service is temporarily unavailable (HTTP 503). Please retry (தரவுத்தள சேவை தற்காலிகமாக இல்லை).'
+        : 'தரவுத்தள சேவை தற்காலிகமாக கிடைக்கவில்லை (HTTP 503). மீண்டும் முயற்சிக்கவும் (Database temporarily unavailable).',
+      reasons: []
+    };
+  }
+
+  const rawReasons = Array.isArray(resOrErr.reasons)
+    ? resOrErr.reasons
+    : (Array.isArray(resOrErr.data?.reasons) ? resOrErr.data.reasons : []);
+  const formattedReasons = formatVerificationReasonsList(rawReasons, resolvedLang);
+
+  const rawMessage = typeof resOrErr.message === 'string' && resOrErr.message.trim()
+    ? resOrErr.message.trim()
+    : (typeof resOrErr.data?.message === 'string' && resOrErr.data.message.trim()
+      ? resOrErr.data.message.trim()
+      : '');
+  // Sanitize message to prevent control chars or huge internal stack/secret dumps
+  const safeMessage = rawMessage
+    .replace(/[\u0000-\u001F\u007F]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 260);
+
+  const defaultTitle = isEn
+    ? 'Validation failed. Please review the issues below (ஆதார சரிபார்ப்பு தோல்வி).'
+    : 'ஆதார சரிபார்ப்பு தோல்வியடைந்தது. கீழே உள்ள காரணங்களை சரிசெய்யவும் (Evidence validation failed).';
+
+  return {
+    isAuthError: false,
+    isNetworkError: false,
+    title: safeMessage || defaultTitle,
+    reasons: formattedReasons
+  };
+}
+
+/**
+ * H-3 / L-R2: Safely syncs formData.detailsLink when Admin enters a valid specific HTTPS
+ * officialPdfUrl or officialNotificationUrl on a record whose detailsLink is empty
+ * or a legacy generic homepage/listing URL. Never promotes generic homepages, non-HTTPS,
+ * malformed, or third-party URLs.
+ */
+export function syncLegacyGenericDetailsLink(prevForm = {}, field, newValue) {
+  const next = { ...prevForm, [field]: newValue };
+  if (field !== 'officialPdfUrl' && field !== 'officialNotificationUrl') {
+    return next;
+  }
+  const trimmedVal = String(newValue || '').trim();
+  const currentDetails = String(prevForm?.detailsLink || '').trim();
+  const detailsNeedsSync = !currentDetails || isGenericNoticeListingUrl(currentDetails);
+  const detailsPolicy = evaluateOfficialNoticeDetailsUrlPolicy(trimmedVal);
+  if (detailsNeedsSync && detailsPolicy.valid) {
+    next.detailsLink = trimmedVal;
+  }
+  return next;
+}
+
+export const KNOWN_NOTIFICATION_MODAL_CATEGORIES = Object.freeze([
+  'banking',
+  'upsc',
+  'ssc',
+  'railway',
+  'tnpsc',
+  'police_defence',
+  'teaching',
+  'medical',
+  'entrance',
+  'psu',
+  'other'
+]);
+
+const KNOWN_MODAL_CATEGORY_SET = new Set(KNOWN_NOTIFICATION_MODAL_CATEGORIES);
+
+/**
+ * L-1: Resolves any raw notification category into a valid modal dropdown option.
+ * Preserves all existing categories and maps 'other' or unknown legacy categories to 'other'
+ * so editing never silently switches them to 'banking'.
+ */
+export function resolveModalNotificationCategory(rawCategory, normalizerFn = null) {
+  const normalized = typeof normalizerFn === 'function'
+    ? String(normalizerFn(rawCategory) || '').trim().toLowerCase()
+    : String(rawCategory || '').trim().toLowerCase();
+  if (!normalized || normalized === 'all') return 'other';
+  if (KNOWN_MODAL_CATEGORY_SET.has(normalized)) return normalized;
+  return 'other';
+}
+
+/**
+ * M-202: Monotonic per-channel request-version tracker to prevent stale API responses
+ * from overwriting newer UI state across overlapping refreshes/polls.
+ */
+export function createRequestVersionTracker() {
+  const versions = new Map();
+  return {
+    next(channel = 'default') {
+      const nextVer = (versions.get(channel) || 0) + 1;
+      versions.set(channel, nextVer);
+      return nextVer;
+    },
+    current(channel = 'default') {
+      return versions.get(channel) || 0;
+    },
+    isLatest(channel = 'default', version = 0) {
+      return version > 0 && versions.get(channel) === version;
+    }
+  };
+}
+
+/**
+ * M-202: Synchronous per-item in-flight action lock to block rapid duplicate clicks
+ * on Approve / Reject / Delete before React re-renders.
+ */
+export function createInFlightActionLock() {
+  const active = new Map();
+  return {
+    tryAcquire(id, action = 'action') {
+      const key = String(id || '').trim();
+      if (!key || active.has(key)) return false;
+      active.set(key, action);
+      return true;
+    },
+    release(id) {
+      const key = String(id || '').trim();
+      if (!key) return;
+      active.delete(key);
+    },
+    isLocked(id) {
+      const key = String(id || '').trim();
+      return Boolean(key && active.has(key));
+    },
+    getAction(id) {
+      const key = String(id || '').trim();
+      return key ? (active.get(key) || null) : null;
+    },
+    snapshot() {
+      return Object.fromEntries(active.entries());
+    }
+  };
+}
+
+/**
+ * M-222: Unified request-generation & lifecycle coordinator shared across ALL Admin
+ * poll, refresh, Approve, Reject, Delete, Edit/Verify, Manual Sync, and Ingestion
+ * refresh paths. Ensures stale in-flight poll/fetch responses NEVER overwrite fresher
+ * post-mutation UI state and no async response updates state after component unmount.
+ */
+export function createAdminSyncSession({
+  tracker = createRequestVersionTracker(),
+  actionLock = createInFlightActionLock()
+} = {}) {
+  let disposed = false;
+  return {
+    tracker,
+    actionLock,
+    isDisposed() {
+      return disposed;
+    },
+    dispose() {
+      disposed = true;
+      tracker.next('published');
+      tracker.next('queues');
+    },
+    beginPublishedRequest() {
+      return tracker.next('published');
+    },
+    invalidatePublished() {
+      return tracker.next('published');
+    },
+    canApplyPublished(generation) {
+      return !disposed && tracker.isLatest('published', generation);
+    },
+    beginQueuesRequest() {
+      return tracker.next('queues');
+    },
+    invalidateQueues() {
+      return tracker.next('queues');
+    },
+    canApplyQueues(generation) {
+      return !disposed && tracker.isLatest('queues', generation);
+    }
+  };
+}
+
+/**
+ * M-222: Applies a background published poll result ONLY when the session is still mounted
+ * and the poll's generation matches the latest published generation. Preserves existing valid
+ * notifications on transient/malformed fetch errors (M-201).
+ */
+export function applyPublishedPollResponse({
+  session,
+  res,
+  lang = 'ta',
+  setNotifications,
+  setNotificationsFetchError,
+  setIsLoadingNotifications
+}) {
+  if (!session || !session.canApplyPublished(res?._generation)) {
+    return { applied: false };
+  }
+  if (res?.ok) {
+    setNotifications(deduplicateNotificationsById(res.notifications));
+    setNotificationsFetchError(null);
+  } else {
+    const formatted = formatAdminMutationError(res, lang);
+    setNotificationsFetchError(formatted.title);
+  }
+  if (typeof setIsLoadingNotifications === 'function') {
+    setIsLoadingNotifications(false);
+  }
+  return { applied: true, ok: Boolean(res?.ok) };
+}
+
+/**
+ * M-222: Executes an explicit Admin published notifications refresh under the unified
+ * 'published' generation channel. Discards stale responses and never updates state after unmount.
+ */
+export async function executeAdminPublishedRefresh({
+  session,
+  fetchNotificationsResult,
+  lang = 'ta',
+  setNotifications,
+  setNotificationsFetchError,
+  setIsLoadingNotifications,
+  setAdminActionError
+}) {
+  if (!session || session.isDisposed()) return { applied: false };
+  const reqVersion = session.beginPublishedRequest();
+  if (typeof setIsLoadingNotifications === 'function') setIsLoadingNotifications(true);
+  if (typeof setNotificationsFetchError === 'function') setNotificationsFetchError(null);
+  if (typeof setAdminActionError === 'function') setAdminActionError('');
+
+  const res = await fetchNotificationsResult();
+  if (!session.canApplyPublished(reqVersion)) {
+    return { applied: false };
+  }
+  if (res?.ok) {
+    setNotifications(deduplicateNotificationsById(res.notifications));
+    setNotificationsFetchError(null);
+  } else {
+    const formatted = formatAdminMutationError(res, lang);
+    setNotificationsFetchError(formatted.title);
+  }
+  if (typeof setIsLoadingNotifications === 'function') {
+    setIsLoadingNotifications(false);
+  }
+  return { applied: true, ok: Boolean(res?.ok), res };
+}
+
+/**
+ * M-222: Commits secondary Admin queues (pending, quarantined, rejected, telemetry) ONLY when
+ * still mounted and matching the latest 'queues' generation; preserves existing valid arrays on error (M-201).
+ */
+export function commitAdminQueuesResult({
+  session,
+  reqVersion,
+  pendingRes,
+  quarantinedRes,
+  rejectedRes,
+  telemetryRes,
+  lang = 'ta',
+  setPendingNotifications,
+  setQuarantinedNotifications,
+  setRejectedNotifications,
+  setIngestionTelemetry,
+  setQueueStates
+}) {
+  if (!session || !session.canApplyQueues(reqVersion)) {
+    return { applied: false };
+  }
+  const toQueueState = (res) => {
+    if (res?.ok) {
+      return { status: 'ready', authExpired: false, error: '' };
+    }
+    const formatted = formatAdminMutationError(res, lang);
+    return {
+      status: formatted.isAuthError || res?.authExpired ? 'auth_error' : 'error',
+      authExpired: Boolean(formatted.isAuthError || res?.authExpired),
+      error: formatted.title
+    };
+  };
+  if (pendingRes?.ok) {
+    setPendingNotifications(deduplicateNotificationsById(pendingRes.notifications));
+  }
+  if (quarantinedRes?.ok) {
+    setQuarantinedNotifications(deduplicateNotificationsById(quarantinedRes.notifications));
+  }
+  if (rejectedRes?.ok) {
+    setRejectedNotifications(deduplicateNotificationsById(rejectedRes.notifications));
+  }
+  if (telemetryRes?.ok && telemetryRes.telemetry) {
+    setIngestionTelemetry(telemetryRes.telemetry);
+  }
+  setQueueStates({
+    pending: toQueueState(pendingRes),
+    quarantined: toQueueState(quarantinedRes),
+    rejected: toQueueState(rejectedRes),
+    telemetry: toQueueState(telemetryRes)
+  });
+  return { applied: true, pendingRes, quarantinedRes, rejectedRes, telemetryRes };
+}
+
+/**
+ * M-222: Commits a confirmed Approve mutation: immediately invalidates both 'published' and 'queues'
+ * generations so any earlier in-flight poll is discarded, removes the item from pending/quarantined,
+ * refreshes published notifications under the new generation, and triggers a guarded queues reload.
+ */
+export async function commitApprovedNotification({
+  session,
+  id,
+  fetchNotificationsResult,
+  reloadQueues,
+  setPendingNotifications,
+  setQuarantinedNotifications,
+  setNotifications,
+  setNotificationsFetchError,
+  setSyncMessage,
+  successMessage
+}) {
+  if (!session || session.isDisposed()) return { applied: false };
+  session.invalidateQueues();
+  const pubVersion = session.beginPublishedRequest();
+  setPendingNotifications((prev) => prev.filter((p) => p.id !== id));
+  setQuarantinedNotifications((prev) => prev.filter((q) => q.id !== id));
+  const freshRes = await fetchNotificationsResult();
+  if (freshRes?.ok && session.canApplyPublished(pubVersion)) {
+    setNotifications(deduplicateNotificationsById(freshRes.notifications));
+    setNotificationsFetchError(null);
+  }
+  if (session.isDisposed()) return { applied: false };
+  if (typeof reloadQueues === 'function') reloadQueues();
+  if (typeof setSyncMessage === 'function' && successMessage) {
+    setSyncMessage(successMessage);
+  }
+  return { applied: true, pubVersion, freshRes };
+}
+
+/**
+ * M-222: Commits a confirmed Reject mutation under the unified 'queues' generation guard.
+ */
+export function commitRejectedNotification({
+  session,
+  id,
+  reloadQueues,
+  setPendingNotifications,
+  setQuarantinedNotifications,
+  setSyncMessage,
+  infoMessage
+}) {
+  if (!session || session.isDisposed()) return { applied: false };
+  session.invalidateQueues();
+  setPendingNotifications((prev) => prev.filter((p) => p.id !== id));
+  setQuarantinedNotifications((prev) => prev.filter((q) => q.id !== id));
+  if (typeof reloadQueues === 'function') reloadQueues();
+  if (typeof setSyncMessage === 'function' && infoMessage) {
+    setSyncMessage(infoMessage);
+  }
+  return { applied: true };
+}
+
+/**
+ * M-222: Commits a confirmed Delete mutation: immediately invalidates both 'published' and 'queues'
+ * generations so an earlier in-flight poll can NEVER re-insert the deleted notification.
+ */
+export function commitDeletedNotification({
+  session,
+  id,
+  reloadQueues,
+  setNotifications
+}) {
+  if (!session || session.isDisposed()) return { applied: false };
+  session.invalidatePublished();
+  session.invalidateQueues();
+  setNotifications((prev) => prev.filter((n) => n.id !== id));
+  if (typeof reloadQueues === 'function') reloadQueues();
+  return { applied: true };
+}
+
+/**
+ * M-222: Commits a confirmed Edit/Create notification save: invalidates 'published' (for published records)
+ * and 'queues' generations so an earlier in-flight poll can NEVER overwrite fresh edited data.
+ */
+export function commitSavedNotification({
+  session,
+  savedDoc,
+  reloadQueues,
+  setNotifications,
+  setShowPendingQueue
+}) {
+  if (!session || session.isDisposed() || !savedDoc) return { applied: false };
+  if (savedDoc.ingestionStatus === 'pending_review') {
+    session.invalidateQueues();
+    if (typeof reloadQueues === 'function') reloadQueues();
+    if (typeof setShowPendingQueue === 'function') setShowPendingQueue(true);
+    return { applied: true, target: 'pending_review' };
+  }
+  session.invalidatePublished();
+  session.invalidateQueues();
+  setNotifications((prev) => {
+    const exists = prev.some((n) => n.id === savedDoc.id);
+    const updated = exists
+      ? prev.map((n) => (n.id === savedDoc.id ? savedDoc : n))
+      : [savedDoc, ...prev];
+    return deduplicateNotificationsById(updated);
+  });
+  if (typeof reloadQueues === 'function') reloadQueues();
+  return { applied: true, target: 'published' };
+}
+
+/**
+ * M-222: Commits a confirmed Quarantine Remediation under the unified 'queues' generation guard.
+ */
+export function commitRemediatedQuarantine({
+  session,
+  id,
+  reloadQueues,
+  setQuarantinedNotifications,
+  setShowPendingQueue
+}) {
+  if (!session || session.isDisposed()) return { applied: false };
+  session.invalidateQueues();
+  setQuarantinedNotifications((prev) => prev.filter((q) => q.id !== id));
+  if (typeof reloadQueues === 'function') reloadQueues();
+  if (typeof setShowPendingQueue === 'function') setShowPendingQueue(true);
+  return { applied: true };
+}
+
+/**
+ * M-222: Executes Admin Manual Sync under the unified 'published' generation guard so neither
+ * an earlier in-flight poll nor a superseded manual sync can overwrite fresher published state.
+ */
+export async function executeAdminManualSync({
+  session,
+  syncBankingNotifications,
+  fetchNotificationsResult,
+  reloadQueues,
+  lang = 'ta',
+  formatSyncSuccess,
+  setSyncMessage,
+  setNotifications,
+  setNotificationsFetchError
+}) {
+  if (!session || session.isDisposed()) return { applied: false };
+  const res = await syncBankingNotifications();
+  if (session.isDisposed()) return { applied: false };
+  if (res?.success && typeof setSyncMessage === 'function' && typeof formatSyncSuccess === 'function') {
+    setSyncMessage(formatSyncSuccess(res.count));
+  }
+  const syncVersion = session.beginPublishedRequest();
+  const freshRes = await fetchNotificationsResult();
+  if (!session.canApplyPublished(syncVersion)) {
+    return { applied: false };
+  }
+  if (freshRes?.ok) {
+    setNotifications(deduplicateNotificationsById(freshRes.notifications));
+    setNotificationsFetchError(null);
+  } else {
+    const formatted = formatAdminMutationError(freshRes, lang);
+    setNotificationsFetchError(formatted.title);
+  }
+  if (typeof reloadQueues === 'function') reloadQueues();
+  return { applied: true, ok: Boolean(freshRes?.ok), syncVersion, freshRes };
+}
+
+/**
+ * M-222: Executes Admin Automated Ingestion run and refreshes queues via the single guarded
+ * 'queues' generation channel (eliminates unguarded secondary pending fetch overwrite).
+ */
+export async function executeAdminIngestionRun({
+  session,
+  triggerIngestionJob,
+  reloadQueues,
+  lang = 'ta',
+  setIngestionReport,
+  setSyncMessage,
+  setShowPendingQueue,
+  setAdminActionError
+}) {
+  if (!session || session.isDisposed()) return { applied: false };
+  const res = await triggerIngestionJob();
+  if (session.isDisposed()) return { applied: false };
+  if (res?.success) {
+    if (typeof setIngestionReport === 'function') setIngestionReport(res.summary);
+    if (typeof setSyncMessage === 'function') {
+      setSyncMessage(
+        lang === 'en'
+          ? `✅ Automated scan completed! New: ${res.summary?.newRecordsInserted || 0}, Duplicates skipped: ${res.summary?.duplicatesSkipped || 0}`
+          : `✅ தானியங்கி ஸ்கேன் நிறைவடைந்தது! புதியவை: ${res.summary?.newRecordsInserted || 0}, நகல்கள்: ${res.summary?.duplicatesSkipped || 0}`
+      );
+    }
+    const queueResult = typeof reloadQueues === 'function' ? await reloadQueues() : null;
+    if (
+      !session.isDisposed() &&
+      queueResult?.applied &&
+      queueResult.pendingRes?.ok &&
+      Array.isArray(queueResult.pendingRes.notifications) &&
+      queueResult.pendingRes.notifications.length > 0 &&
+      typeof setShowPendingQueue === 'function'
+    ) {
+      setShowPendingQueue(true);
+    }
+    return { applied: true, ok: true, queueResult };
+  }
+  const formatted = formatAdminMutationError(res, lang);
+  if (typeof setAdminActionError === 'function') setAdminActionError(formatted.title);
+  if (typeof setSyncMessage === 'function') {
+    setSyncMessage(
+      lang === 'en'
+        ? '⚠️ Error running automated scan.'
+        : '⚠️ தானியங்கி ஸ்கேன் செய்வதில் பிழை ஏற்பட்டது.'
+    );
+  }
+  return { applied: true, ok: false };
+}
+
+/**
+ * L-203: Resolves notificationDate for Admin modal save without EVER fabricating
+ * runtime current date (today.displayDate / new Date()) when dates are missing.
+ * Preserves existing notificationDate during metadata-only edits and updates only
+ * when Admin explicitly supplies a date.
+ */
+export function resolveNotificationDateForSave({ modalMode = 'create', formData = {}, editingNotification = null } = {}) {
+  const explicitNotifDate = typeof formData?.notificationDate === 'string' ? formData.notificationDate.trim() : '';
+  const explicitOpeningDate = typeof formData?.openingDate === 'string' ? formData.openingDate.trim() : '';
+  const existingNotifDate = typeof editingNotification?.notificationDate === 'string'
+    ? editingNotification.notificationDate.trim()
+    : '';
+
+  if (modalMode === 'edit' || modalMode === 'remediate') {
+    if (explicitNotifDate) return explicitNotifDate;
+    if (existingNotifDate) return existingNotifDate;
+    return explicitOpeningDate;
+  }
+
+  return explicitNotifDate || explicitOpeningDate;
+}
+
+/**
+ * M-R1: Single source of truth for classifying published notification records into
+ * mutually exclusive buckets (zero double-counting) with explicit legacy diagnostics
+ * so verified + reviewNeeded + closed + excludedLegacyCount === totalPublished always holds.
+ * Used by BOTH backend GET /api/notifications/ingestion-status AND frontend Admin dashboard.
+ */
+export function classifyPublishedBreakdown(publishedList = [], today = getKolkataToday(), lang = 'ta') {
+  const dedupedPublished = deduplicateNotificationsById(Array.isArray(publishedList) ? publishedList : []);
+  const enrichedPublished = dedupedPublished.map((item) => enrichNotificationWithDateStatus(item, today, { lang }));
+
+  let verified = 0;
+  let reviewNeeded = 0;
+  let closed = 0;
+  let legacyRejectedInPublished = 0;
+  let legacyQuarantinedInPublished = 0;
+
+  for (const item of enrichedPublished) {
+    const st = item.adminVerificationStatus;
+    if (st?.isVerifiedPublished) {
+      verified += 1;
+    } else if (st?.isClosed) {
+      closed += 1;
+    } else if (st?.needsPublishedReview) {
+      reviewNeeded += 1;
+    } else if (st?.isRejected) {
+      legacyRejectedInPublished += 1;
+    } else if (st?.isQuarantined) {
+      legacyQuarantinedInPublished += 1;
+    } else {
+      reviewNeeded += 1;
+    }
+  }
+
+  const actionablePublishedCount = verified + reviewNeeded + closed;
+  const excludedLegacyCount = legacyRejectedInPublished + legacyQuarantinedInPublished;
+
+  return {
+    enrichedPublished,
+    totalPublished: enrichedPublished.length,
+    verified,
+    reviewNeeded,
+    closed,
+    diagnostics: {
+      actionablePublishedCount,
+      excludedLegacyCount,
+      legacyRejectedInPublished,
+      legacyQuarantinedInPublished
+    }
+  };
+}
+
+function resolveSecondaryQueueCount(list, queueState, fallbackLoading) {
+  const status = queueState?.status;
+  if (status === 'loading') return null;
+  if (status === 'error' || status === 'auth_error') return null;
+  if (!queueState && fallbackLoading) return null;
+  // M-R1: Live deduplicated queue list is the single source of truth (never Math.max with stale telemetry)
+  return deduplicateNotificationsById(Array.isArray(list) ? list : []).length;
+}
+
+/**
+ * H-1 / M-R1: Computes Admin dashboard counts & view state strictly from real backend data
+ * (never using INITIAL_NOTIFICATIONS as Admin fallback, deduplicating by stable ID,
+ * removing sticky Math.max against stale telemetry, and cleanly separating
+ * loading / auth_error / fetch error / genuine empty DB states per queue).
+ */
+export function computeAdminDashboardCounts({
+  isAdmin = false,
+  isLoading = false,
+  fetchError = null,
+  publishedList = [],
+  pendingList = [],
+  quarantinedList = [],
+  rejectedList = [],
+  queueStates = null,
+  ingestionTelemetry = null,
+  today = getKolkataToday(),
+  lang = 'ta'
+} = {}) {
+  const breakdown = classifyPublishedBreakdown(publishedList, today, lang);
+  const enrichedPublished = breakdown.enrichedPublished;
+
+  const telemetryCounts = ingestionTelemetry?.counts && typeof ingestionTelemetry.counts === 'object'
+    ? ingestionTelemetry.counts
+    : null;
+
+  const isUnavailable = Boolean(isAdmin && (isLoading || fetchError));
+  const pendingCount = resolveSecondaryQueueCount(pendingList, queueStates?.pending, isLoading);
+  const quarantineCount = resolveSecondaryQueueCount(quarantinedList, queueStates?.quarantined, isLoading);
+  const rejectedCount = resolveSecondaryQueueCount(rejectedList, queueStates?.rejected, isLoading);
+
+  const hasQueueAuthError = Boolean(
+    queueStates &&
+    Object.values(queueStates).some((qs) => qs?.status === 'auth_error' || qs?.authExpired === true)
+  );
+  const hasQueueFetchError = Boolean(
+    queueStates &&
+    Object.values(queueStates).some((qs) => qs?.status === 'error')
+  );
+
+  return {
+    state: isLoading ? 'loading' : (fetchError ? 'error' : (enrichedPublished.length === 0 ? 'empty' : 'ready')),
+    enrichedPublished,
+    counts: {
+      published: isUnavailable ? null : breakdown.totalPublished,
+      verified: isUnavailable ? null : breakdown.verified,
+      reviewNeeded: isUnavailable ? null : breakdown.reviewNeeded,
+      closed: isUnavailable ? null : breakdown.closed,
+      pending: pendingCount,
+      quarantine: quarantineCount,
+      rejected: rejectedCount
+    },
+    publishedDiagnostics: isUnavailable ? null : breakdown.diagnostics,
+    hasQueueAuthError,
+    hasQueueFetchError,
+    backendPublishedTotal: typeof telemetryCounts?.published === 'number' ? telemetryCounts.published : null
+  };
 }
 
 /**
@@ -2853,6 +4504,9 @@ export function enrichNotificationWithDateStatus(notif, todayObj = getKolkataTod
   const formattedNotificationDate = formatDisplayDate(notif.notificationDate || openInput, { lang });
 
   const hasValidApplyUrl = isSafeHttpUrl(notif.applyLink);
+  const applyUrlPolicy = notif.applyLink
+    ? evaluateDirectApplyUrlPolicy(notif.applyLink)
+    : { valid: false, reason: 'APPLY_LINK:MISSING_URL', isGeneric: false };
   const isQuarantined = Boolean(
     notif.isQuarantined ||
     notif.quarantined ||
@@ -2868,8 +4522,8 @@ export function enrichNotificationWithDateStatus(notif, todayObj = getKolkataTod
     notif.ingestionStatus !== 'rejected' &&
     notif.status !== 'rejected'
   );
-  const isGenericNoticeUrl = isGenericRootHomepage(notif.detailsLink);
-  const isGenericApplyUrl = isGenericRootHomepage(notif.applyLink);
+  const isGenericNoticeUrl = Boolean(notif.detailsLink && isGenericNoticeListingUrl(notif.detailsLink));
+  const isGenericApplyUrl = Boolean(notif.applyLink && !applyUrlPolicy.valid);
 
   const hasSourceIntegrityIssue = Boolean(
     notif.hasSourceIntegrityIssue === true ||
@@ -2978,6 +4632,22 @@ export function enrichNotificationWithDateStatus(notif, todayObj = getKolkataTod
 
   const stageTimeline = calculateRecruitmentStageTimeline(notif, todayObj, { lang });
 
+  const adminVerificationStatus = resolveNotificationAdminStatus({
+    ...notif,
+    appStatus,
+    examStatus,
+    dateConsistency,
+    isQuarantined,
+    isPublished,
+    hasValidApplyUrl,
+    hasValidApplicationDates,
+    isGenericNoticeUrl,
+    isGenericApplyUrl,
+    hasSourceIntegrityIssue,
+    canShowApplyCta,
+    applyCtaState
+  }, { lang });
+
   return {
     ...notif,
     lang,
@@ -2998,6 +4668,7 @@ export function enrichNotificationWithDateStatus(notif, todayObj = getKolkataTod
     isGenericApplyUrl,
     canShowApplyCta,
     applyCtaState,
+    adminVerificationStatus,
     hasVerifiedReferenceApplyUrl: hasValidApplyUrl && appStatus.status === 'CLOSED',
     originalDates,
     revisionHistory: Array.isArray(notif.revisionHistory) ? notif.revisionHistory : [],
@@ -3033,5 +4704,193 @@ export function enrichNotificationWithDateStatus(notif, todayObj = getKolkataTod
     isExamCompleted: examStatus.isCompleted,
     isInterviewCompleted: Boolean(stageTimeline.interviewStatus?.isCompleted),
     isResultPublished: resultStatus.isPublished
+  };
+}
+
+const ADMIN_STATUS_STYLE_MAP = Object.freeze({
+  PUBLISHED_VERIFIED: { bg: '#dcfce7', color: '#15803d', border: '#86efac' },
+  OFFICIAL_SOURCE_MISSING: { bg: '#fef3c7', color: '#92400e', border: '#f59e0b' },
+  DIRECT_APPLY_LINK_MISSING: { bg: '#ffedd5', color: '#9a3412', border: '#fb923c' },
+  DATE_CORRECTION_NEEDED: { bg: '#fee2e2', color: '#b91c1c', border: '#f87171' },
+  APPLICATION_CLOSED: { bg: '#f1f5f9', color: '#475569', border: '#cbd5e1' },
+  AWAITING_ADMIN_APPROVAL: { bg: '#e0f2fe', color: '#0369a1', border: '#7dd3fc' },
+  QUARANTINED_EVIDENCE_REQUIRED: { bg: '#fef2f2', color: '#991b1b', border: '#fca5a5' },
+  REJECTED: { bg: '#f8fafc', color: '#64748b', border: '#cbd5e1' }
+});
+
+/**
+ * Deterministic single-source-of-truth status classifier separating:
+ * - Lifecycle queue state (pending_review, quarantined, rejected, published)
+ * - Published verification & remediation state (Published & Verified vs
+ *   Official Source Missing / Direct Apply Link Missing / Date Correction Needed / Application Closed)
+ *
+ * Strictly read-only and never weakens public canShowApplyCta security predicates.
+ */
+export function resolveNotificationAdminStatus(notif = {}, options = {}) {
+  const lang = normalizeLanguage(options.lang || notif.lang);
+  const ui = getNotificationUiLabels(lang);
+  const labels = ui.statusLabels || NOTIFICATION_UI_LABELS.en.statusLabels;
+
+  // Allow direct calls with either raw or already-enriched notifications
+  const n = notif.appStatus && notif.dateConsistency
+    ? notif
+    : enrichNotificationWithDateStatus(notif, options.today || getKolkataToday(), { lang });
+
+  const ingestionStatus = String(n.ingestionStatus || 'published').trim().toLowerCase();
+  const statusVal = String(n.status || '').trim().toLowerCase();
+  const noticeType = String(n.noticeType || '').trim().toLowerCase();
+  const isResultNotice = noticeType === 'result_key';
+  const isQuarantined = Boolean(
+    n.isQuarantined ||
+    n.quarantined ||
+    statusVal === 'quarantined' ||
+    ingestionStatus === 'quarantined' ||
+    String(n.quarantineReason || '').trim().length > 0
+  );
+  const isRejected = Boolean(ingestionStatus === 'rejected' || statusVal === 'rejected');
+  const isPendingReview = Boolean(ingestionStatus === 'pending_review');
+  const isClosed = Boolean(
+    n.appStatus?.isExpired ||
+    n.appStatus?.status === 'CLOSED' ||
+    statusVal === 'closed' ||
+    statusVal === 'expired'
+  );
+
+  const detailsUrl = String(n.detailsLink || '').trim();
+  const applyUrl = String(n.applyLink || '').trim();
+  const applyUrlPolicy = applyUrl
+    ? evaluateDirectApplyUrlPolicy(applyUrl)
+    : { valid: false, reason: 'APPLY_LINK:MISSING_URL', isGeneric: false };
+  const isGenericNoticeUrl = typeof n.isGenericNoticeUrl === 'boolean'
+    ? n.isGenericNoticeUrl
+    : Boolean(detailsUrl && isGenericNoticeListingUrl(detailsUrl));
+  const isGenericApplyUrl = typeof n.isGenericApplyUrl === 'boolean'
+    ? n.isGenericApplyUrl
+    : Boolean(applyUrl && !applyUrlPolicy.valid);
+  const hasValidDetailsUrl = isSafeHttpUrl(detailsUrl);
+  const hasValidApplyUrl = typeof n.hasValidApplyUrl === 'boolean'
+    ? n.hasValidApplyUrl
+    : Boolean(applyUrlPolicy.valid);
+
+  const dateIssues = Array.isArray(n.dateConsistency?.issues) ? n.dateConsistency.issues : [];
+  const hasHardDateAnomaly = Boolean(
+    !isResultNotice && (
+      n.dateConsistency?.requiresCtaBlock ||
+      n.appStatus?.isInvalid ||
+      dateIssues.includes('EXAM_BEFORE_APPLICATION_CLOSE') ||
+      dateIssues.includes('APPLICATION_OPEN_EXAM_COMPLETED') ||
+      dateIssues.includes('CLOSING_BEFORE_OPENING') ||
+      dateIssues.includes('MISSING_APPLICATION_LAST_DATE') ||
+      dateIssues.includes('MISSING_OPENING_DATE') ||
+      dateIssues.includes('INVALID_OPENING_DATE') ||
+      dateIssues.includes('MISSING_CLOSING_DATE') ||
+      dateIssues.includes('INVALID_CLOSING_DATE') ||
+      dateIssues.includes('INVALID_EXAM_DATE') ||
+      !String(n.openingDate || n.applicationStartDate || '').trim() ||
+      !String(n.closingDate || n.applicationEndDate || '').trim()
+    )
+  );
+
+  const evidenceClass = String(n.evidenceClassification || '').trim();
+  const blockedEvidenceClass = [
+    'NEEDS_OFFICIAL_SOURCE',
+    'NEEDS_REVIEW_DISABLED',
+    'OFFICIAL_CALENDAR_ONLY',
+    'OLD_RECRUITMENT_CYCLE',
+    'HISTORICAL_CYCLE'
+  ].includes(evidenceClass);
+
+  const hasOfficialSourceGap = Boolean(
+    n.sourceIntegrityVerified !== true ||
+    n.needsOfficialSource === true ||
+    n.isThirdParty === true ||
+    n.sourceType === 'third_party' ||
+    n.isHistoricalCycle === true ||
+    blockedEvidenceClass ||
+    !hasValidDetailsUrl ||
+    isGenericNoticeUrl
+  );
+
+  const hasDirectApplyGap = Boolean(
+    !isResultNotice && (!hasValidApplyUrl || isGenericApplyUrl)
+  );
+
+  const hasUnverifiedDatesFlag = Boolean(!isResultNotice && n.applicationDatesVerified !== true);
+
+  // Build explicit secondary diagnostic chips (never conflated into a single opaque label)
+  const blockingReasons = [];
+  if (hasHardDateAnomaly || (hasUnverifiedDatesFlag && !hasOfficialSourceGap && !hasDirectApplyGap)) {
+    blockingReasons.push({
+      code: 'DATE_CORRECTION_NEEDED',
+      label: labels.DATE_CORRECTION_NEEDED
+    });
+  }
+  if (hasOfficialSourceGap) {
+    blockingReasons.push({
+      code: 'OFFICIAL_SOURCE_MISSING',
+      label: labels.OFFICIAL_SOURCE_MISSING
+    });
+  }
+  if (hasDirectApplyGap) {
+    blockingReasons.push({
+      code: 'DIRECT_APPLY_LINK_MISSING',
+      label: labels.DIRECT_APPLY_LINK_MISSING
+    });
+  }
+
+  let code = 'OFFICIAL_SOURCE_MISSING';
+  const hasFullVerifiedEvidence = Boolean(
+    !isQuarantined &&
+    !isRejected &&
+    !isPendingReview &&
+    !isClosed &&
+    !hasHardDateAnomaly &&
+    !hasOfficialSourceGap &&
+    !hasDirectApplyGap &&
+    !hasUnverifiedDatesFlag &&
+    n.sourceIntegrityVerified === true &&
+    n.isVerified !== false &&
+    (isResultNotice || n.applicationDatesVerified === true)
+  );
+  if (isRejected) {
+    code = 'REJECTED';
+  } else if (isQuarantined) {
+    code = 'QUARANTINED_EVIDENCE_REQUIRED';
+  } else if (isPendingReview) {
+    code = 'AWAITING_ADMIN_APPROVAL';
+  } else if (isClosed) {
+    code = 'APPLICATION_CLOSED';
+  } else if (
+    n.canShowApplyCta === true ||
+    hasFullVerifiedEvidence ||
+    (isResultNotice && !isQuarantined && n.sourceIntegrityVerified === true && !hasOfficialSourceGap)
+  ) {
+    code = 'PUBLISHED_VERIFIED';
+  } else if (hasHardDateAnomaly) {
+    code = 'DATE_CORRECTION_NEEDED';
+  } else if (hasOfficialSourceGap) {
+    code = 'OFFICIAL_SOURCE_MISSING';
+  } else if (hasDirectApplyGap) {
+    code = 'DIRECT_APPLY_LINK_MISSING';
+  } else if (hasUnverifiedDatesFlag) {
+    code = 'DATE_CORRECTION_NEEDED';
+  }
+
+  const style = ADMIN_STATUS_STYLE_MAP[code] || ADMIN_STATUS_STYLE_MAP.OFFICIAL_SOURCE_MISSING;
+  return {
+    code,
+    label: labels[code] || code,
+    bg: style.bg,
+    color: style.color,
+    border: style.border,
+    isVerifiedPublished: code === 'PUBLISHED_VERIFIED',
+    needsPublishedReview: ['OFFICIAL_SOURCE_MISSING', 'DIRECT_APPLY_LINK_MISSING', 'DATE_CORRECTION_NEEDED'].includes(code),
+    isClosed: code === 'APPLICATION_CLOSED',
+    isPendingQueue: code === 'AWAITING_ADMIN_APPROVAL',
+    isQuarantined: code === 'QUARANTINED_EVIDENCE_REQUIRED',
+    isRejected: code === 'REJECTED',
+    blockingReasons,
+    verifiedBy: String(n.verifiedBy || '').trim() || null,
+    verifiedAt: n.evidenceVerifiedAt || null
   };
 }

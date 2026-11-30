@@ -8,7 +8,8 @@ import crypto from 'crypto';
 import dns from 'dns';
 import { fileURLToPath } from 'url';
 import {
-  registerNotificationAndIngestionRoutes
+  registerNotificationAndIngestionRoutes,
+  parseAdminAuthHeaders
 } from './server/ingestion/ingestionRoutes.js';
 import {
   recoverStaleIngestionJobs
@@ -315,6 +316,7 @@ const notificationSchema = new mongoose.Schema({
   officialPdfUrl: { type: String, default: '' },
   sourcePublishedDate: { type: String, default: '' },
   evidenceVerifiedAt: { type: Date, default: null },
+  verifiedBy: { type: String, default: '' },
   isThirdParty: { type: Boolean, default: false },
   sourceType: { type: String, default: '' },
   isOfficialSourceVerified: { type: Boolean, default: false },
@@ -348,6 +350,7 @@ const notificationSchema = new mongoose.Schema({
   docVerificationStatus: { type: String, default: '' },
   docVerificationReason: { type: String, default: '' },
   quarantineReason: { type: String, default: '' },
+  quarantineHistory: { type: [Object], default: [] },
   hasCorrigendum: { type: Boolean, default: false },
   corrigendumSummary: { type: String, default: '' },
   corrigendumDetectedAt: { type: Date, default: null },
@@ -2100,9 +2103,8 @@ async function initializeAdminAuth() {
 }
 
 const isAdminAuthorized = (req) => {
-  const adminToken = req.headers['x-admin-token'] || req.headers['authorization'];
-  if (!adminToken) return false;
-  const clean = String(adminToken).replace(/^Bearer\s+/i, '').trim();
+  const parsedAdmin = parseAdminAuthHeaders(req?.headers);
+  const clean = parsedAdmin.token;
   if (!clean) return false;
 
   // 1. Dynamic In-Memory / DB Active Session Token check
@@ -2274,8 +2276,8 @@ function decryptDocumentPayload(storedData) {
 }
 
 const resolveAuthContext = (req, adminTokensSet = activeAdminTokensSet) => {
-  const rawAdminHeader = req.headers['x-admin-token'] || req.headers['authorization'];
-  const cleanAdmin = rawAdminHeader ? String(rawAdminHeader).replace(/^Bearer\s+/i, '').trim() : '';
+  const parsedAdmin = parseAdminAuthHeaders(req?.headers);
+  const cleanAdmin = parsedAdmin.token;
   const masterSecret = process.env.ADMIN_MASTER_TOKEN;
   const isAdmin = Boolean(cleanAdmin && (adminTokensSet.has(cleanAdmin) || (masterSecret && cleanAdmin === masterSecret)));
 
@@ -2312,8 +2314,8 @@ async function resolveAuthContextAsync(req, AdminAuthModel = AdminAuth, adminTok
   const auth = resolveAuthContext(req, adminTokensSet);
   if (auth.isAdmin) return auth;
 
-  const rawAdminHeader = req.headers['x-admin-token'] || req.headers['authorization'];
-  const cleanAdmin = rawAdminHeader ? String(rawAdminHeader).replace(/^Bearer\s+/i, '').trim() : '';
+  const parsedAdmin = parseAdminAuthHeaders(req?.headers);
+  const cleanAdmin = parsedAdmin.token;
   if (cleanAdmin && AdminAuthModel && typeof AdminAuthModel.findOne === 'function') {
     try {
       const adminRecord = await AdminAuthModel.findOne({ username: 'admin' }).lean();
@@ -2763,9 +2765,9 @@ app.post('/api/admin/change-password', adminAuthLimiter, async (req, res) => {
 // 3. Admin Logout (Revoke Dynamic Session Token)
 app.post('/api/admin/logout', async (req, res) => {
   try {
-    const adminToken = req.headers['x-admin-token'] || req.headers['authorization'];
-    if (adminToken) {
-      const clean = String(adminToken).replace(/^Bearer\s+/i, '').trim();
+    const parsedAdmin = parseAdminAuthHeaders(req?.headers);
+    if (parsedAdmin.token) {
+      const clean = parsedAdmin.token;
       activeAdminTokensSet.delete(clean);
       await AdminAuth.updateOne({ username: 'admin' }, { $pull: { activeSessionTokens: clean } });
     }
