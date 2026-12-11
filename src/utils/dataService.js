@@ -49,6 +49,8 @@ import {
   triggerIngestionJobMongo,
   fetchIngestionStatusMongo,
   fetchIngestionStatusResultMongo,
+  fetchSourceHealthDetailMongo,
+  retrySourceHealthMongo,
   sendOtpMongo,
   verifyOtpMongo,
   loginCustomerPasswordMongo,
@@ -196,6 +198,14 @@ export const fetchIngestionStatusCloud = async () => {
 
 export const fetchIngestionStatusResultCloud = async () => {
   return await fetchIngestionStatusResultMongo();
+};
+
+export const fetchSourceHealthDetailCloud = async (sourceKey) => {
+  return await fetchSourceHealthDetailMongo(sourceKey);
+};
+
+export const retrySourceHealthCloud = async (sourceKey) => {
+  return await retrySourceHealthMongo(sourceKey);
 };
 
 export const fetchSingleCustomerProfileCloud = async (phone) => {

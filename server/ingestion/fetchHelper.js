@@ -13,14 +13,47 @@ const combinedCAs = [...tls.rootCertificates, ...OFFICIAL_INTERMEDIATE_CAS];
 const lastDomainAccessMap = new Map();
 
 export const VERIFY_LIMITS = {
-  SCRAPE_TIMEOUT_MS: 15000,
+  SCRAPE_TIMEOUT_MS: 25000,
   VERIFY_TIMEOUT_MS: 10000,
   MAX_REDIRECTS: 3,
+  MAX_TRANSIENT_RETRIES: 1,
+  RETRY_BASE_DELAY_MS: 1200,
   PDF_RANGE_BYTES: 65536, // 64 KB polite Range request for PDF prefix probe
   MAX_VERIFY_STREAM_BYTES: 262144, // 256 KB hard socket kill-switch even if origin ignores Range
   MAX_HTML_SCRAPE_BYTES: 5 * 1024 * 1024, // 5 MB max response for HTML index scraping
   MAX_DECLARED_PDF_BYTES: 50 * 1024 * 1024 // 50 MB declared upper bound before refusing remote PDF
 };
+
+const RETRYABLE_FAILURE_CODES = new Set([
+  'SOCKET_TIMEOUT',
+  'WALL_CLOCK_TIMEOUT',
+  'ETIMEDOUT',
+  'ECONNRESET',
+  'EAI_AGAIN',
+  'STREAM_ERROR'
+]);
+
+const RETRYABLE_HTTP_STATUSES = new Set([408, 429, 502, 503, 504]);
+
+export function isTransientFetchFailure(result = {}) {
+  if (!result || result.ok) return false;
+  const code = String(result.failureCode || '').toUpperCase();
+  if (
+    code.startsWith('SSRF_') ||
+    code.startsWith('CERT_') ||
+    code.startsWith('ERR_TLS_') ||
+    code === 'UNABLE_TO_VERIFY_LEAF_SIGNATURE' ||
+    code === 'DEPTH_ZERO_SELF_SIGNED_CERT' ||
+    code === 'UNTRUSTED_REDIRECT' ||
+    code === 'TOO_MANY_REDIRECTS' ||
+    code === 'BLOCKED_URL'
+  ) {
+    return false;
+  }
+  if (RETRYABLE_FAILURE_CODES.has(code)) return true;
+  if (RETRYABLE_HTTP_STATUSES.has(Number(result.status))) return true;
+  return false;
+}
 
 /**
  * Delays execution to ensure polite rate limiting per domain
@@ -195,6 +228,32 @@ function validateOutboundTarget(urlStr, options = {}) {
  * @param {number} [redirectCount=0]
  */
 export async function safeFetchHtml(url, options = {}, redirectCount = 0) {
+  const defaultRetries = (options.dnsLookup || options.allowHttpForLocalMock) ? 0 : VERIFY_LIMITS.MAX_TRANSIENT_RETRIES;
+  const maxRetries = redirectCount === 0
+    ? (typeof options.maxRetries === 'number' && options.maxRetries >= 0 ? Math.min(options.maxRetries, 3) : defaultRetries)
+    : 0;
+  const retryDelayMs = typeof options.retryDelayMs === 'number' && options.retryDelayMs >= 0
+    ? options.retryDelayMs
+    : VERIFY_LIMITS.RETRY_BASE_DELAY_MS;
+
+  let lastResult = null;
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    const attemptOpts = attempt === 0
+      ? options
+      : { ...options, _startedAtMs: Date.now(), _redirectChain: [url], skipRateLimit: true, maxRetries: 0 };
+    lastResult = await executeSingleFetchHtml(url, attemptOpts, redirectCount);
+    if (lastResult.ok || attempt === maxRetries || !isTransientFetchFailure(lastResult)) {
+      return attempt > 0 ? { ...lastResult, attempts: attempt + 1 } : lastResult;
+    }
+    const backoffMs = retryDelayMs * Math.pow(2, attempt);
+    if (backoffMs > 0) {
+      await new Promise((resolve) => setTimeout(resolve, backoffMs));
+    }
+  }
+  return lastResult;
+}
+
+async function executeSingleFetchHtml(url, options = {}, redirectCount = 0) {
   const maxRedirects = typeof options.maxRedirects === 'number' ? options.maxRedirects : VERIFY_LIMITS.MAX_REDIRECTS;
   const wallClockMs = options.timeoutMs || VERIFY_LIMITS.SCRAPE_TIMEOUT_MS;
   const startedAtMs = options._startedAtMs || Date.now();
@@ -304,6 +363,7 @@ export async function safeFetchHtml(url, options = {}, redirectCount = 0) {
   const reqHeaders = {
     'User-Agent': options.userAgent || INGESTION_CONFIG.userAgent,
     'Accept': options.accept || 'text/html,application/xhtml+xml,application/xml;q=0.9,application/json;q=0.9,image/webp,*/*;q=0.8',
+    'Accept-Encoding': options.acceptEncoding || 'gzip, deflate, br',
     'Accept-Language': 'en-US,en;q=0.9,ta;q=0.8',
     'Cache-Control': 'no-cache',
     'Pragma': 'no-cache',
@@ -400,7 +460,7 @@ export async function safeFetchHtml(url, options = {}, redirectCount = 0) {
           }
 
           if (wallTimer) clearTimeout(wallTimer);
-          const nextRes = await safeFetchHtml(
+          const nextRes = await executeSingleFetchHtml(
             nextUrl,
             {
               ...options,

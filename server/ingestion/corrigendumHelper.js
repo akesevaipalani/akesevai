@@ -52,11 +52,28 @@ export function buildIdentityFingerprint(item = {}) {
   return crypto.createHash('sha256').update(payload).digest('hex');
 }
 
+function isPlaceholderValue(field, val) {
+  const str = String(val || '').trim().toLowerCase();
+  if (!str) return true;
+  if (field === 'examDate' && (str === 'announced soon' || str === 'to be announced' || str === 'not_announced')) return true;
+  if ((field === 'qualification' || field === 'ageLimit' || field === 'applicationFee') && (str === 'refer official notification' || str === 'not specified')) return true;
+  if ((field === 'posts' || field === 'vacancies') && (str === 'not specified' || str === 'multiple posts')) return true;
+  return false;
+}
+
+function normalizeHashField(field, val) {
+  if (isPlaceholderValue(field, val)) return '';
+  return normalizeCleanText(val || '');
+}
+
 /**
  * Computes full content hash over all mutable notification fields so any change
- * (closingDate extension, examDate reschedule, link or vacancy update) is detected.
+ * (closingDate extension, examDate reschedule, eligibility/fee/PDF/link or vacancy update) is detected.
  */
 export function computeContentHash(item = {}) {
+  const normalizedDetailsLink = String(item.detailsLink || '').split('#')[0].trim().toLowerCase();
+  const normalizedOfficialPdf = String(item.officialPdfUrl || '').split('#')[0].trim().toLowerCase();
+  const normalizedOfficialNotice = String(item.officialNotificationUrl || '').split('#')[0].trim().toLowerCase();
   const canonical = {
     service: normalizeCleanText(item.service || ''),
     postName: normalizeCleanText(item.postName || ''),
@@ -65,8 +82,13 @@ export function computeContentHash(item = {}) {
     closingDate: normalizeCleanText(item.closingDate || ''),
     examDate: normalizeCleanText(item.examDate || ''),
     posts: normalizeCleanText(item.posts || ''),
-    detailsLink: String(item.detailsLink || '').split('#')[0].trim().toLowerCase(),
+    qualification: normalizeHashField('qualification', item.qualification),
+    ageLimit: normalizeHashField('ageLimit', item.ageLimit),
+    applicationFee: normalizeHashField('applicationFee', item.applicationFee),
+    detailsLink: normalizedDetailsLink,
     applyLink: String(item.applyLink || '').split('#')[0].trim().toLowerCase(),
+    officialPdfUrl: normalizedOfficialPdf && normalizedOfficialPdf !== normalizedDetailsLink ? normalizedOfficialPdf : '',
+    officialNotificationUrl: normalizedOfficialNotice && normalizedOfficialNotice !== normalizedDetailsLink ? normalizedOfficialNotice : '',
     sourcePublishedAt: normalizeCleanText(item.sourcePublishedAt || '')
   };
   return crypto.createHash('sha256').update(JSON.stringify(canonical)).digest('hex');
@@ -80,8 +102,13 @@ const SNAPSHOT_FIELDS = [
   'closingDate',
   'examDate',
   'posts',
+  'qualification',
+  'ageLimit',
+  'applicationFee',
   'detailsLink',
   'applyLink',
+  'officialPdfUrl',
+  'officialNotificationUrl',
   'sourcePublishedAt',
   'contentHash'
 ];
@@ -94,15 +121,6 @@ export function extractSnapshotValues(doc = {}) {
   return snap;
 }
 
-function isPlaceholderValue(field, val) {
-  const str = String(val || '').trim().toLowerCase();
-  if (!str) return true;
-  if (field === 'examDate' && (str === 'announced soon' || str === 'to be announced' || str === 'not_announced')) return true;
-  if ((field === 'qualification' || field === 'ageLimit' || field === 'applicationFee') && (str === 'refer official notification' || str === 'not specified')) return true;
-  if ((field === 'posts' || field === 'vacancies') && (str === 'not specified' || str === 'multiple posts')) return true;
-  return false;
-}
-
 /**
  * Safely merges non-empty candidate fields onto existing doc without ever overwriting
  * populated dates/metadata with blanks or "Announced Soon".
@@ -112,7 +130,23 @@ export function buildNonDestructiveMerge(existing = {}, candidate = {}) {
   const changedFields = [];
   const previousValues = extractSnapshotValues(existing);
 
-  const trackFields = ['service', 'postName', 'notificationNo', 'openingDate', 'closingDate', 'examDate', 'posts', 'detailsLink', 'applyLink', 'sourcePublishedAt'];
+  const trackFields = [
+    'service',
+    'postName',
+    'notificationNo',
+    'openingDate',
+    'closingDate',
+    'examDate',
+    'posts',
+    'qualification',
+    'ageLimit',
+    'applicationFee',
+    'detailsLink',
+    'applyLink',
+    'officialPdfUrl',
+    'officialNotificationUrl',
+    'sourcePublishedAt'
+  ];
 
   for (const field of trackFields) {
     const newVal = String(candidate[field] ?? '').trim();
@@ -120,6 +154,15 @@ export function buildNonDestructiveMerge(existing = {}, candidate = {}) {
 
     if (isPlaceholderValue(field, newVal)) {
       // Never erase valid existing field with empty or placeholder
+      continue;
+    }
+
+    if (
+      (field === 'officialPdfUrl' || field === 'officialNotificationUrl') &&
+      !oldVal &&
+      newVal.split('#')[0].trim().toLowerCase() === String(existing.detailsLink || '').split('#')[0].trim().toLowerCase()
+    ) {
+      // Legacy records store PDF/notice URL in detailsLink; do not create spurious diffs when identical
       continue;
     }
 
@@ -311,6 +354,18 @@ export function evaluateCorrigendumUpdate(params = {}) {
   }
   if (merged.examDate && existing.examDate) {
     summaryParts.push(`Exam date updated: ${existing.examDate} -> ${merged.examDate}`);
+  }
+  if (merged.posts && existing.posts) {
+    summaryParts.push(`Vacancies updated: ${existing.posts} -> ${merged.posts}`);
+  }
+  if (merged.qualification) {
+    summaryParts.push(`Qualification updated: ${merged.qualification}`);
+  }
+  if (merged.applicationFee) {
+    summaryParts.push(`Fee updated: ${merged.applicationFee}`);
+  }
+  if (merged.officialPdfUrl) {
+    summaryParts.push('Official PDF URL updated');
   }
   if (summaryParts.length === 0) {
     summaryParts.push(`Corrigendum updated fields: ${changedFields.join(', ')}`);

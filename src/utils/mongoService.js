@@ -1351,6 +1351,101 @@ export const fetchIngestionStatusMongo = async () => {
   return await fetchJson(`${API_BASE_URL}/notifications/ingestion-status`);
 };
 
+export const fetchSourceHealthDetailMongo = async (sourceKey) => {
+  const cleanKey = String(sourceKey || '').trim();
+  if (!cleanKey) {
+    return {
+      ok: false,
+      success: false,
+      status: 400,
+      code: 'MISSING_SOURCE_KEY',
+      message: 'Source key is required.',
+      authExpired: false,
+      networkError: false,
+      malformedResponse: false,
+      detail: null
+    };
+  }
+  const res = await fetchApiResult(
+    `${API_BASE_URL}/notifications/source-health/${encodeURIComponent(cleanKey)}`,
+    {},
+    { timeoutMs: 20000, retries: 0 }
+  );
+  if (!res || !res.ok) {
+    const status = Number(res?.status || 0);
+    const isAuthError = status === 401 || status === 403;
+    const rawData = res?.data && typeof res.data === 'object' ? res.data : null;
+    return {
+      ok: false,
+      success: false,
+      status,
+      code: String(rawData?.error || rawData?.code || res?.code || (status ? `HTTP_${status}` : 'NETWORK_ERROR')),
+      message: String(rawData?.message || res?.message || 'Failed to load source health details.').slice(0, 300),
+      authExpired: isAuthError,
+      networkError: Boolean(!res || res.networkError || res.timedOut),
+      malformedResponse: Boolean(res?.malformedResponse),
+      detail: null
+    };
+  }
+  const data = res.data;
+  if (!data || typeof data !== 'object' || Array.isArray(data) || !data.source) {
+    return {
+      ok: false,
+      success: false,
+      status: res.status,
+      code: 'MALFORMED_JSON_RESPONSE',
+      message: 'Server returned an invalid source health detail payload.',
+      authExpired: false,
+      networkError: false,
+      malformedResponse: true,
+      detail: null
+    };
+  }
+  return {
+    ok: true,
+    success: true,
+    status: res.status,
+    code: 'OK',
+    message: '',
+    authExpired: false,
+    networkError: false,
+    malformedResponse: false,
+    detail: data
+  };
+};
+
+export const retrySourceHealthMongo = async (sourceKey) => {
+  const cleanKey = String(sourceKey || '').trim();
+  if (!cleanKey) {
+    return {
+      success: false,
+      status: 400,
+      code: 'MISSING_SOURCE_KEY',
+      error: 'MISSING_SOURCE_KEY',
+      message: 'Source key is required.',
+      reasons: [],
+      authExpired: false,
+      networkError: false
+    };
+  }
+  const result = await fetchApiResult(
+    `${API_BASE_URL}/notifications/source-health/${encodeURIComponent(cleanKey)}/retry`,
+    { method: 'POST' },
+    { timeoutMs: 60000, retries: 0 }
+  );
+  const normalized = normalizeAdminMutationResult(result, `Failed to retry source '${cleanKey}'.`);
+  if (normalized.success) {
+    try {
+      window.dispatchEvent(new CustomEvent('akesevai-data-changed', { detail: { type: 'notification', action: 'source-retry', sourceKey: cleanKey } }));
+    } catch (e) {}
+  }
+  return {
+    ...normalized,
+    sourceHealth: result?.data?.sourceHealth || null,
+    summary: result?.data?.summary || null
+  };
+};
+
 // --- OTP AUTHENTICATION ---
 
 export const sendOtpMongo = async (phone, purpose = 'register') => {

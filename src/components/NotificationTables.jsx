@@ -47,6 +47,8 @@ import {
   resolveQuarantinedEvidenceCloud,
   fetchNotificationRevisionsCloud,
   fetchIngestionStatusResultCloud,
+  fetchSourceHealthDetailCloud,
+  retrySourceHealthCloud,
   approveNotificationResultCloud,
   rejectNotificationResultCloud,
   triggerIngestionJobCloud
@@ -195,6 +197,14 @@ export default function NotificationTables({ forceAdmin, lang = 'ta' }) {
   const [ingestionReport, setIngestionReport] = useState(null);
   const [expandedAuditId, setExpandedAuditId] = useState(null);
   const [auditDetailsById, setAuditDetailsById] = useState({});
+  // Interactive Source Health Dashboard & Clickable Source Detail State
+  const [sourceHealthFilter, setSourceHealthFilter] = useState('all'); // 'all' | 'failed' | 'ok' | 'disabled' | 'national_state' | 'tn_district_38'
+  const [sourceHealthQuery, setSourceHealthQuery] = useState('');
+  const [selectedSourceKey, setSelectedSourceKey] = useState('');
+  const selectedSourceKeyRef = useRef('');
+  const [sourceDetailState, setSourceDetailState] = useState({ loading: false, error: '', data: null });
+  const [sourceRetryFeedback, setSourceRetryFeedback] = useState(null); // { sourceKey, ok, message }
+  const sourceDetailReqSeqRef = useRef(0);
   // M-202 / M-222: Unified generation-based sync session (published + queues) & per-item in-flight action lock
   const requestTrackerRef = useRef(null);
   if (!requestTrackerRef.current) {
@@ -284,6 +294,156 @@ export default function NotificationTables({ forceAdmin, lang = 'ta' }) {
     await Promise.all([refreshAdminNotifications(), loadAdminIngestionQueues()]);
   };
 
+  const formatTelemetryTimestamp = (isoValue) => {
+    if (!isoValue) return resolvedLang === 'en' ? 'Never checked' : 'இன்னும் சரிபார்க்கப்படவில்லை';
+    const d = new Date(isoValue);
+    if (Number.isNaN(d.getTime())) return String(isoValue);
+    try {
+      return d.toLocaleString('en-IN', {
+        timeZone: 'Asia/Kolkata',
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: true
+      }) + ' IST';
+    } catch {
+      return d.toLocaleString();
+    }
+  };
+
+  const closeSourceDetailPanel = () => {
+    sourceDetailReqSeqRef.current += 1;
+    selectedSourceKeyRef.current = '';
+    setSelectedSourceKey('');
+    setSourceDetailState({ loading: false, error: '', data: null });
+  };
+
+  const handleOpenSourceDetail = async (sourceKey) => {
+    const cleanKey = String(sourceKey || '').trim();
+    if (!isAdmin || !cleanKey || syncSessionRef.current.isDisposed()) return;
+    selectedSourceKeyRef.current = cleanKey;
+    setSelectedSourceKey(cleanKey);
+    const reqSeq = ++sourceDetailReqSeqRef.current;
+    setSourceDetailState({ loading: true, error: '', data: null });
+    try {
+      const res = await fetchSourceHealthDetailCloud(cleanKey);
+      if (
+        syncSessionRef.current.isDisposed() ||
+        sourceDetailReqSeqRef.current !== reqSeq ||
+        selectedSourceKeyRef.current !== cleanKey
+      ) {
+        return;
+      }
+      if (res?.ok && res?.detail) {
+        setSourceDetailState({ loading: false, error: '', data: res.detail });
+      } else {
+        setSourceDetailState({
+          loading: false,
+          error: res?.message || (resolvedLang === 'en' ? 'Unable to load source health details.' : 'ஆதார ஆரோக்கிய விவரங்களை ஏற்ற முடியவில்லை.'),
+          data: null
+        });
+      }
+    } catch (err) {
+      if (
+        syncSessionRef.current.isDisposed() ||
+        sourceDetailReqSeqRef.current !== reqSeq ||
+        selectedSourceKeyRef.current !== cleanKey
+      ) {
+        return;
+      }
+      setSourceDetailState({
+        loading: false,
+        error: err?.message || (resolvedLang === 'en' ? 'Failed to fetch source health details.' : 'ஆதார விவரங்களைப் பெற முடியவில்லை.'),
+        data: null
+      });
+    }
+  };
+
+  const handleRetrySource = async (sourceKey) => {
+    const cleanKey = String(sourceKey || '').trim();
+    if (!isAdmin || !cleanKey || syncSessionRef.current.isDisposed()) return;
+    const lockKey = `retry_source:${cleanKey}`;
+    if (!actionLockRef.current.tryAcquire(lockKey, 'retry_source')) return;
+    setInFlightActions(actionLockRef.current.snapshot());
+    setAdminActionError('');
+    setSourceRetryFeedback(null);
+    try {
+      const res = await retrySourceHealthCloud(cleanKey);
+      if (syncSessionRef.current.isDisposed()) return;
+      if (res?.success) {
+        const succeeded = (res?.summary?.sourcesSucceeded || 0) > 0;
+        const msg = res.message || (succeeded
+          ? `✅ Source '${cleanKey}' retried successfully.`
+          : `⚠️ Source '${cleanKey}' retry completed with failure.`);
+        setSourceRetryFeedback({ sourceKey: cleanKey, ok: succeeded, message: msg });
+        setSyncMessage(msg);
+        await loadAdminIngestionQueues();
+        // M-226-2: Read live ref so async completion never hijacks a different open source detail panel
+        if (!syncSessionRef.current.isDisposed() && selectedSourceKeyRef.current === cleanKey) {
+          await handleOpenSourceDetail(cleanKey);
+        }
+      } else {
+        const formatted = formatAdminMutationError(res, resolvedLang);
+        setSourceRetryFeedback({ sourceKey: cleanKey, ok: false, message: formatted.title });
+        setAdminActionError(formatted.title);
+      }
+    } catch (err) {
+      if (!syncSessionRef.current.isDisposed()) {
+        const formatted = formatAdminMutationError(err, resolvedLang);
+        setSourceRetryFeedback({ sourceKey: cleanKey, ok: false, message: formatted.title });
+        setAdminActionError(formatted.title);
+      }
+    } finally {
+      actionLockRef.current.release(lockKey);
+      if (!syncSessionRef.current.isDisposed()) {
+        setInFlightActions(actionLockRef.current.snapshot());
+      }
+    }
+  };
+
+  const sourceHealthDerivedCounts = useMemo(() => {
+    const list = Array.isArray(ingestionTelemetry?.sourceHealth) ? ingestionTelemetry.sourceHealth : [];
+    const enabled = list.filter((s) => s.enabled !== false);
+    const disabled = list.filter((s) => s.enabled === false);
+    const natState = list.filter((s) => s.coverageTier !== 'tn_district_38');
+    const dist38 = list.filter((s) => s.coverageTier === 'tn_district_38');
+    return {
+      total: list.length,
+      monitored: enabled.length,
+      disabled: disabled.length,
+      nationalStateTotal: natState.length,
+      nationalStateEnabled: natState.filter((s) => s.enabled !== false).length,
+      district38Total: dist38.length,
+      district38Verified: dist38.filter((s) => s.lastStatus === 'ok').length,
+      failed: enabled.filter((s) => s.lastStatus !== 'ok' && s.lastStatus !== 'never_run').length,
+      ok: enabled.filter((s) => s.lastStatus === 'ok').length,
+      neverRun: enabled.filter((s) => s.lastStatus === 'never_run').length
+    };
+  }, [ingestionTelemetry]);
+
+  const filteredSourceHealth = useMemo(() => {
+    const list = Array.isArray(ingestionTelemetry?.sourceHealth) ? ingestionTelemetry.sourceHealth : [];
+    const q = sourceHealthQuery.trim().toLowerCase();
+    return list.filter((sh) => {
+      // M-226-3: Match backend dashboardSummary.failedOrTimeoutSources by excluding disabled sources from 'failed'
+      if (sourceHealthFilter === 'failed' && (sh.enabled === false || sh.lastStatus === 'ok' || sh.lastStatus === 'never_run')) return false;
+      if (sourceHealthFilter === 'ok' && (sh.enabled === false || sh.lastStatus !== 'ok')) return false;
+      if (sourceHealthFilter === 'disabled' && sh.enabled !== false) return false;
+      if (sourceHealthFilter === 'never_run' && (sh.enabled === false || sh.lastStatus !== 'never_run')) return false;
+      if (sourceHealthFilter === 'national_state' && sh.coverageTier === 'tn_district_38') return false;
+      if (sourceHealthFilter === 'tn_district_38' && sh.coverageTier !== 'tn_district_38') return false;
+      if (!q) return true;
+      return (
+        String(sh.sourceKey || '').toLowerCase().includes(q) ||
+        String(sh.sourceName || '').toLowerCase().includes(q) ||
+        String(sh.category || '').toLowerCase().includes(q) ||
+        String(sh.lastStatus || '').toLowerCase().includes(q)
+      );
+    });
+  }, [ingestionTelemetry, sourceHealthFilter, sourceHealthQuery]);
+
   const handleApprovePending = async (id) => {
     // M-202: Synchronous per-item in-flight lock blocks rapid duplicate Approve clicks
     if (!actionLockRef.current.tryAcquire(id, 'approve')) return;
@@ -293,6 +453,7 @@ export default function NotificationTables({ forceAdmin, lang = 'ta' }) {
       const res = await approveNotificationResultCloud(id);
       if (syncSessionRef.current.isDisposed()) return;
       if (res?.success === true) {
+        const isMergedProposal = res?.mergedIntoParent === true;
         await commitApprovedNotification({
           session: syncSessionRef.current,
           id,
@@ -303,10 +464,17 @@ export default function NotificationTables({ forceAdmin, lang = 'ta' }) {
           setNotifications,
           setNotificationsFetchError,
           setSyncMessage,
-          successMessage: resolvedLang === 'en'
-            ? '✅ Notification approved and published to the live board.'
-            : '✅ புதிய அறிவிப்பு வெற்றிகரமாக அங்கீகரிக்கப்பட்டு நேரலை தளத்தில் வெளியிடப்பட்டது!'
+          successMessage: isMergedProposal
+            ? (resolvedLang === 'en'
+              ? `✅ Corrigendum update approved and merged into published record (${res.parentId || 'parent'}). Previous values preserved in Audit History.`
+              : `✅ திருத்த/புதுப்பிப்பு முன்மொழிவு அங்கீகரிக்கப்பட்டு நேரலை அறிவிப்பில் இணைக்கப்பட்டது (${res.parentId || 'parent'}). பழைய விவரங்கள் Audit History-ல் பாதுகாக்கப்பட்டன.`)
+            : (resolvedLang === 'en'
+              ? '✅ Notification approved and published to the live board.'
+              : '✅ புதிய அறிவிப்பு வெற்றிகரமாக அங்கீகரிக்கப்பட்டு நேரலை தளத்தில் வெளியிடப்பட்டது!')
         });
+        if (!syncSessionRef.current.isDisposed() && selectedSourceKeyRef.current) {
+          handleOpenSourceDetail(selectedSourceKeyRef.current);
+        }
       } else {
         const formatted = formatAdminMutationError(res, resolvedLang);
         setAdminActionError(formatted.title);
@@ -1081,7 +1249,13 @@ export default function NotificationTables({ forceAdmin, lang = 'ta' }) {
                     gap: '6px'
                   }}
                 >
-                  <Info size={15} /> <span>{ui.sourceHealthBtn}</span>
+                  <Info size={15} />
+                  <span>
+                    {ui.sourceHealthBtn}
+                    {ingestionTelemetry?.dashboardSummary
+                      ? ` (${ingestionTelemetry.dashboardSummary.successfulSources ?? 0} OK / ${ingestionTelemetry.dashboardSummary.failedOrTimeoutSources ?? 0} Fail)`
+                      : ''}
+                  </span>
                 </button>
 
                 <button
@@ -1446,20 +1620,43 @@ export default function NotificationTables({ forceAdmin, lang = 'ta' }) {
           </div>
         )}
 
-        {/* Admin Ingestion Source Health & Safety Telemetry Panel (L-204: loading / error / ready states) */}
+        {/* Admin Ingestion Source Health & Automated Update Dashboard Panel (L-204 + Interactive Source Detail) */}
         {isAdmin && showTelemetryPanel && (
-          <div style={{ background: '#f0f9ff', border: '2px solid #bae6fd', borderRadius: '16px', padding: '18px', display: 'grid', gap: '10px', fontSize: '12.5px' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <strong style={{ color: '#0369a1', fontSize: '14px' }}>
-                📡 Persistent Source Health Telemetry
+          <div
+            data-testid="admin-source-health-panel"
+            style={{ background: '#f0f9ff', border: '2px solid #bae6fd', borderRadius: '16px', padding: '18px', display: 'grid', gap: '14px', fontSize: '12.5px' }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+              <div>
+                <strong style={{ color: '#0369a1', fontSize: '15px' }}>
+                  📡 Automatic Notification Update &amp; Source Health Monitor
+                </strong>
                 {ingestionTelemetry?.safetyFlags && (
-                  <> (Auto-Publish: {ingestionTelemetry.safetyFlags.autoPublishEnabled ? 'ON' : 'OFF (Safe Mode)'})</>
+                  <div style={{ fontSize: '11.5px', color: '#0c4a6e', fontWeight: 700, marginTop: '3px', display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+                    <span>Auto-Publish: {ingestionTelemetry.safetyFlags.autoPublishEnabled ? 'ON' : 'OFF (Safe Mode — Admin Approval Required)'}</span>
+                    <span>• Master Feed Auto-Sync: {ingestionTelemetry.safetyFlags.masterFeedAutoSyncDisabled ? 'OFF (Safe)' : 'ON'}</span>
+                    <span>• Fencing Token: #{ingestionTelemetry.lockState?.fencingToken ?? 0}</span>
+                  </div>
                 )}
-              </strong>
-              <button onClick={() => setShowTelemetryPanel(false)} style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: '#0369a1' }}>
-                <X size={18} />
-              </button>
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <button
+                  type="button"
+                  onClick={loadAdminIngestionQueues}
+                  style={{ background: '#ffffff', color: '#0369a1', border: '1px solid #7dd3fc', padding: '5px 10px', borderRadius: '8px', fontSize: '11.5px', fontWeight: 800, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '5px' }}
+                >
+                  <RefreshCw size={13} /> <span>{resolvedLang === 'en' ? 'Refresh Health' : 'புதுப்பி'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { setShowTelemetryPanel(false); closeSourceDetailPanel(); }}
+                  style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: '#0369a1' }}
+                >
+                  <X size={18} />
+                </button>
+              </div>
             </div>
+
             {queueStates.telemetry?.status === 'loading' ? (
               <div style={{ background: '#ffffff', padding: '12px', borderRadius: '10px', textAlign: 'center', color: '#0369a1', fontWeight: 700 }}>
                 {resolvedLang === 'en' ? 'Loading telemetry status...' : 'தரவுத்தள நிலை ஏற்றப்படுகிறது...'}
@@ -1481,25 +1678,587 @@ export default function NotificationTables({ forceAdmin, lang = 'ta' }) {
               </div>
             ) : (
               <>
-                <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', color: '#0c4a6e', fontWeight: 700 }}>
-                  <span>Published: {ingestionTelemetry.counts?.published ?? 0}</span>
-                  <span>Pending: {ingestionTelemetry.counts?.pending ?? 0}</span>
-                  <span>Quarantined: {ingestionTelemetry.counts?.quarantined ?? 0}</span>
-                  <span>Rejected Memory: {ingestionTelemetry.counts?.rejected ?? 0}</span>
-                  <span>Fencing Token: #{ingestionTelemetry.lockState?.fencingToken ?? 0}</span>
+                {/* Scheduler Schedule Strip */}
+                <div
+                  data-testid="admin-scheduler-summary"
+                  style={{ background: '#ffffff', border: '1px solid #bae6fd', borderRadius: '12px', padding: '10px 14px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}
+                >
+                  <div style={{ display: 'flex', gap: '16px', flexWrap: 'wrap', fontSize: '12px', color: '#0f172a' }}>
+                    <span>
+                      🕒 <strong>Last Automatic Update:</strong>{' '}
+                      {formatTelemetryTimestamp(ingestionTelemetry.scheduler?.lastAutomaticUpdateAt)}
+                    </span>
+                    <span>
+                      📅 <strong>Next Scheduled Update:</strong>{' '}
+                      {ingestionTelemetry.scheduler?.enabled && ingestionTelemetry.scheduler?.nextScheduledUpdateAt
+                        ? formatTelemetryTimestamp(ingestionTelemetry.scheduler.nextScheduledUpdateAt)
+                        : `Paused in Safe Mode (Configured interval: every ${ingestionTelemetry.scheduler?.intervalHours || 4}h)`}
+                    </span>
+                  </div>
+                  <span style={{ fontSize: '11px', fontWeight: 800, padding: '3px 9px', borderRadius: '999px', background: ingestionTelemetry.scheduler?.enabled ? '#dcfce7' : '#fef3c7', color: ingestionTelemetry.scheduler?.enabled ? '#15803d' : '#92400e' }}>
+                    {ingestionTelemetry.scheduler?.enabled ? `Scheduler Active (${ingestionTelemetry.scheduler?.intervalHours || 4}h)` : 'Manual Trigger Only (Safe Mode)'}
+                  </span>
                 </div>
-                {Array.isArray(ingestionTelemetry.sourceHealth) && ingestionTelemetry.sourceHealth.length > 0 && (
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: '8px', maxHeight: '220px', overflowY: 'auto' }}>
-                    {ingestionTelemetry.sourceHealth.map((sh) => (
-                      <div key={sh.sourceKey} style={{ background: '#ffffff', border: '1px solid #e0f2fe', padding: '8px 10px', borderRadius: '8px' }}>
-                        <div style={{ fontWeight: 800, color: '#0f172a' }}>{sh.sourceKey}</div>
-                        <div style={{ fontSize: '11px', color: sh.lastStatus === 'ok' ? '#15803d' : '#b91c1c', fontWeight: 700 }}>
-                          Status: {sh.lastStatus} • Failures: {sh.consecutiveFailures || 0}
+
+                {/* Dashboard KPI Grid (Section 5 & Section 7 metrics — dynamically derived fallbacks) */}
+                {(() => {
+                  const ds = ingestionTelemetry.dashboardSummary || {};
+                  const natEnabled = ds.nationalStateEnabledCount ?? sourceHealthDerivedCounts.nationalStateEnabled;
+                  const distTotal = ds.district38SourcesCount ?? sourceHealthDerivedCounts.district38Total;
+                  const distVerified = ds.district38VerifiedHealthyCount ?? sourceHealthDerivedCounts.district38Verified;
+                  const kpis = [
+                    {
+                      label: 'Total Sources Monitored',
+                      value: ds.totalSourcesMonitored ?? sourceHealthDerivedCounts.monitored,
+                      sub: `${natEnabled} Nat/State + ${distTotal} TN Districts (${distVerified}/${distTotal} verified)`,
+                      bg: '#ffffff',
+                      color: '#0369a1',
+                      border: '#bae6fd'
+                    },
+                    {
+                      label: 'Successful Sources',
+                      value: ds.successfulSources ?? sourceHealthDerivedCounts.ok,
+                      sub: `Never run: ${ds.neverRunSources ?? sourceHealthDerivedCounts.neverRun}`,
+                      bg: '#f0fdf4',
+                      color: '#15803d',
+                      border: '#bbf7d0'
+                    },
+                    {
+                      label: 'Failed / Timed-Out',
+                      value: ds.failedOrTimeoutSources ?? sourceHealthDerivedCounts.failed,
+                      sub: 'Click any card below to inspect & retry',
+                      bg: ((ds.failedOrTimeoutSources ?? sourceHealthDerivedCounts.failed) > 0) ? '#fef2f2' : '#ffffff',
+                      color: ((ds.failedOrTimeoutSources ?? sourceHealthDerivedCounts.failed) > 0) ? '#b91c1c' : '#475569',
+                      border: ((ds.failedOrTimeoutSources ?? sourceHealthDerivedCounts.failed) > 0) ? '#fca5a5' : '#e2e8f0'
+                    },
+                    {
+                      label: 'Newly Detected',
+                      value: ds.newlyDetectedNotifications ?? 0,
+                      sub: 'PENDING — Awaiting Admin review',
+                      bg: '#eff6ff',
+                      color: '#1d4ed8',
+                      border: '#bfdbfe'
+                    },
+                    {
+                      label: 'Updated Awaiting Review',
+                      value: ds.updatedNotificationsAwaitingApproval ?? 0,
+                      sub: 'UPDATE_REVIEW_PENDING (Old vs New)',
+                      bg: '#faf5ff',
+                      color: '#7e22ce',
+                      border: '#e9d5ff'
+                    },
+                    {
+                      label: 'Pending Admin Approvals',
+                      value: ds.pendingAdminApprovals ?? ingestionTelemetry.counts?.pending ?? 0,
+                      sub: `Published: ${ingestionTelemetry.counts?.published ?? 0}`,
+                      bg: '#fffbeb',
+                      color: '#b45309',
+                      border: '#fde68a'
+                    },
+                    {
+                      label: 'Duplicates Detected',
+                      value: ds.duplicateRecordsDetected ?? 0,
+                      sub: `Rejected memory: ${ingestionTelemetry.counts?.rejected ?? 0}`,
+                      bg: '#f8fafc',
+                      color: '#334155',
+                      border: '#cbd5e1'
+                    },
+                    {
+                      label: 'Missing Evidence',
+                      value: ds.missingEvidenceCount ?? ((ingestionTelemetry.counts?.reviewNeeded ?? 0) + (ingestionTelemetry.counts?.quarantined ?? 0)),
+                      sub: `Quarantined: ${ingestionTelemetry.counts?.quarantined ?? 0}`,
+                      bg: '#fff1f2',
+                      color: '#be123c',
+                      border: '#fecdd3'
+                    }
+                  ];
+                  return (
+                    <div
+                      data-testid="admin-dashboard-kpi-grid"
+                      style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(165px, 1fr))', gap: '8px' }}
+                    >
+                      {kpis.map((k) => (
+                        <div key={k.label} style={{ background: k.bg, border: `1px solid ${k.border}`, borderRadius: '10px', padding: '10px 12px' }}>
+                          <div style={{ fontSize: '11px', fontWeight: 700, color: '#475569' }}>{k.label}</div>
+                          <div style={{ fontSize: '20px', fontWeight: 900, color: k.color, lineHeight: 1.25 }}>{k.value}</div>
+                          <div style={{ fontSize: '10.5px', color: '#64748b', marginTop: '2px' }}>{k.sub}</div>
                         </div>
-                      </div>
-                    ))}
+                      ))}
+                    </div>
+                  );
+                })()}
+
+                {/* Source Retry Feedback Banner */}
+                {sourceRetryFeedback && (
+                  <div
+                    role="status"
+                    style={{
+                      background: sourceRetryFeedback.ok ? '#f0fdf4' : '#fef2f2',
+                      border: `1px solid ${sourceRetryFeedback.ok ? '#86efac' : '#fca5a5'}`,
+                      color: sourceRetryFeedback.ok ? '#166534' : '#991b1b',
+                      padding: '8px 12px',
+                      borderRadius: '10px',
+                      fontWeight: 700,
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      gap: '8px'
+                    }}
+                  >
+                    <span>{sourceRetryFeedback.message}</span>
+                    <button
+                      type="button"
+                      onClick={() => setSourceRetryFeedback(null)}
+                      style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: 'inherit' }}
+                    >
+                      <X size={14} />
+                    </button>
                   </div>
                 )}
+
+                {/* Filter & Search Controls for Source Health Cards */}
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+                  <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                    {[
+                      ['all', `All (${sourceHealthDerivedCounts.total})`],
+                      ['failed', `Failed / Timeout (${ingestionTelemetry.dashboardSummary?.failedOrTimeoutSources ?? sourceHealthDerivedCounts.failed})`],
+                      ['ok', `Healthy (${ingestionTelemetry.dashboardSummary?.successfulSources ?? sourceHealthDerivedCounts.ok})`],
+                      ['disabled', `Disabled (${ingestionTelemetry.dashboardSummary?.disabledSourcesCount ?? sourceHealthDerivedCounts.disabled})`],
+                      ['national_state', `National / State (${ingestionTelemetry.dashboardSummary?.nationalStateSourcesCount ?? sourceHealthDerivedCounts.nationalStateTotal})`],
+                      ['tn_district_38', `TN Districts (${ingestionTelemetry.dashboardSummary?.district38SourcesCount ?? sourceHealthDerivedCounts.district38Total})`]
+                    ].map(([key, label]) => (
+                      <button
+                        key={key}
+                        type="button"
+                        onClick={() => setSourceHealthFilter(key)}
+                        style={{
+                          background: sourceHealthFilter === key ? '#0369a1' : '#ffffff',
+                          color: sourceHealthFilter === key ? '#ffffff' : '#0369a1',
+                          border: '1px solid #7dd3fc',
+                          borderRadius: '8px',
+                          padding: '5px 10px',
+                          fontSize: '11.5px',
+                          fontWeight: 800,
+                          cursor: 'pointer'
+                        }}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                  <input
+                    type="text"
+                    value={sourceHealthQuery}
+                    onChange={(e) => setSourceHealthQuery(e.target.value)}
+                    placeholder="Filter sources (e.g. bhel_psu, ibps, tnpsc, chennai)..."
+                    style={{
+                      padding: '6px 10px',
+                      borderRadius: '8px',
+                      border: '1px solid #7dd3fc',
+                      fontSize: '12px',
+                      minWidth: '230px',
+                      background: '#ffffff'
+                    }}
+                  />
+                </div>
+
+                {/* Clickable Source Health Cards (Section 6 — every card opens real detail view) */}
+                {filteredSourceHealth.length === 0 ? (
+                  <div style={{ background: '#ffffff', padding: '14px', borderRadius: '10px', textAlign: 'center', color: '#64748b', fontWeight: 700 }}>
+                    No sources match the current filter.
+                  </div>
+                ) : (
+                  <div
+                    data-testid="source-health-cards-grid"
+                    style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(245px, 1fr))', gap: '8px', maxHeight: '280px', overflowY: 'auto', paddingRight: '4px' }}
+                  >
+                    {filteredSourceHealth.map((sh) => {
+                      const isSelected = selectedSourceKey === sh.sourceKey;
+                      const isOk = sh.lastStatus === 'ok';
+                      const isNeverRun = sh.lastStatus === 'never_run';
+                      const isDisabled = sh.enabled === false;
+                      const isRetrying = Boolean(inFlightActions[`retry_source:${sh.sourceKey}`]);
+                      const statusColor = isDisabled
+                        ? '#64748b'
+                        : isOk
+                          ? '#15803d'
+                          : isNeverRun
+                            ? '#0369a1'
+                            : '#b91c1c';
+                      const statusBg = isDisabled
+                        ? '#f1f5f9'
+                        : isOk
+                          ? '#dcfce7'
+                          : isNeverRun
+                            ? '#e0f2fe'
+                            : '#fee2e2';
+                      return (
+                        <div
+                          key={sh.sourceKey}
+                          style={{
+                            background: isSelected ? '#eff6ff' : '#ffffff',
+                            border: isSelected ? '2px solid #0284c7' : '1px solid #bae6fd',
+                            borderRadius: '10px',
+                            display: 'flex',
+                            flexDirection: 'column',
+                            justifyContent: 'space-between',
+                            overflow: 'hidden'
+                          }}
+                        >
+                          <button
+                            type="button"
+                            data-testid={`source-health-card-${sh.sourceKey}`}
+                            aria-expanded={isSelected}
+                            onClick={() => handleOpenSourceDetail(sh.sourceKey)}
+                            style={{
+                              width: '100%',
+                              textAlign: 'left',
+                              background: 'transparent',
+                              border: 'none',
+                              padding: '10px 11px 8px',
+                              cursor: 'pointer',
+                              display: 'grid',
+                              gap: '4px'
+                            }}
+                          >
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px' }}>
+                              <span style={{ fontWeight: 800, color: '#0f172a', fontSize: '12.5px' }}>{sh.sourceKey}</span>
+                              <span style={{ fontSize: '10.5px', fontWeight: 800, padding: '2px 7px', borderRadius: '999px', background: statusBg, color: statusColor }}>
+                                {isDisabled ? 'disabled (CAPTCHA)' : sh.lastStatus}
+                              </span>
+                            </div>
+                            <div style={{ fontSize: '11px', color: '#475569', fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                              {sh.sourceName || sh.sourceKey}
+                            </div>
+                            <div style={{ fontSize: '10.5px', color: '#64748b', display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                              <span>Failures: <strong>{sh.consecutiveFailures || 0}</strong></span>
+                              {sh.lastInvalidDateCount > 0 && (
+                                <span style={{ color: '#b45309', fontWeight: 700 }}>Invalid Dates: {sh.lastInvalidDateCount}</span>
+                              )}
+                            </div>
+                            <div style={{ fontSize: '10px', color: '#64748b' }}>
+                              Checked: {formatTelemetryTimestamp(sh.lastAttemptAt)}
+                            </div>
+                            <div style={{ fontSize: '10px', color: '#64748b' }}>
+                              Last OK: {formatTelemetryTimestamp(sh.lastSuccessAt)}
+                            </div>
+                          </button>
+
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '6px 10px', borderTop: '1px solid #e0f2fe', background: '#f8fafc', gap: '6px' }}>
+                            <button
+                              type="button"
+                              onClick={() => handleOpenSourceDetail(sh.sourceKey)}
+                              style={{ background: 'transparent', border: 'none', color: '#0284c7', fontWeight: 800, fontSize: '11px', cursor: 'pointer', padding: 0 }}
+                            >
+                              {isSelected ? 'Viewing Details' : 'Inspect Details →'}
+                            </button>
+                            {!isDisabled && (
+                              <button
+                                type="button"
+                                disabled={isRetrying}
+                                onClick={() => handleRetrySource(sh.sourceKey)}
+                                style={{
+                                  background: isOk ? '#e0f2fe' : '#fee2e2',
+                                  color: isOk ? '#0369a1' : '#b91c1c',
+                                  border: `1px solid ${isOk ? '#7dd3fc' : '#fca5a5'}`,
+                                  borderRadius: '6px',
+                                  padding: '3px 8px',
+                                  fontSize: '10.5px',
+                                  fontWeight: 800,
+                                  cursor: isRetrying ? 'not-allowed' : 'pointer',
+                                  opacity: isRetrying ? 0.6 : 1
+                                }}
+                              >
+                                {isRetrying ? 'Retrying…' : 'Retry'}
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {/* Interactive Source Health Detail Panel (Section 6) */}
+                {selectedSourceKey && (
+                  <div
+                    data-testid="source-health-detail-panel"
+                    style={{
+                      background: '#ffffff',
+                      border: '2px solid #0284c7',
+                      borderRadius: '14px',
+                      padding: '16px',
+                      display: 'grid',
+                      gap: '12px',
+                      boxShadow: '0 6px 20px rgba(2, 132, 199, 0.12)'
+                    }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '10px', flexWrap: 'wrap' }}>
+                      <div>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                          <h4 style={{ margin: 0, fontSize: '15px', fontWeight: 900, color: '#0f172a' }}>
+                            {sourceDetailState.data?.source?.sourceName || selectedSourceKey}
+                          </h4>
+                          <span style={{ fontSize: '11px', fontWeight: 800, background: '#e0f2fe', color: '#0369a1', padding: '2px 8px', borderRadius: '6px' }}>
+                            {selectedSourceKey}
+                          </span>
+                          {sourceDetailState.data?.source?.coverageTier === 'tn_district_38' && (
+                            <span style={{ fontSize: '11px', fontWeight: 800, background: '#dcfce7', color: '#15803d', padding: '2px 8px', borderRadius: '6px' }}>
+                              TN 38-District Registry
+                            </span>
+                          )}
+                        </div>
+                        {sourceDetailState.data?.source?.url && isSafeHttpUrl(sourceDetailState.data.source.url) && (
+                          <a
+                            href={sourceDetailState.data.source.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            style={{ fontSize: '12px', color: '#0284c7', fontWeight: 700, textDecoration: 'underline', display: 'inline-flex', alignItems: 'center', gap: '4px', marginTop: '4px' }}
+                          >
+                            <span>{sourceDetailState.data.source.url}</span>
+                            <ExternalLink size={12} />
+                          </a>
+                        )}
+                      </div>
+                      <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
+                        <button
+                          type="button"
+                          data-testid="source-health-retry-btn"
+                          disabled={
+                            sourceDetailState.loading ||
+                            sourceDetailState.data?.source?.enabled === false ||
+                            Boolean(inFlightActions[`retry_source:${selectedSourceKey}`])
+                          }
+                          onClick={() => handleRetrySource(selectedSourceKey)}
+                          style={{
+                            background: sourceDetailState.data?.source?.enabled === false ? '#e2e8f0' : 'linear-gradient(135deg, #0284c7 0%, #0369a1 100%)',
+                            color: sourceDetailState.data?.source?.enabled === false ? '#64748b' : '#ffffff',
+                            border: 'none',
+                            padding: '7px 14px',
+                            borderRadius: '8px',
+                            fontSize: '12px',
+                            fontWeight: 800,
+                            cursor: (sourceDetailState.loading || sourceDetailState.data?.source?.enabled === false || Boolean(inFlightActions[`retry_source:${selectedSourceKey}`])) ? 'not-allowed' : 'pointer',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '6px'
+                          }}
+                        >
+                          <RefreshCw size={13} />
+                          <span>
+                            {sourceDetailState.data?.source?.enabled === false
+                              ? 'Disabled (CAPTCHA Portal)'
+                              : inFlightActions[`retry_source:${selectedSourceKey}`]
+                                ? 'Retrying Source…'
+                                : 'Retry Source'}
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={closeSourceDetailPanel}
+                          style={{ background: '#f1f5f9', border: '1px solid #cbd5e1', borderRadius: '8px', padding: '6px 10px', cursor: 'pointer', color: '#334155', fontWeight: 700, fontSize: '12px' }}
+                        >
+                          Close
+                        </button>
+                      </div>
+                    </div>
+
+                    {sourceDetailState.loading ? (
+                      <div style={{ padding: '14px', textAlign: 'center', color: '#0369a1', fontWeight: 700 }}>
+                        Loading source health details &amp; discovered notifications…
+                      </div>
+                    ) : sourceDetailState.error ? (
+                      <div role="alert" style={{ background: '#fef2f2', border: '1px solid #fca5a5', color: '#991b1b', padding: '10px 12px', borderRadius: '8px', fontWeight: 700 }}>
+                        {sourceDetailState.error}
+                      </div>
+                    ) : sourceDetailState.data?.source && (
+                      <>
+                        {/* Core Health Metadata Grid */}
+                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))', gap: '8px' }}>
+                          <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '8px', padding: '8px 10px' }}>
+                            <div style={{ fontSize: '10.5px', color: '#64748b', fontWeight: 700 }}>Current Status</div>
+                            <div style={{ fontSize: '13px', fontWeight: 900, color: sourceDetailState.data.source.lastStatus === 'ok' ? '#15803d' : '#b91c1c' }}>
+                              {sourceDetailState.data.source.lastStatus}
+                              {sourceDetailState.data.source.lastHttpStatus ? ` (HTTP ${sourceDetailState.data.source.lastHttpStatus})` : ''}
+                            </div>
+                          </div>
+                          <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '8px', padding: '8px 10px' }}>
+                            <div style={{ fontSize: '10.5px', color: '#64748b', fontWeight: 700 }}>Last Checked</div>
+                            <div style={{ fontSize: '12px', fontWeight: 800, color: '#0f172a' }}>
+                              {formatTelemetryTimestamp(sourceDetailState.data.source.lastAttemptAt)}
+                            </div>
+                          </div>
+                          <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '8px', padding: '8px 10px' }}>
+                            <div style={{ fontSize: '10.5px', color: '#64748b', fontWeight: 700 }}>Last Successful Check</div>
+                            <div style={{ fontSize: '12px', fontWeight: 800, color: '#15803d' }}>
+                              {formatTelemetryTimestamp(sourceDetailState.data.source.lastSuccessAt)}
+                            </div>
+                          </div>
+                          <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '8px', padding: '8px 10px' }}>
+                            <div style={{ fontSize: '10.5px', color: '#64748b', fontWeight: 700 }}>Runs / Failures</div>
+                            <div style={{ fontSize: '12px', fontWeight: 800, color: '#0f172a' }}>
+                              {sourceDetailState.data.source.totalRuns || 0} runs • {sourceDetailState.data.source.consecutiveFailures || 0} consecutive fails ({sourceDetailState.data.source.totalFailures || 0} total)
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Latest Error Message */}
+                        {sourceDetailState.data.source.lastError && (
+                          <div style={{ background: '#fef2f2', border: '1px solid #fca5a5', borderRadius: '8px', padding: '9px 12px', color: '#991b1b', fontSize: '12px', fontWeight: 700 }}>
+                            <strong>Latest Error{sourceDetailState.data.source.lastFailureCode ? ` [${sourceDetailState.data.source.lastFailureCode}]` : ''}:</strong>{' '}
+                            {sourceDetailState.data.source.lastError}
+                          </div>
+                        )}
+
+                        {/* Failure & Run History */}
+                        <div>
+                          <div style={{ fontWeight: 800, color: '#0f172a', marginBottom: '6px' }}>
+                            Recent Run &amp; Failure History ({sourceDetailState.data.source.recentRuns?.length || 0})
+                          </div>
+                          {Array.isArray(sourceDetailState.data.source.recentRuns) && sourceDetailState.data.source.recentRuns.length > 0 ? (
+                            <div style={{ display: 'grid', gap: '5px', maxHeight: '140px', overflowY: 'auto' }}>
+                              {sourceDetailState.data.source.recentRuns.map((run, idx) => (
+                                <div key={`${run.at || idx}-${idx}`} style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '8px', padding: '6px 10px', fontSize: '11.5px', display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '6px' }}>
+                                  <span>
+                                    <strong style={{ color: run.status === 'ok' ? '#15803d' : '#b91c1c' }}>{run.status}</strong>
+                                    {' • '}{formatTelemetryTimestamp(run.at)}
+                                    {run.durationMs ? ` • ${run.durationMs}ms` : ''}
+                                    {typeof run.itemsExtracted === 'number' ? ` • ${run.itemsExtracted} extracted` : ''}
+                                  </span>
+                                  {run.error && <span style={{ color: '#b91c1c', fontWeight: 700 }}>{run.error}</span>}
+                                </div>
+                              ))}
+                            </div>
+                          ) : (
+                            <div style={{ fontSize: '11.5px', color: '#64748b' }}>No recorded runs for this source yet. Click &ldquo;Retry Source&rdquo; to check it manually.</div>
+                          )}
+                        </div>
+
+                        {/* Pending & Discovered Notifications from this Source */}
+                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '12px' }}>
+                          <div style={{ background: '#fffbeb', border: '1px solid #fde68a', borderRadius: '10px', padding: '10px' }}>
+                            <div style={{ fontWeight: 800, color: '#92400e', marginBottom: '6px' }}>
+                              Pending Approvals from {selectedSourceKey} ({sourceDetailState.data.pendingNotifications?.length || 0})
+                            </div>
+                            {Array.isArray(sourceDetailState.data.pendingNotifications) && sourceDetailState.data.pendingNotifications.length > 0 ? (
+                              <div style={{ display: 'grid', gap: '6px', maxHeight: '160px', overflowY: 'auto' }}>
+                                {sourceDetailState.data.pendingNotifications.map((pn) => (
+                                  <div key={pn.id} style={{ background: '#ffffff', border: '1px solid #fed7aa', borderRadius: '8px', padding: '7px 9px', fontSize: '11.5px' }}>
+                                    <div style={{ fontWeight: 800, color: '#0f172a' }}>{pn.service}</div>
+                                    <div style={{ color: '#64748b', fontSize: '10.5px', marginTop: '2px' }}>
+                                      {pn.parentNotificationId ? `Update Proposal → ${pn.parentNotificationId}` : 'New Notification'} • Closing: {pn.closingDate || 'TBA'}
+                                    </div>
+                                    <div style={{ display: 'flex', gap: '6px', marginTop: '6px' }}>
+                                      <button type="button" onClick={() => openEditVerifyModal(pn)} style={{ background: '#eff6ff', color: '#1d4ed8', border: '1px solid #93c5fd', borderRadius: '6px', padding: '3px 8px', fontSize: '10.5px', fontWeight: 700, cursor: 'pointer' }}>
+                                        Edit &amp; Verify
+                                      </button>
+                                      <button
+                                        type="button"
+                                        disabled={Boolean(inFlightActions[pn.id])}
+                                        onClick={() => handleApprovePending(pn.id)}
+                                        style={{ background: '#16a34a', color: '#ffffff', border: 'none', borderRadius: '6px', padding: '3px 8px', fontSize: '10.5px', fontWeight: 700, cursor: 'pointer' }}
+                                      >
+                                        Approve
+                                      </button>
+                                    </div>
+                                  </div>
+                                ))}
+                              </div>
+                            ) : (
+                              <div style={{ fontSize: '11.5px', color: '#78716c' }}>No pending notifications from this source.</div>
+                            )}
+                          </div>
+
+                          <div style={{ background: '#f8fafc', border: '1px solid #cbd5e1', borderRadius: '10px', padding: '10px' }}>
+                            <div style={{ fontWeight: 800, color: '#0f172a', marginBottom: '6px' }}>
+                              Discovered Notifications ({sourceDetailState.data.counts?.totalDiscovered ?? sourceDetailState.data.discoveredNotifications?.length ?? 0})
+                            </div>
+                            {Array.isArray(sourceDetailState.data.discoveredNotifications) && sourceDetailState.data.discoveredNotifications.length > 0 ? (
+                              <div style={{ display: 'grid', gap: '6px', maxHeight: '160px', overflowY: 'auto' }}>
+                                {sourceDetailState.data.discoveredNotifications.map((dn) => (
+                                  <div key={dn.id} style={{ background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '8px', padding: '7px 9px', fontSize: '11.5px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px' }}>
+                                    <div style={{ minWidth: 0 }}>
+                                      <div style={{ fontWeight: 800, color: '#0f172a', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{dn.service}</div>
+                                      <div style={{ fontSize: '10.5px', color: '#64748b' }}>
+                                        Status: <strong>{dn.ingestionStatus || 'published'}</strong> • Closing: {dn.closingDate || 'TBA'}
+                                      </div>
+                                    </div>
+                                    <button
+                                      type="button"
+                                      onClick={() => (dn.ingestionStatus === 'quarantined' ? openRemediateModal(dn) : openEditVerifyModal(dn))}
+                                      style={{ background: '#eff6ff', color: '#1d4ed8', border: '1px solid #93c5fd', borderRadius: '6px', padding: '3px 7px', fontSize: '10.5px', fontWeight: 700, cursor: 'pointer', flexShrink: 0 }}
+                                    >
+                                      {dn.ingestionStatus === 'quarantined' ? 'Remediate' : 'Inspect'}
+                                    </button>
+                                  </div>
+                                ))}
+                              </div>
+                            ) : (
+                              <div style={{ fontSize: '11.5px', color: '#64748b' }}>No notifications stored from this source yet.</div>
+                            )}
+                          </div>
+                        </div>
+                      </>
+                    )}
+                  </div>
+                )}
+
+                {/* Section 7: Duplicate Detection Report & Admin Approval History */}
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(290px, 1fr))', gap: '10px' }}>
+                  <div
+                    data-testid="admin-duplicate-detection-report"
+                    style={{ background: '#ffffff', border: '1px solid #bae6fd', borderRadius: '12px', padding: '12px' }}
+                  >
+                    <div style={{ fontWeight: 800, color: '#0f172a', marginBottom: '6px' }}>
+                      🔁 Duplicate Detection Report
+                    </div>
+                    <div style={{ fontSize: '11.5px', color: '#475569', display: 'flex', gap: '12px', flexWrap: 'wrap', marginBottom: '6px' }}>
+                      <span>Duplicates Prevented: <strong>{ingestionTelemetry.duplicateReport?.totalDuplicatesPrevented ?? ingestionTelemetry.dashboardSummary?.duplicateRecordsDetected ?? 0}</strong></span>
+                      <span>Rejected Memory Suppressions: <strong>{ingestionTelemetry.duplicateReport?.rejectedMemoryCount ?? ingestionTelemetry.counts?.rejected ?? 0}</strong></span>
+                    </div>
+                    {Array.isArray(ingestionTelemetry.duplicateReport?.bySource) && ingestionTelemetry.duplicateReport.bySource.length > 0 ? (
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+                        {ingestionTelemetry.duplicateReport.bySource.map((dsItem) => (
+                          <span key={dsItem.sourceKey} style={{ fontSize: '11px', background: '#f1f5f9', border: '1px solid #cbd5e1', borderRadius: '6px', padding: '2px 7px', fontWeight: 700, color: '#334155' }}>
+                            {dsItem.sourceKey}: {dsItem.duplicatesSkipped} skipped
+                          </span>
+                        ))}
+                      </div>
+                    ) : (
+                      <div style={{ fontSize: '11.5px', color: '#64748b' }}>No duplicate skips recorded in the latest source runs.</div>
+                    )}
+                  </div>
+
+                  <div
+                    data-testid="admin-approval-history"
+                    style={{ background: '#ffffff', border: '1px solid #bae6fd', borderRadius: '12px', padding: '12px' }}
+                  >
+                    <div style={{ fontWeight: 800, color: '#0f172a', marginBottom: '6px' }}>
+                      📜 Admin Approval &amp; Audit History ({ingestionTelemetry.recentApprovalHistory?.length || 0})
+                    </div>
+                    {Array.isArray(ingestionTelemetry.recentApprovalHistory) && ingestionTelemetry.recentApprovalHistory.length > 0 ? (
+                      <div style={{ display: 'grid', gap: '5px', maxHeight: '140px', overflowY: 'auto' }}>
+                        {ingestionTelemetry.recentApprovalHistory.map((hItem, idx) => (
+                          <div key={`${hItem.notificationId || idx}-${hItem.at || idx}-${idx}`} style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '8px', padding: '6px 8px', fontSize: '11px' }}>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', gap: '6px', flexWrap: 'wrap' }}>
+                              <strong style={{ color: hItem.changeType === 'manual_reject' ? '#b91c1c' : '#15803d' }}>
+                                {hItem.changeType}
+                              </strong>
+                              <span style={{ color: '#64748b' }}>{formatTelemetryTimestamp(hItem.at)}</span>
+                            </div>
+                            <div style={{ color: '#0f172a', fontWeight: 700 }}>{hItem.service}</div>
+                            <div style={{ color: '#475569' }}>
+                              By: <strong>{hItem.actor}</strong>
+                              {hItem.summary ? ` • ${hItem.summary}` : ''}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <div style={{ fontSize: '11.5px', color: '#64748b' }}>No Admin approval or rejection audit records logged yet.</div>
+                    )}
+                  </div>
+                </div>
               </>
             )}
           </div>
@@ -1569,9 +2328,16 @@ export default function NotificationTables({ forceAdmin, lang = 'ta' }) {
                   >
                     <div style={{ flex: 1, minWidth: '280px' }}>
                       <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap', marginBottom: '6px' }}>
-                        <span style={{ fontSize: '11px', fontWeight: 800, background: '#e0f2fe', color: '#0369a1', border: '1px solid #7dd3fc', padding: '2px 8px', borderRadius: '6px' }}>
-                          {ui.statusLabels?.AWAITING_ADMIN_APPROVAL || 'Awaiting Admin Approval'}
+                        <span style={{ fontSize: '11px', fontWeight: 800, background: cand.parentNotificationId ? '#f3e8ff' : '#e0f2fe', color: cand.parentNotificationId ? '#7e22ce' : '#0369a1', border: `1px solid ${cand.parentNotificationId ? '#d8b4fe' : '#7dd3fc'}`, padding: '2px 8px', borderRadius: '6px' }}>
+                          {cand.parentNotificationId
+                            ? 'UPDATE_REVIEW_PENDING'
+                            : (ui.statusLabels?.AWAITING_ADMIN_APPROVAL || 'PENDING — Awaiting Admin Approval')}
                         </span>
+                        {cand.sourceKey && (
+                          <span style={{ fontSize: '10.5px', fontWeight: 700, background: '#f1f5f9', color: '#334155', padding: '2px 7px', borderRadius: '6px' }}>
+                            Source: {cand.sourceKey}
+                          </span>
+                        )}
                         <span style={{ fontSize: '11px', fontWeight: 800, background: '#fef3c7', color: '#b45309', padding: '2px 8px', borderRadius: '6px' }}>
                           {cand.category?.toUpperCase() || 'EXAM'}
                         </span>
@@ -1589,9 +2355,16 @@ export default function NotificationTables({ forceAdmin, lang = 'ta' }) {
                             Trust: {cand.trustScore}/100 ({cand.docVerificationStatus || 'unverified'})
                           </span>
                         )}
-                        {cand.hasCorrigendum && (
-                          <span style={{ fontSize: '11px', fontWeight: 800, background: '#f3e8ff', color: '#7e22ce', padding: '2px 8px', borderRadius: '6px' }}>
-                            Corrigendum Proposal
+                        {(cand.hasCorrigendum || cand.parentNotificationId) && (
+                          <span style={{ fontSize: '11px', fontWeight: 800, background: '#f3e8ff', color: '#7e22ce', border: '1px solid #d8b4fe', padding: '2px 8px', borderRadius: '6px' }}>
+                            {cand.parentNotificationId
+                              ? `Update Proposal → Merges into ${cand.parentNotificationId}`
+                              : 'Corrigendum Proposal'}
+                          </span>
+                        )}
+                        {Array.isArray(cand.changedFields) && cand.changedFields.length > 0 && (
+                          <span style={{ fontSize: '10.5px', fontWeight: 700, background: '#faf5ff', color: '#6b21a8', padding: '2px 7px', borderRadius: '6px' }}>
+                            Changed: {cand.changedFields.join(', ')}
                           </span>
                         )}
                       </div>
@@ -1603,12 +2376,63 @@ export default function NotificationTables({ forceAdmin, lang = 'ta' }) {
                       <div style={{ fontWeight: 800, fontSize: '15px', color: '#0f172a', marginBottom: '6px' }}>
                         {cand.service}
                       </div>
-                      <div style={{ display: 'flex', gap: '14px', flexWrap: 'wrap', fontSize: '12px', color: '#475569' }}>
+                      {/* Section 7: Old Value vs New Value comparison for update proposals */}
+                      {(() => {
+                        const diffs = Array.isArray(cand.fieldDiffs) && cand.fieldDiffs.length > 0
+                          ? cand.fieldDiffs
+                          : (cand.previousValuesSnapshot && Array.isArray(cand.changedFields)
+                            ? cand.changedFields
+                                .filter((f) => f && f !== 'contentHash')
+                                .map((field) => ({
+                                  field,
+                                  oldValue: String(cand.previousValuesSnapshot[field] ?? '').trim() || '—',
+                                  newValue: String((cand.proposedFields?.[field] ?? cand[field]) ?? '').trim() || '—'
+                                }))
+                            : []);
+                        if (!diffs.length) return null;
+                        return (
+                          <div
+                            data-testid="pending-update-diff-table"
+                            style={{ background: '#faf5ff', border: '1px solid #e9d5ff', borderRadius: '8px', padding: '8px 10px', marginBottom: '8px', fontSize: '11.5px' }}
+                          >
+                            <div style={{ fontWeight: 800, color: '#6b21a8', marginBottom: '4px' }}>
+                              Proposed Changes (Old Value → New Value)
+                            </div>
+                            <div style={{ display: 'grid', gap: '4px' }}>
+                              {diffs.map((d) => (
+                                <div key={d.field} style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+                                  <strong style={{ color: '#334155', minWidth: '105px' }}>{d.field}:</strong>
+                                  <span style={{ color: '#991b1b', textDecoration: 'line-through', background: '#fee2e2', padding: '1px 6px', borderRadius: '4px' }}>{d.oldValue}</span>
+                                  <span style={{ color: '#64748b' }}>→</span>
+                                  <span style={{ color: '#166534', fontWeight: 800, background: '#dcfce7', padding: '1px 6px', borderRadius: '4px' }}>{d.newValue}</span>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        );
+                      })()}
+                      <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', fontSize: '11.5px', color: '#475569', marginBottom: '4px' }}>
                         <span>📅 {ui.openingDateLabel} <strong>{cand.openingDate || (resolvedLang === 'en' ? 'Announced Soon' : 'அறிவிக்கப்படும்')}</strong></span>
                         <span>⏳ {ui.closingDateLabel} <strong>{cand.closingDate || (resolvedLang === 'en' ? 'Announced Soon' : 'அறிவிக்கப்படும்')}</strong></span>
+                        {cand.examDate && <span>📝 Exam: <strong>{cand.examDate}</strong></span>}
+                        {cand.posts && <span>👥 Vacancies: <strong>{cand.posts}</strong></span>}
+                        {cand.qualification && <span>🎓 Qual: <strong>{cand.qualification}</strong></span>}
+                        {cand.applicationFee && <span>💳 Fee: <strong>{cand.applicationFee}</strong></span>}
+                      </div>
+                      <div style={{ display: 'flex', gap: '14px', flexWrap: 'wrap', fontSize: '12px', color: '#475569' }}>
                         {isSafeHttpUrl(cand.detailsLink) && (
-                          <a href={cand.detailsLink} target="_blank" rel="noopener noreferrer" style={{ color: '#0284c7', textDecoration: 'underline', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                          <a href={cand.detailsLink} target="_blank" rel="noopener noreferrer" style={{ color: '#0284c7', textDecoration: 'underline', display: 'inline-flex', alignItems: 'center', gap: '4px', fontWeight: 700 }}>
                             <span>{ui.pdfDetailsBtn}</span> <ExternalLink size={12} />
+                          </a>
+                        )}
+                        {isSafeHttpUrl(cand.officialPdfUrl) && cand.officialPdfUrl !== cand.detailsLink && (
+                          <a href={cand.officialPdfUrl} target="_blank" rel="noopener noreferrer" style={{ color: '#0284c7', textDecoration: 'underline', display: 'inline-flex', alignItems: 'center', gap: '4px', fontWeight: 700 }}>
+                            <span>Official PDF</span> <ExternalLink size={12} />
+                          </a>
+                        )}
+                        {isSafeHttpUrl(cand.applyLink) && (
+                          <a href={cand.applyLink} target="_blank" rel="noopener noreferrer" style={{ color: '#15803d', textDecoration: 'underline', display: 'inline-flex', alignItems: 'center', gap: '4px', fontWeight: 700 }}>
+                            <span>Direct Apply URL</span> <ExternalLink size={12} />
                           </a>
                         )}
                       </div>

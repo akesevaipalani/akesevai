@@ -95,9 +95,16 @@ export function inferNoticeType(candidate = {}, sourceConfig = null) {
     return 'examination';
   }
 
+  const effectiveKey = String(candidate.sourceKey || sourceConfig?.key || sourceConfig?.sourceKey || '').trim().toLowerCase();
+  const isDistrictOrCorpSource = Boolean(
+    sourceConfig?.coverageTier === 'tn_district_38' ||
+    effectiveKey.startsWith('dist_') ||
+    effectiveKey.startsWith('corp_')
+  );
+
   if (
-    ['upsc', 'ssc', 'banking', 'railway', 'tnpsc', 'police_defence', 'teaching', 'medical', 'psu'].includes(cat) &&
-    /\b(recruit|vacancy|vacancies|engagement|probationary|clerk|officer|constable|inspector|assistant|apprentice|post|cgl|chsl|mts|cen|crp|group|combined|civil service|scientist|engineer|surgeon|nurse|agniveer|vayu|ssc|course|entry)\b/i.test(title)
+    (['upsc', 'ssc', 'banking', 'railway', 'tnpsc', 'police_defence', 'teaching', 'medical', 'psu'].includes(cat) || isDistrictOrCorpSource) &&
+    /\b(recruit|vacancy|vacancies|engagement|probationary|clerk|officer|constable|inspector|assistant|apprentice|post|cgl|chsl|mts|cen|crp|group|combined|civil service|scientist|engineer|surgeon|nurse|agniveer|vayu|ssc|course|entry|village|collectorate|panchayat|municipal|corporation)\b/i.test(title)
   ) {
     return 'recruitment';
   }

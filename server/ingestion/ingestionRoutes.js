@@ -12,13 +12,24 @@ import {
   classifyPublishedBreakdown,
   parseDateDetailed
 } from '../../src/utils/notificationDateHelper.js';
-import { OFFICIAL_EXAM_SOURCES } from './sourcesConfig.js';
+import {
+  OFFICIAL_EXAM_SOURCES,
+  TN_38_DISTRICT_SOURCES,
+  ALL_INGESTION_SOURCES,
+  INGESTION_CONFIG,
+  resolveSchedulerIntervalHours,
+  findRegisteredSourceByKey,
+  getRegisteredIngestionSources
+} from './sourcesConfig.js';
 import {
   generateNotificationFingerprint,
   buildIdentityFingerprint,
   computeContentHash
 } from './deduplicationHelper.js';
-import { extractSnapshotValues } from './corrigendumHelper.js';
+import {
+  extractSnapshotValues,
+  buildNonDestructiveMerge
+} from './corrigendumHelper.js';
 import { generateJobId, recoverStaleIngestionJobs } from './ingestionLockHelper.js';
 import {
   evaluateNotificationVerificationFlags,
@@ -441,14 +452,14 @@ function getRequestParam(req, key) {
   return undefined;
 }
 
-function resolveValidatedSourceKey(sourceKey) {
+function resolveValidatedSourceKey(sourceKey, { includeDistricts = false } = {}) {
+  const pool = getRegisteredIngestionSources({ includeDistricts });
   if (sourceKey === undefined) {
-    return { valid: true, normalized: '', sources: OFFICIAL_EXAM_SOURCES.filter((s) => s.enabled) };
+    return { valid: true, normalized: '', sources: pool.filter((s) => s.enabled) };
   }
   const normalized = String(sourceKey).trim();
-  const matched = normalized
-    ? OFFICIAL_EXAM_SOURCES.filter((s) => s.key === normalized && s.enabled !== false)
-    : [];
+  const matchedSingle = normalized ? findRegisteredSourceByKey(normalized) : null;
+  const matched = matchedSingle && matchedSingle.enabled !== false ? [matchedSingle] : [];
   if (matched.length === 0) {
     return {
       valid: false,
@@ -460,11 +471,310 @@ function resolveValidatedSourceKey(sourceKey) {
         message: normalized
           ? `Unknown or disabled sourceKey '${normalized}'. Provide a valid enabled sourceKey or omit sourceKey.`
           : 'sourceKey query parameter cannot be empty when explicitly supplied.',
-        validSourceKeys: OFFICIAL_EXAM_SOURCES.filter((s) => s.enabled !== false).map((s) => s.key)
+        validSourceKeys: ALL_INGESTION_SOURCES.filter((s) => s.enabled !== false).map((s) => s.key)
       }
     };
   }
   return { valid: true, normalized, sources: matched };
+}
+
+function buildEnforcedNoAutoPublishEnv(env = {}) {
+  return {
+    ...(env || {}),
+    AUTO_PUBLISH_ENABLED: 'false',
+    AUTO_PUBLISH_RESULTS: 'false'
+  };
+}
+
+/**
+ * M-227-1: Strict allowlist for corrigendum parent notifications.
+ * Only an active published (or legacy un-flagged null/empty ingestionStatus) notification
+ * without any active quarantineReason is eligible for corrigendum merge.
+ * Rejects archived, pending_review, update_review_pending, merging_corrigendum,
+ * merged_corrigendum, rejected, quarantined, or any other non-published state.
+ */
+function isPublishedCorrigendumParent(parentDoc = null) {
+  if (!parentDoc || typeof parentDoc !== 'object') return false;
+  if (String(parentDoc.quarantineReason || '').trim()) return false;
+  const status = parentDoc.ingestionStatus;
+  return status === 'published' || status === undefined || status === null || status === '';
+}
+
+/**
+ * M-227-2: Checks whether a `merging_corrigendum` claim has exceeded its lease timeout
+ * (indicating a crash or interrupted approval between claim and finalization).
+ */
+function isStaleMergingClaim(doc, nowMs = Date.now(), staleMs = 60 * 1000) {
+  if (!doc || doc.ingestionStatus !== 'merging_corrigendum') return false;
+  const claimRaw = doc.mergingClaimedAt || doc.updatedAt;
+  if (!claimRaw) return true;
+  const claimMs = new Date(claimRaw).getTime();
+  if (!Number.isFinite(claimMs)) return true;
+  return (nowMs - claimMs) >= staleMs;
+}
+
+function buildStaleMergingCutoffFilter(staleCutoff) {
+  return {
+    $or: [
+      { mergingClaimedAt: { $ne: null, $lte: staleCutoff } },
+      { mergingClaimedAt: null, updatedAt: { $ne: null, $lte: staleCutoff } },
+      { mergingClaimedAt: { $exists: false }, updatedAt: { $ne: null, $lte: staleCutoff } },
+      { mergingClaimedAt: null, updatedAt: null },
+      { mergingClaimedAt: null, updatedAt: { $exists: false } },
+      { mergingClaimedAt: { $exists: false }, updatedAt: null },
+      { mergingClaimedAt: { $exists: false }, updatedAt: { $exists: false } }
+    ]
+  };
+}
+
+/**
+ * L-229-1 / M-227-2: Shared pending-queue filter used consistently across
+ * GET /api/notifications/pending, GET /api/notifications/ingestion-status,
+ * POST /api/notifications/sync-all, and POST /api/notifications/sync-banking.
+ */
+function buildPendingQueueFilter(staleCutoff) {
+  return {
+    $or: [
+      { ingestionStatus: { $in: ['pending_review', 'update_review_pending'] } },
+      {
+        ingestionStatus: 'merging_corrigendum',
+        corrigendumResolved: { $ne: true },
+        ...buildStaleMergingCutoffFilter(staleCutoff)
+      }
+    ]
+  };
+}
+
+/**
+ * M-227-2: Verifies whether a parent notification's revisionHistory already records
+ * an approved merge for the given corrigendum proposalId (enabling idempotent recovery
+ * with zero duplicate revision entries and zero lost updates).
+ */
+function parentAlreadyAppliedCorrigendumProposal(parentDoc, proposalId) {
+  const targetId = String(proposalId || '').trim();
+  if (!targetId || !parentDoc || !Array.isArray(parentDoc.revisionHistory)) return false;
+  return parentDoc.revisionHistory.some(
+    (entry) =>
+      entry &&
+      entry.changeType === 'admin_corrigendum_approved' &&
+      String(entry.proposalId || '').trim() === targetId
+  );
+}
+
+/**
+ * Validates that a pending notification or merged corrigendum parent contains no hard-unsafe URLs,
+ * no cross-domain mismatches against its registered sourceKey, no invalid/contradictory dates
+ * (including examDate before openingDate or applicable closingDate), and at least one verified
+ * specific official notice/PDF URL (blocking generic-homepage-only blind approval).
+ */
+function validateRecordForAdminApproval(record = {}, effectiveSourceKey = '') {
+  const hardUnsafeReasons = collectHardUnsafeUrlReasons(record);
+  if (hardUnsafeReasons.length > 0) {
+    return {
+      ok: false,
+      status: 400,
+      error: 'APPROVAL_BLOCKED_UNSAFE_URL',
+      message: 'Approval rejected: notification contains unsafe, non-HTTPS, malformed, internal, or untrusted URL(s). Edit and verify official links first.',
+      reasons: hardUnsafeReasons
+    };
+  }
+
+  const cleanKey = String(effectiveSourceKey || record?.sourceKey || '').trim();
+  if (cleanKey) {
+    const domainMismatchReasons = collectSourceDomainMismatchReasons(record, cleanKey);
+    if (domainMismatchReasons.length > 0) {
+      return {
+        ok: false,
+        status: 400,
+        error: 'APPROVAL_BLOCKED_SOURCE_DOMAIN_MISMATCH',
+        message: `Approval rejected: official URL(s) do not match the registered allowlist for sourceKey '${cleanKey}'.`,
+        reasons: domainMismatchReasons
+      };
+    }
+  }
+
+  // M-227-3: Block blind approval when only a generic official homepage/listing exists without verified specific notice/PDF evidence
+  const officialNoticeCandidates = [
+    String(record?.officialPdfUrl || '').trim(),
+    String(record?.officialNotificationUrl || '').trim(),
+    String(record?.detailsLink || '').trim()
+  ].filter(Boolean);
+  const hasSpecificOfficialNoticeOrPdf = officialNoticeCandidates.some((candidateUrl) => {
+    const policy = evaluateOfficialNoticeDetailsUrlPolicy(candidateUrl);
+    return policy.valid && !isGenericListingOrDirectoryUrl(candidateUrl);
+  });
+  const rawSourceUrl = String(record?.sourceUrl || '').trim();
+  const sourceUrlIsGenericOnly = Boolean(
+    rawSourceUrl &&
+    (!evaluateOfficialNoticeDetailsUrlPolicy(rawSourceUrl).valid || isGenericListingOrDirectoryUrl(rawSourceUrl))
+  );
+  if (!hasSpecificOfficialNoticeOrPdf) {
+    const genericReasons = [];
+    for (const candidateUrl of officialNoticeCandidates) {
+      const policy = evaluateOfficialNoticeDetailsUrlPolicy(candidateUrl);
+      if (!policy.valid && policy.reason && !genericReasons.includes(policy.reason)) {
+        genericReasons.push(policy.reason);
+      } else if (isGenericListingOrDirectoryUrl(candidateUrl) && !genericReasons.includes('DETAILS_LINK:GENERIC_LISTING_PAGE')) {
+        genericReasons.push('DETAILS_LINK:GENERIC_LISTING_PAGE');
+      }
+    }
+    if (officialNoticeCandidates.length === 0 && sourceUrlIsGenericOnly) {
+      const srcPolicy = evaluateOfficialNoticeDetailsUrlPolicy(rawSourceUrl);
+      genericReasons.push(srcPolicy.reason || 'DETAILS_LINK:GENERIC_ROOT_HOMEPAGE');
+    }
+    if (!genericReasons.includes('MISSING_VERIFIED_OFFICIAL_NOTICE_OR_PDF')) {
+      genericReasons.push('MISSING_VERIFIED_OFFICIAL_NOTICE_OR_PDF');
+    }
+    return {
+      ok: false,
+      status: 400,
+      error: 'APPROVAL_BLOCKED_GENERIC_SOURCE_ONLY',
+      message: officialNoticeCandidates.length > 0 || sourceUrlIsGenericOnly
+        ? 'Approval rejected: notification only references a generic official homepage or listing without a verified specific official notice or PDF URL.'
+        : 'Approval rejected: missing verified official notice or PDF URL evidence. Attach specific official notice/PDF evidence before approval.',
+      reasons: genericReasons
+    };
+  }
+
+  // M-227-3: Strict calendar & chronological validation (closing >= opening; exam >= opening; exam >= closing where applicable)
+  const dateReasons = [];
+  const openParsed = parseDateDetailed(record?.openingDate || '');
+  const closeParsed = parseDateDetailed(record?.extendedClosingDate || record?.revisedClosingDate || record?.closingDate || '');
+  const examParsed = parseDateDetailed(record?.examDate || '');
+  const normalizedNoticeType = String(record?.noticeType || '').trim().toLowerCase();
+  const isPostExamNotice = ['result', 'result_key', 'answer_key', 'cut_off'].includes(normalizedNoticeType);
+  if (openParsed.kind === 'invalid_calendar') dateReasons.push('OPENING_DATE:INVALID_CALENDAR_DATE');
+  if (closeParsed.kind === 'invalid_calendar') dateReasons.push('CLOSING_DATE:INVALID_CALENDAR_DATE');
+  if (examParsed.kind === 'invalid_calendar') dateReasons.push('EXAM_DATE:INVALID_CALENDAR_DATE');
+  if (openParsed.valid && closeParsed.valid && closeParsed.components.epochDays < openParsed.components.epochDays) {
+    dateReasons.push('DATE_CONFLICT:CLOSING_BEFORE_OPENING');
+  }
+  if (examParsed.valid && openParsed.valid && examParsed.components.epochDays < openParsed.components.epochDays) {
+    dateReasons.push('DATE_CONFLICT:EXAM_BEFORE_OPENING');
+  }
+  if (!isPostExamNotice && examParsed.valid && closeParsed.valid && examParsed.components.epochDays < closeParsed.components.epochDays) {
+    dateReasons.push('DATE_CONFLICT:EXAM_BEFORE_CLOSING');
+  }
+  if (dateReasons.length > 0) {
+    return {
+      ok: false,
+      status: 400,
+      error: 'APPROVAL_BLOCKED_INVALID_DATES',
+      message: 'Approval rejected: notification contains invalid or contradictory application/exam dates. Correct dates first.',
+      reasons: dateReasons
+    };
+  }
+
+  return { ok: true, reasons: [] };
+}
+
+const CORRIGENDUM_PROPOSAL_SYNC_FIELDS = new Set([
+  'service',
+  'postName',
+  'notificationNo',
+  'openingDate',
+  'closingDate',
+  'extendedClosingDate',
+  'revisedClosingDate',
+  'examDate',
+  'posts',
+  'qualification',
+  'ageLimit',
+  'applicationFee',
+  'detailsLink',
+  'applyLink',
+  'officialPdfUrl',
+  'officialNotificationUrl',
+  'sourcePublishedAt'
+]);
+
+function isNonEmptyProposalValue(val) {
+  if (val === undefined || val === null) return false;
+  if (typeof val === 'string') return val.trim().length > 0;
+  return true;
+}
+
+/**
+ * M-231-1: Single canonical effective corrigendum proposal view shared across
+ * POST /api/notifications/:id/approve, POST /api/notifications edits, and buildPendingFieldDiffs().
+ * - Non-empty top-level fields (including Admin edits) ALWAYS take precedence over stale proposedFields.
+ * - Valid non-empty proposedFields not populated at top level are preserved.
+ * - Empty strings, null, and undefined never erase valid populated proposal values.
+ */
+function resolveEffectiveCorrigendumProposal(item = {}) {
+  const base = item && typeof item === 'object' ? { ...item } : {};
+  const proposed = item?.proposedFields && typeof item.proposedFields === 'object' && !Array.isArray(item.proposedFields)
+    ? item.proposedFields
+    : {};
+  const effective = { ...proposed, ...base };
+  for (const [k, proposedVal] of Object.entries(proposed)) {
+    if (!isNonEmptyProposalValue(base[k]) && isNonEmptyProposalValue(proposedVal)) {
+      effective[k] = proposedVal;
+    }
+  }
+  return effective;
+}
+
+function buildPendingFieldDiffs(item = {}) {
+  const prev = item?.previousValuesSnapshot && typeof item.previousValuesSnapshot === 'object'
+    ? item.previousValuesSnapshot
+    : null;
+  const effective = resolveEffectiveCorrigendumProposal(item);
+  const proposedKeys = item?.proposedFields && typeof item.proposedFields === 'object' && !Array.isArray(item.proposedFields)
+    ? Object.keys(item.proposedFields)
+    : [];
+  const changedList = Array.isArray(item?.changedFields) ? item.changedFields : [];
+  const fields = [...new Set([...changedList, ...proposedKeys])];
+  if (!prev || fields.length === 0) return [];
+  return fields
+    .filter((f) => f && f !== 'contentHash')
+    .map((field) => ({
+      field,
+      oldValue: String(prev[field] ?? '').trim() || '—',
+      newValue: String(effective[field] ?? '').trim() || '—'
+    }));
+}
+
+function buildSourceHealthCardView(sourceCfg, persistedDoc = null) {
+  const doc = persistedDoc || {};
+  const sourceKey = sourceCfg?.key || doc.sourceKey || '';
+  const enabled = sourceCfg ? sourceCfg.enabled !== false : doc.enabled !== false;
+  const defaultStatus = !enabled && sourceCfg?.requiresCaptcha ? 'captcha_blocked' : 'never_run';
+  const lastStatus = doc.lastStatus || defaultStatus;
+  const coverageTier = sourceCfg?.coverageTier || doc.coverageTier || (sourceCfg?.districtId || doc.districtId ? 'tn_district_38' : 'national_state');
+  return {
+    sourceKey,
+    sourceName: sourceCfg?.name || doc.sourceName || sourceKey,
+    category: sourceCfg?.category || doc.category || 'other',
+    coverageTier,
+    districtId: sourceCfg?.districtId || doc.districtId || '',
+    districtNameEn: sourceCfg?.districtNameEn || '',
+    districtNameTa: sourceCfg?.districtNameTa || '',
+    url: sourceCfg?.url || doc.url || '',
+    homepage: sourceCfg?.homepage || doc.homepage || sourceCfg?.url || doc.url || '',
+    enabled,
+    requiresCaptcha: Boolean(sourceCfg?.requiresCaptcha),
+    disabledReason: !enabled && sourceCfg?.requiresCaptcha ? 'CAPTCHA_REQUIRED' : (!enabled ? 'DISABLED_IN_CONFIG' : ''),
+    lastAttemptAt: doc.lastAttemptAt || null,
+    lastSuccessAt: doc.lastSuccessAt || null,
+    lastFailureAt: doc.lastFailureAt || null,
+    lastStatus,
+    lastError: lastStatus === 'ok' ? '' : String(doc.lastError || '').slice(0, 500),
+    lastFailureCode: lastStatus === 'ok' ? '' : String(doc.lastFailureCode || ''),
+    lastHttpStatus: doc.lastHttpStatus ?? null,
+    lastDurationMs: doc.lastDurationMs || 0,
+    lastItemsExtracted: doc.lastItemsExtracted || 0,
+    lastInserted: doc.lastInserted || 0,
+    lastUpdated: doc.lastUpdated || 0,
+    lastDuplicatesSkipped: doc.lastDuplicatesSkipped || 0,
+    lastQuarantined: doc.lastQuarantined || 0,
+    lastInvalidDateCount: doc.lastInvalidDateCount || 0,
+    consecutiveFailures: doc.consecutiveFailures || 0,
+    totalRuns: doc.totalRuns || 0,
+    totalSuccesses: doc.totalSuccesses || 0,
+    totalFailures: doc.totalFailures || 0,
+    recentRuns: Array.isArray(doc.recentRuns) ? doc.recentRuns.slice(-10) : []
+  };
 }
 
 /**
@@ -484,14 +794,21 @@ export function registerNotificationAndIngestionRoutes(app, deps) {
     syncAllVerifiedNotificationsFeed,
     VERIFIED_ALL_EXAM_NOTIFICATIONS = [],
     env = process.env,
-    ingestionRunner = runAllIngestionJobs
+    ingestionRunner = runAllIngestionJobs,
+    mergingClaimStaleMs
   } = deps;
+
+  const parsedMergingStaleMs = Number(mergingClaimStaleMs ?? env?.MERGING_CLAIM_STALE_MS);
+  const effectiveMergingClaimStaleMs = Number.isFinite(parsedMergingStaleMs) && parsedMergingStaleMs > 0
+    ? parsedMergingStaleMs
+    : 60 * 1000;
 
   const isDbReady = () => !mongooseConnection || mongooseConnection.readyState === 1;
 
   async function executeWorkerTickRequest(req, res, { isSecretValid }) {
     const rawSourceKey = getRequestParam(req, 'sourceKey');
-    const sourceCheck = resolveValidatedSourceKey(rawSourceKey);
+    const includeDistricts = String(getRequestParam(req, 'includeDistricts') || '').trim().toLowerCase() === 'true';
+    const sourceCheck = resolveValidatedSourceKey(rawSourceKey, { includeDistricts });
     if (!sourceCheck.valid) {
       return res.status(sourceCheck.status).json(sourceCheck.body);
     }
@@ -515,11 +832,12 @@ export function registerNotificationAndIngestionRoutes(app, deps) {
       // Strictly read-only dry-run: zero DB recovery, zero job/lock creation, zero persistence
       const summary = await ingestionRunner(Notification, {
         sourceKey: sourceCheck.normalized || undefined,
+        includeDistricts,
         sourceOffset,
         dryRun: true,
         maxSources: batchLimit,
         triggerType: isSecretValid ? 'worker_cron' : 'manual_admin',
-        env,
+        env: buildEnforcedNoAutoPublishEnv(env),
         models: {
           IngestionJob,
           IngestionLock,
@@ -599,13 +917,13 @@ export function registerNotificationAndIngestionRoutes(app, deps) {
       });
     }
 
-    // 3. Execute bounded live worker tick using ingestionRunner
+    // 3. Execute bounded live worker tick using ingestionRunner (AUTO_PUBLISH hard-locked OFF)
     const summary = await ingestionRunner(Notification, {
       sourceKey: sourceCheck.normalized || undefined,
       dryRun: parsedDryRun,
       maxSources: batchLimit,
       triggerType: isSecretValid ? 'worker_cron' : 'manual_admin',
-      env,
+      env: buildEnforcedNoAutoPublishEnv(env),
       models: {
         IngestionJob,
         IngestionLock,
@@ -757,47 +1075,85 @@ export function registerNotificationAndIngestionRoutes(app, deps) {
     return res.json(processedList);
   });
 
-  // 2. Sync Master Exam Registry (Admin Only)
+  // 2. Sync Master Exam Registry (Admin Only — never auto-publishes; distinguishes queued pending vs already published)
   app.post('/api/notifications/sync-all', async (req, res) => {
     try {
       const auth = resolveAuthContext(req);
       if (!auth.isAdmin) {
         return res.status(403).json({ success: false, error: 'FORBIDDEN', message: 'Admin authorization required.' });
       }
-      await syncAllVerifiedNotificationsFeed();
-      const all = await Notification.find({
-        $or: [{ ingestionStatus: 'published' }, { ingestionStatus: { $exists: false } }, { ingestionStatus: null }, { ingestionStatus: '' }]
-      }).sort({ updatedAt: -1 }).lean();
+      const syncResult = (await syncAllVerifiedNotificationsFeed()) || {};
+      if (syncResult.error) {
+        return res.status(500).json({
+          success: false,
+          error: 'SYNC_ERROR',
+          message: String(syncResult.error)
+        });
+      }
+      const staleCutoff = new Date(Date.now() - effectiveMergingClaimStaleMs);
+      const [all, pendingCount] = await Promise.all([
+        Notification.find({
+          $or: [{ ingestionStatus: 'published' }, { ingestionStatus: { $exists: false } }, { ingestionStatus: null }, { ingestionStatus: '' }]
+        }).sort({ updatedAt: -1 }).lean(),
+        Notification.countDocuments(buildPendingQueueFilter(staleCutoff))
+      ]);
+      const newlyQueuedPendingCount = Number(syncResult?.newlyQueuedPendingCount || 0);
+      const publishedCount = all.length;
       res.json({
         success: true,
-        message: '✅ All Official Govt & Competitive Exam Notifications synced successfully to MongoDB Atlas!',
-        count: all.length,
+        message: newlyQueuedPendingCount > 0
+          ? `✅ Master registry sync complete: ${newlyQueuedPendingCount} new notification(s) queued for Admin Pending Review (auto-publish OFF; ${pendingCount} total pending, ${publishedCount} already published).`
+          : `✅ Master registry sync complete: 0 new notifications queued for Admin Pending Review (${pendingCount} total pending, ${publishedCount} already published; auto-publish OFF).`,
+        newlyQueuedPendingCount,
+        pendingCount,
+        publishedCount,
+        autoPublishedCount: 0,
+        count: publishedCount,
         notifications: all
       });
     } catch (err) {
-      res.status(500).json({ error: 'SYNC_ERROR', message: err.message });
+      res.status(500).json({ success: false, error: 'SYNC_ERROR', message: err.message });
     }
   });
 
-  // 3. Sync Banking Exam Feed Endpoint (Admin Only)
+  // 3. Sync Banking Exam Feed Endpoint (Admin Only — never auto-publishes; distinguishes queued pending vs already published)
   app.post('/api/notifications/sync-banking', async (req, res) => {
     try {
       const auth = resolveAuthContext(req);
       if (!auth.isAdmin) {
         return res.status(403).json({ success: false, error: 'FORBIDDEN', message: 'Admin authorization required.' });
       }
-      await syncAllVerifiedNotificationsFeed();
-      const all = await Notification.find({
-        $or: [{ ingestionStatus: 'published' }, { ingestionStatus: { $exists: false } }, { ingestionStatus: null }, { ingestionStatus: '' }]
-      }).sort({ updatedAt: -1 }).lean();
+      const syncResult = (await syncAllVerifiedNotificationsFeed()) || {};
+      if (syncResult.error) {
+        return res.status(500).json({
+          success: false,
+          error: 'SYNC_ERROR',
+          message: String(syncResult.error)
+        });
+      }
+      const staleCutoff = new Date(Date.now() - effectiveMergingClaimStaleMs);
+      const [all, pendingCount] = await Promise.all([
+        Notification.find({
+          $or: [{ ingestionStatus: 'published' }, { ingestionStatus: { $exists: false } }, { ingestionStatus: null }, { ingestionStatus: '' }]
+        }).sort({ updatedAt: -1 }).lean(),
+        Notification.countDocuments(buildPendingQueueFilter(staleCutoff))
+      ]);
+      const newlyQueuedPendingCount = Number(syncResult?.newlyQueuedPendingCount || 0);
+      const publishedCount = all.length;
       res.json({
         success: true,
-        message: '✅ Verified Banking & Govt Exam Notifications synced successfully to MongoDB Atlas!',
-        count: all.length,
+        message: newlyQueuedPendingCount > 0
+          ? `✅ Banking & Govt registry sync complete: ${newlyQueuedPendingCount} new notification(s) queued for Admin Pending Review (auto-publish OFF; ${pendingCount} total pending, ${publishedCount} already published).`
+          : `✅ Banking & Govt registry sync complete: 0 new notifications queued for Admin Pending Review (${pendingCount} total pending, ${publishedCount} already published; auto-publish OFF).`,
+        newlyQueuedPendingCount,
+        pendingCount,
+        publishedCount,
+        autoPublishedCount: 0,
+        count: publishedCount,
         notifications: all
       });
     } catch (err) {
-      res.status(500).json({ error: 'SYNC_ERROR', message: err.message });
+      res.status(500).json({ success: false, error: 'SYNC_ERROR', message: err.message });
     }
   });
 
@@ -914,13 +1270,33 @@ export function registerNotificationAndIngestionRoutes(app, deps) {
         });
       }
 
+      // L-231-2: Strictly validate rawData.organization before constructing any MongoDB filter.
+      // Accept only string or missing/null/undefined; reject objects, arrays, numbers, booleans, and MongoDB operators.
+      const hasRawOrganization = Object.prototype.hasOwnProperty.call(rawData, 'organization');
+      let safeOrg = '';
+      if (hasRawOrganization && rawData.organization !== undefined && rawData.organization !== null) {
+        if (typeof rawData.organization !== 'string') {
+          return res.status(400).json({
+            success: false,
+            error: 'INVALID_ORGANIZATION',
+            message: 'Invalid organization value. Expected a string.'
+          });
+        }
+        safeOrg = rawData.organization.trim();
+      }
+      if (hasRawOrganization && rawData.organization !== undefined) {
+        data.organization = safeOrg;
+      }
+
       const rawId = typeof rawData.id === 'string' ? rawData.id.trim() : '';
       const id = rawId || `notif-${Date.now()}`;
       const keyFilter = rawId
         ? { id: rawId }
-        : { service: data.service, organization: data.organization || '' };
+        : { service: data.service, organization: safeOrg };
 
-      // Check existing DB state — quarantined & rejected records must never be overwritten via POST /api/notifications.
+      // H-229-1: Strict status protection on POST /api/notifications.
+      // Quarantined, rejected, merging_corrigendum, merged_corrigendum, archived, draft, and unknown non-editable
+      // states can NEVER be overwritten or promoted to published via POST /api/notifications.
       const existingDoc = await Notification.findOne(keyFilter).lean();
       if (existingDoc) {
         if (existingDoc.ingestionStatus === 'quarantined' || String(existingDoc.quarantineReason || '').trim()) {
@@ -937,6 +1313,50 @@ export function registerNotificationAndIngestionRoutes(app, deps) {
             message: 'Rejected notifications cannot be overwritten via POST /api/notifications.'
           });
         }
+        if (existingDoc.ingestionStatus === 'merging_corrigendum') {
+          return res.status(409).json({
+            success: false,
+            error: 'CONCURRENT_CORRIGENDUM_APPROVAL',
+            message: 'Update proposal is currently being merged and cannot be modified or published via POST /api/notifications.'
+          });
+        }
+        if (existingDoc.ingestionStatus === 'merged_corrigendum') {
+          return res.status(400).json({
+            success: false,
+            error: 'CORRIGENDUM_ALREADY_MERGED',
+            message: 'Archived merged_corrigendum records cannot be overwritten or resurrected via POST /api/notifications.'
+          });
+        }
+        const existingStatusVal = existingDoc.ingestionStatus;
+        const isEditableExistingStatus =
+          existingStatusVal === undefined ||
+          existingStatusVal === null ||
+          existingStatusVal === '' ||
+          existingStatusVal === 'published' ||
+          existingStatusVal === 'pending_review' ||
+          existingStatusVal === 'update_review_pending';
+        if (!isEditableExistingStatus) {
+          return res.status(400).json({
+            success: false,
+            error: 'NON_EDITABLE_NOTIFICATION_STATUS',
+            message: `Notifications in '${existingStatusVal}' status cannot be modified or promoted to published via POST /api/notifications.`
+          });
+        }
+      }
+
+      // H-229-1: Never allow direct creation/publication of a corrigendum child carrying parentNotificationId via POST /api/notifications
+      const rawParentNotificationId = typeof rawData.parentNotificationId === 'string'
+        ? rawData.parentNotificationId.trim()
+        : '';
+      const hasCorrigendumParentLink = Boolean(
+        String(existingDoc?.parentNotificationId || '').trim() || rawParentNotificationId
+      );
+      if (!existingDoc && rawParentNotificationId) {
+        return res.status(400).json({
+          success: false,
+          error: 'APPROVAL_REQUIRED_FOR_PUBLICATION',
+          message: 'Corrigendum update proposals carrying parentNotificationId cannot be directly published via POST /api/notifications.'
+        });
       }
 
       // M-R2 / M-203: Enforce sourceKey ownership & registered sourceKey policy on BOTH create and update
@@ -957,26 +1377,40 @@ export function registerNotificationAndIngestionRoutes(app, deps) {
         });
       }
 
-      // Explicitly validate ingestionStatus against strict allowlist ('published' | 'pending_review').
-      // Never silently auto-publish an existing pending_review record during evidence edits.
+      // H-229-1: Explicitly validate ingestionStatus against strict allowlist and block promoting ANY pending
+      // or corrigendum proposal record to 'published' via POST /api/notifications (explicit /approve required).
       let targetIngestionStatus = existingDoc?.ingestionStatus || 'published';
+      const existingIsPendingOrProposal = Boolean(
+        existingDoc &&
+        (
+          existingDoc.ingestionStatus === 'pending_review' ||
+          existingDoc.ingestionStatus === 'update_review_pending' ||
+          hasCorrigendumParentLink
+        )
+      );
       if (rawData.ingestionStatus !== undefined) {
         const normalizedStatus = typeof rawData.ingestionStatus === 'string' ? rawData.ingestionStatus.trim() : '';
-        if (!ALLOWED_ADMIN_INGESTION_STATUSES.has(normalizedStatus)) {
+        const allowedForRequest = existingDoc?.ingestionStatus === 'update_review_pending'
+          ? new Set(['published', 'pending_review', 'update_review_pending'])
+          : ALLOWED_ADMIN_INGESTION_STATUSES;
+        if (!allowedForRequest.has(normalizedStatus)) {
           return res.status(400).json({
             success: false,
             error: 'INVALID_INGESTION_STATUS',
             message: 'Invalid ingestionStatus. Allowed values are "published" or "pending_review".'
           });
         }
-        if (existingDoc?.ingestionStatus === 'pending_review' && normalizedStatus === 'published') {
+        if (existingIsPendingOrProposal && normalizedStatus === 'published') {
           return res.status(400).json({
             success: false,
             error: 'APPROVAL_REQUIRED_FOR_PUBLICATION',
-            message: 'Evidence verification edits on pending_review records cannot auto-publish. Use POST /api/notifications/:id/approve for explicit Admin publication.'
+            message: 'Pending notifications and corrigendum update proposals cannot be promoted to published via POST /api/notifications. Use POST /api/notifications/:id/approve for explicit Admin publication.'
           });
         }
         targetIngestionStatus = normalizedStatus;
+      } else if (existingIsPendingOrProposal) {
+        // Preserve pending_review / update_review_pending queue state across metadata/evidence edits
+        targetIngestionStatus = existingDoc.ingestionStatus || 'pending_review';
       }
 
       // Preserve explicit fail-closed client assertions (clients may force unverified, never force verified).
@@ -992,8 +1426,33 @@ export function registerNotificationAndIngestionRoutes(app, deps) {
       // H-3 / L-R2: Safely sync legacy empty/generic detailsLink from valid specific HTTPS official evidence URLs
       syncLegacyGenericDetailsLinkOnBackend(existingDoc, data);
 
+      // M-231-1: For existing corrigendum proposals, never let blank/null/undefined Admin inputs erase
+      // valid populated proposal values, and base mergedContent on the canonical effective proposal view.
+      const isExistingCorrigendumProposal = Boolean(
+        existingDoc &&
+        (
+          String(existingDoc.parentNotificationId || '').trim() ||
+          existingDoc.ingestionStatus === 'update_review_pending' ||
+          (existingDoc.proposedFields && typeof existingDoc.proposedFields === 'object' && !Array.isArray(existingDoc.proposedFields))
+        )
+      );
+      const effectiveBaseDoc = isExistingCorrigendumProposal
+        ? resolveEffectiveCorrigendumProposal(existingDoc)
+        : (existingDoc || {});
+      if (isExistingCorrigendumProposal) {
+        for (const field of CORRIGENDUM_PROPOSAL_SYNC_FIELDS) {
+          if (
+            Object.prototype.hasOwnProperty.call(data, field) &&
+            !isNonEmptyProposalValue(data[field]) &&
+            isNonEmptyProposalValue(effectiveBaseDoc[field])
+          ) {
+            delete data[field];
+          }
+        }
+      }
+
       const effectiveId = existingDoc?.id || id;
-      const mergedContent = { ...(existingDoc || {}), ...data, id: effectiveId };
+      const mergedContent = { ...effectiveBaseDoc, ...data, id: effectiveId };
 
       // M-221: Always enforce registered sourceKey <-> official URL domain match on the EFFECTIVE merged record
       // (covers stored detailsLink/officialPdfUrl/officialNotificationUrl/sourceUrl/applyLink even when
@@ -1078,7 +1537,7 @@ export function registerNotificationAndIngestionRoutes(app, deps) {
         : Boolean(sourceIntegrityVerified && applicationDatesVerified);
       const canVerifyOnCreate = Boolean(isPublishedTarget && canVerifyEvidence);
 
-      // L-203: Reject explicitly submitted invalid calendar dates or reversed open/close ranges on BOTH create & update
+      // L-203 & M-229-2: Reject invalid calendar dates, reversed open/close ranges, or examDate before opening/closing on BOTH create & update
       const DATE_FIELD_NAMES = ['openingDate', 'closingDate', 'examDate', 'notificationDate'];
       const dateFieldSubmitted = DATE_FIELD_NAMES.some((f) => Object.prototype.hasOwnProperty.call(rawData, f));
       const hasSubmittedInvalidDate = DATE_FIELD_NAMES.some((f) => {
@@ -1090,18 +1549,41 @@ export function registerNotificationAndIngestionRoutes(app, deps) {
         return !parsed.valid;
       });
       const openVal = String(mergedContent.openingDate || '').trim();
-      const closeVal = String(mergedContent.closingDate || '').trim();
+      const closeVal = String(mergedContent.extendedClosingDate || mergedContent.revisedClosingDate || mergedContent.closingDate || '').trim();
+      const examVal = String(mergedContent.examDate || '').trim();
       const openParsed = openVal ? parseDateDetailed(openVal) : null;
       const closeParsed = closeVal ? parseDateDetailed(closeVal) : null;
+      const examParsed = examVal ? parseDateDetailed(examVal) : null;
+      const normalizedPostNoticeType = String(mergedContent.noticeType || '').trim().toLowerCase();
+      const isPostExamPostNotice = ['result', 'result_key', 'answer_key', 'cut_off'].includes(normalizedPostNoticeType);
       const hasReversedOpenClose = Boolean(
         openParsed?.valid && closeParsed?.valid && closeParsed.components.epochDays < openParsed.components.epochDays
       );
-      if (hasSubmittedInvalidDate || hasReversedOpenClose) {
+      const hasExamBeforeOpening = Boolean(
+        examParsed?.valid && openParsed?.valid && examParsed.components.epochDays < openParsed.components.epochDays
+      );
+      const hasExamBeforeClosing = Boolean(
+        !isPostExamPostNotice &&
+        examParsed?.valid &&
+        closeParsed?.valid &&
+        examParsed.components.epochDays < closeParsed.components.epochDays
+      );
+      if (hasSubmittedInvalidDate || hasReversedOpenClose || hasExamBeforeOpening || hasExamBeforeClosing) {
+        const dateConflictReasons = [...verificationReasons];
+        if (hasReversedOpenClose && !dateConflictReasons.includes('DATE_CONFLICT:CLOSING_BEFORE_OPENING')) {
+          dateConflictReasons.push('DATE_CONFLICT:CLOSING_BEFORE_OPENING');
+        }
+        if (hasExamBeforeOpening && !dateConflictReasons.includes('DATE_CONFLICT:EXAM_BEFORE_OPENING')) {
+          dateConflictReasons.push('DATE_CONFLICT:EXAM_BEFORE_OPENING');
+        }
+        if (hasExamBeforeClosing && !dateConflictReasons.includes('DATE_CONFLICT:EXAM_BEFORE_CLOSING')) {
+          dateConflictReasons.push('DATE_CONFLICT:EXAM_BEFORE_CLOSING');
+        }
         return res.status(400).json({
           success: false,
           error: 'EVIDENCE_VALIDATION_FAILED',
-          message: 'Notification rejected due to invalid or chronologically reversed dates.',
-          reasons: verificationReasons.length > 0 ? verificationReasons : ['MISSING_OR_INVALID_APPLICATION_DATES']
+          message: 'Notification rejected due to invalid or chronologically reversed application/exam dates.',
+          reasons: dateConflictReasons.length > 0 ? dateConflictReasons : ['MISSING_OR_INVALID_APPLICATION_DATES']
         });
       }
 
@@ -1226,6 +1708,47 @@ export function registerNotificationAndIngestionRoutes(app, deps) {
         updatedAt: now
       };
 
+      // M-231-1: Synchronize Admin-edited fields into canonical proposal data, proposedFields, and changedFields
+      // so approval and pending diff display ALWAYS use the latest Admin-saved values without losing unedited proposed fields.
+      if (isExistingCorrigendumProposal) {
+        const existingProposed = existingDoc.proposedFields && typeof existingDoc.proposedFields === 'object' && !Array.isArray(existingDoc.proposedFields)
+          ? { ...existingDoc.proposedFields }
+          : {};
+        const prevSnapshot = existingDoc.previousValuesSnapshot && typeof existingDoc.previousValuesSnapshot === 'object'
+          ? existingDoc.previousValuesSnapshot
+          : {};
+        const nextProposedFields = { ...existingProposed };
+        const nextChangedSet = new Set(Array.isArray(existingDoc.changedFields) ? existingDoc.changedFields.filter(Boolean) : []);
+
+        for (const [field, val] of Object.entries(data)) {
+          if (!CORRIGENDUM_PROPOSAL_SYNC_FIELDS.has(field)) continue;
+          if (!isNonEmptyProposalValue(val)) continue;
+          const normalizedVal = typeof val === 'string' ? val.trim() : val;
+          const prevVal = String(prevSnapshot[field] ?? '').trim();
+          const existingTopVal = String(existingDoc[field] ?? '').trim();
+          const wasAlreadyProposed = Object.prototype.hasOwnProperty.call(existingProposed, field) || nextChangedSet.has(field);
+          if (wasAlreadyProposed || String(normalizedVal) !== existingTopVal || (prevVal && String(normalizedVal) !== prevVal)) {
+            nextProposedFields[field] = normalizedVal;
+            nextChangedSet.add(field);
+          }
+        }
+
+        // Preserve any valid unedited proposedFields on the canonical top-level proposal document too
+        for (const [field, propVal] of Object.entries(nextProposedFields)) {
+          if (
+            CORRIGENDUM_PROPOSAL_SYNC_FIELDS.has(field) &&
+            isNonEmptyProposalValue(propVal) &&
+            !isNonEmptyProposalValue(updatePayload[field]) &&
+            !isNonEmptyProposalValue(existingDoc[field])
+          ) {
+            updatePayload[field] = propVal;
+          }
+        }
+
+        updatePayload.proposedFields = nextProposedFields;
+        updatePayload.changedFields = Array.from(nextChangedSet);
+      }
+
       let result;
       if (existingDoc) {
         // Atomic conditional update (upsert: false) — prevents overwriting concurrent quarantine/rejection/evidence changes
@@ -1250,10 +1773,21 @@ export function registerNotificationAndIngestionRoutes(app, deps) {
           });
         }
       } else {
-        // Atomic create path guarded against concurrent insert/quarantine on same key
+        // Atomic create path guarded against concurrent insert/quarantine/pending/archived records on same key
         const atomicCreateFilter = {
           ...keyFilter,
-          ingestionStatus: { $nin: ['quarantined', 'rejected'] },
+          ingestionStatus: {
+            $nin: [
+              'quarantined',
+              'rejected',
+              'merging_corrigendum',
+              'merged_corrigendum',
+              'archived',
+              'draft',
+              'pending_review',
+              'update_review_pending'
+            ]
+          },
           $and: [
             {
               $or: [
@@ -1355,6 +1889,7 @@ export function registerNotificationAndIngestionRoutes(app, deps) {
       }
 
       const sourceKey = getRequestParam(req, 'sourceKey');
+      const includeDistricts = String(getRequestParam(req, 'includeDistricts') || '').trim().toLowerCase() === 'true';
       const dryRun = getRequestParam(req, 'dryRun');
       const enqueueOnly = getRequestParam(req, 'enqueueOnly');
       const action = getRequestParam(req, 'action');
@@ -1366,7 +1901,7 @@ export function registerNotificationAndIngestionRoutes(app, deps) {
         return await executeWorkerTickRequest(req, res, { isSecretValid });
       }
 
-      const sourceCheck = resolveValidatedSourceKey(sourceKey);
+      const sourceCheck = resolveValidatedSourceKey(sourceKey, { includeDistricts });
       if (!sourceCheck.valid) {
         return res.status(sourceCheck.status).json(sourceCheck.body);
       }
@@ -1449,11 +1984,12 @@ export function registerNotificationAndIngestionRoutes(app, deps) {
 
       const summary = await ingestionRunner(Notification, {
         sourceKey: sourceCheck.normalized || undefined,
+        includeDistricts,
         sourceOffset: Number.isInteger(parsedOffset) && parsedOffset >= 0 ? parsedOffset : undefined,
         dryRun: isDryRunRequest,
         maxSources: Number.isFinite(parsedMax) && parsedMax > 0 ? parsedMax : undefined,
         triggerType: isSecretValid ? 'external_cron' : 'manual_admin',
-        env,
+        env: buildEnforcedNoAutoPublishEnv(env),
         models: {
           IngestionJob,
           IngestionLock,
@@ -1568,12 +2104,27 @@ export function registerNotificationAndIngestionRoutes(app, deps) {
         return res.status(403).json({ success: false, error: 'FORBIDDEN', message: 'Admin authorization required.' });
       }
       const today = getKolkataToday();
-      const pendingList = await Notification.find({ ingestionStatus: 'pending_review' })
+      const now = new Date();
+      const staleCutoff = new Date(now.getTime() - effectiveMergingClaimStaleMs);
+      const pendingList = await Notification.find(buildPendingQueueFilter(staleCutoff))
         .sort({ updatedAt: -1, _id: -1 })
         .maxTimeMS(4000)
         .lean();
 
-      const enriched = (pendingList || []).map((item) => enrichNotificationWithDateStatus(item, today));
+      const enriched = (pendingList || []).map((item) => {
+        const base = enrichNotificationWithDateStatus(item, today);
+        const isUpdateProposal = Boolean(String(item?.parentNotificationId || '').trim());
+        const isStaleMerging = item?.ingestionStatus === 'merging_corrigendum';
+        return {
+          ...base,
+          approvalQueueState: isStaleMerging
+            ? 'STALE_MERGE_RECOVERY_PENDING'
+            : (item?.approvalQueueState || (isUpdateProposal ? 'UPDATE_REVIEW_PENDING' : 'PENDING')),
+          isUpdateProposal,
+          staleMergeRecoveryNeeded: isStaleMerging,
+          fieldDiffs: isUpdateProposal ? buildPendingFieldDiffs(item) : []
+        };
+      });
 
       const type = String(req.query?.type || 'all').toLowerCase();
       let filtered = enriched;
@@ -2003,6 +2554,420 @@ export function registerNotificationAndIngestionRoutes(app, deps) {
         });
       }
 
+      if (existing.ingestionStatus === 'merged_corrigendum') {
+        return res.status(400).json({
+          success: false,
+          error: 'CORRIGENDUM_ALREADY_MERGED',
+          message: 'This update proposal has already been merged into its parent notification.'
+        });
+      }
+
+      const now = new Date();
+      const isMergingCorrigendum = existing.ingestionStatus === 'merging_corrigendum';
+      const staleMerging = isMergingCorrigendum
+        ? isStaleMergingClaim(existing, now.getTime(), effectiveMergingClaimStaleMs)
+        : false;
+      const staleCutoff = new Date(now.getTime() - effectiveMergingClaimStaleMs);
+
+      if (isMergingCorrigendum && !staleMerging) {
+        return res.status(409).json({
+          success: false,
+          error: 'CONCURRENT_CORRIGENDUM_APPROVAL',
+          message: 'This update proposal is currently being approved by another request. Refresh and check status.'
+        });
+      }
+
+      // Corrigendum / Change Proposal Approval: merge non-destructively into parentNotificationId
+      // while preserving parent's previous values in revisionHistory (zero duplicate public cards)
+      const parentId = String(existing.parentNotificationId || '').trim();
+      if (isMergingCorrigendum && !parentId) {
+        return res.status(400).json({
+          success: false,
+          error: 'INVALID_STALE_CORRIGENDUM_STATE',
+          message: 'Stale merging_corrigendum record is missing parentNotificationId and cannot be published standalone.'
+        });
+      }
+
+      // H-229-1: Strict status allowlist for Admin approval — only pending_review / update_review_pending
+      // (or stale merging_corrigendum with parentId) may enter the approval pipeline.
+      // Rejects archived, draft, published, or any other non-pending status fail-closed.
+      const APPROVABLE_PENDING_STATUSES = new Set(['pending_review', 'update_review_pending']);
+      if (!isMergingCorrigendum && !APPROVABLE_PENDING_STATUSES.has(existing.ingestionStatus)) {
+        return res.status(400).json({
+          success: false,
+          error: 'RECORD_NOT_APPROVABLE',
+          message: `Notification in '${existing.ingestionStatus || 'unknown'}' status is not eligible for Admin approval. Only pending_review or update_review_pending records may be approved.`
+        });
+      }
+
+      if (parentId) {
+        const parentDoc = await Notification.findOne({ id: parentId }).lean();
+        if (!parentDoc) {
+          return res.status(404).json({
+            success: false,
+            error: 'PARENT_NOTIFICATION_NOT_FOUND',
+            message: `Parent notification '${parentId}' no longer exists. An orphan update proposal cannot be published standalone.`
+          });
+        }
+
+        const today = getKolkataToday();
+
+        // M-227-2: Idempotent crash-recovery check — if parent revisionHistory already recorded this proposalId,
+        // archive the proposal cleanly to merged_corrigendum without duplicating revision entries or re-modifying parent.
+        if (parentAlreadyAppliedCorrigendumProposal(parentDoc, existing.id)) {
+          const finalizeFilter = staleMerging
+            ? {
+                id: existing.id,
+                ingestionStatus: 'merging_corrigendum',
+                corrigendumResolved: { $ne: true },
+                ...buildStaleMergingCutoffFilter(staleCutoff)
+              }
+            : {
+                id: existing.id,
+                ingestionStatus: { $in: ['pending_review', 'update_review_pending'] },
+                corrigendumResolved: { $ne: true }
+              };
+          const finalizedProposal = await Notification.findOneAndUpdate(
+            finalizeFilter,
+            {
+              $set: {
+                ingestionStatus: 'merged_corrigendum',
+                approvalQueueState: 'APPROVED',
+                corrigendumResolved: true,
+                mergingClaimedAt: null,
+                mergingClaimToken: '',
+                autoPublished: false,
+                verifiedBy: adminActor,
+                updatedAt: now
+              }
+            },
+            { new: true }
+          );
+          if (!finalizedProposal) {
+            return res.status(409).json({
+              success: false,
+              error: 'CONCURRENT_CORRIGENDUM_APPROVAL',
+              message: 'This update proposal was already finalized or is being processed concurrently. Refresh and check status.'
+            });
+          }
+          return res.json({
+            success: true,
+            mergedIntoParent: true,
+            recoveredStaleMerge: true,
+            idempotentRecovery: true,
+            parentId: parentDoc.id,
+            proposalId: existing.id,
+            changedFields: Array.isArray(existing.changedFields) ? existing.changedFields : [],
+            message: '✅ Recovered stale corrigendum approval idempotently: parent already recorded this proposal revision; archived without duplicating history.',
+            notification: enrichNotificationWithDateStatus(parentDoc, today)
+          });
+        }
+
+        // M-227-1: Strict published-parent allowlist (rejects archived, pending, merging, merged, rejected, quarantined, or non-published parents)
+        if (!isPublishedCorrigendumParent(parentDoc)) {
+          const displayStatus = String(parentDoc.quarantineReason || '').trim()
+            ? `${parentDoc.ingestionStatus || 'unknown'} (quarantined: ${String(parentDoc.quarantineReason).trim()})`
+            : String(parentDoc.ingestionStatus || 'unknown');
+          return res.status(400).json({
+            success: false,
+            error: 'PARENT_NOT_PUBLISHABLE',
+            message: `Parent notification '${parentId}' is currently '${displayStatus}' and is not an active published record eligible for corrigendum merge.`
+          });
+        }
+
+        // M-231-1: Use the single canonical effective proposal view so Admin-edited top-level values
+        // are NEVER overwritten by stale proposedFields while valid unedited proposedFields remain preserved.
+        const candidateForMerge = resolveEffectiveCorrigendumProposal(existing);
+        const { merged, changedFields, previousValues } = buildNonDestructiveMerge(parentDoc, candidateForMerge);
+        const effectiveMergedParent = {
+          ...parentDoc,
+          ...merged,
+          ingestionStatus: 'published'
+        };
+
+        // C-226-1 & M-227-3: Enforce hard-unsafe URL, registered source-domain, generic-source, and date validation BEFORE touching DB
+        const mergeValidation = validateRecordForAdminApproval(
+          effectiveMergedParent,
+          parentDoc.sourceKey || existing.sourceKey || ''
+        );
+        if (!mergeValidation.ok) {
+          return res.status(mergeValidation.status).json({
+            success: false,
+            error: mergeValidation.error,
+            message: mergeValidation.message,
+            reasons: mergeValidation.reasons
+          });
+        }
+
+        // H-226-1, M-227-2 & M-229-1: Atomically claim pending proposal (or safely re-claim stale merging_corrigendum)
+        // with a unique per-claim fencing token (mergingClaimToken) so a stalled worker can NEVER clobber a newer claim.
+        const claimToken = crypto.randomUUID();
+        const claimFilter = staleMerging
+          ? {
+              id: existing.id,
+              ingestionStatus: 'merging_corrigendum',
+              corrigendumResolved: { $ne: true },
+              ...buildStaleMergingCutoffFilter(staleCutoff)
+            }
+          : {
+              id: existing.id,
+              ingestionStatus: { $in: ['pending_review', 'update_review_pending'] },
+              corrigendumResolved: { $ne: true }
+            };
+        const claimedProposal = await Notification.findOneAndUpdate(
+          claimFilter,
+          {
+            $set: {
+              ingestionStatus: 'merging_corrigendum',
+              mergingClaimedAt: now,
+              mergingClaimToken: claimToken,
+              updatedAt: now
+            }
+          },
+          { new: true }
+        );
+        if (!claimedProposal) {
+          return res.status(409).json({
+            success: false,
+            error: 'CONCURRENT_CORRIGENDUM_APPROVAL',
+            message: 'This update proposal has already been approved or is being processed concurrently.'
+          });
+        }
+
+        const mergedVerification = evaluateNotificationVerificationFlags(
+          effectiveMergedParent,
+          { allowPromotionEvaluation: true, allowVerifiedDocState: true }
+        );
+        const mergedDetailsPolicy = evaluateOfficialNoticeDetailsUrlPolicy(String(effectiveMergedParent.detailsLink || '').trim());
+        const mergedApplyPolicy = !mergedVerification.isResultNotice
+          ? evaluateDirectApplyUrlPolicy(String(effectiveMergedParent.applyLink || '').trim())
+          : { valid: true, reason: '' };
+        const mergedSourceIntegrityVerified = Boolean(
+          mergedVerification.sourceIntegrityVerified &&
+          mergedDetailsPolicy.valid &&
+          (mergedVerification.isResultNotice || mergedApplyPolicy.valid)
+        );
+        const mergedApplicationDatesVerified = Boolean(
+          mergedSourceIntegrityVerified && mergedVerification.applicationDatesVerified
+        );
+        const mergedCanVerify = mergedVerification.isResultNotice
+          ? Boolean(mergedSourceIntegrityVerified)
+          : Boolean(mergedSourceIntegrityVerified && mergedApplicationDatesVerified);
+        const newContentHash = computeContentHash(effectiveMergedParent);
+        const nextSnap = extractSnapshotValues({ ...effectiveMergedParent, contentHash: newContentHash });
+        const parentRevEntry = {
+          revisionNo: (parentDoc.revisionCount || 0) + 1,
+          revisedAt: now,
+          changeType: 'admin_corrigendum_approved',
+          triggerSource: 'admin_panel',
+          proposalId: existing.id,
+          verifiedDocUrl: String(effectiveMergedParent.officialPdfUrl || effectiveMergedParent.detailsLink || ''),
+          summary: existing.corrigendumSummary
+            ? `Admin (${adminActor}) approved update proposal (${existing.id}): ${existing.corrigendumSummary}`
+            : `Admin (${adminActor}) approved update proposal (${existing.id}) for fields: ${changedFields.join(', ') || 'metadata'}`,
+          changedFields,
+          previousValues,
+          newValues: nextSnap,
+          actor: adminActor,
+          verifiedBy: mergedCanVerify ? adminActor : '',
+          verifiedAt: mergedCanVerify ? now : null
+        };
+
+        // H-226-4: If approved deadline extension moves closingDate to today/future, re-open an auto-closed parent
+        const effectiveCloseStr = String(
+          effectiveMergedParent.extendedClosingDate ||
+          effectiveMergedParent.revisedClosingDate ||
+          effectiveMergedParent.closingDate ||
+          ''
+        ).trim();
+        const parsedMergedClose = parseDateDetailed(effectiveCloseStr);
+        const hasExtendedActiveDeadline = Boolean(
+          parsedMergedClose.valid &&
+          parsedMergedClose.components &&
+          parsedMergedClose.components.epochDays >= today.epochDays
+        );
+        const wasClosedOrExpired = parentDoc.status === 'closed' || parentDoc.status === 'expired';
+        const resolvedParentStatus = mergedCanVerify
+          ? ((parentDoc.status === 'under_review' || (wasClosedOrExpired && hasExtendedActiveDeadline)) ? 'active' : (parentDoc.status || 'active'))
+          : (wasClosedOrExpired && !hasExtendedActiveDeadline ? parentDoc.status : 'under_review');
+
+        // M-227-1: Atomic published-parent allowlist + optimistic state guards inside MongoDB update filter
+        const parentGuards = buildAtomicStateGuards(parentDoc);
+        const publishedParentFilter = {
+          id: parentDoc.id,
+          $and: [
+            ...(Array.isArray(parentGuards.$and) ? parentGuards.$and : []),
+            {
+              $or: [
+                { ingestionStatus: 'published' },
+                { ingestionStatus: { $exists: false } },
+                { ingestionStatus: null },
+                { ingestionStatus: '' }
+              ]
+            }
+          ]
+        };
+
+        const updatedParent = await Notification.findOneAndUpdate(
+          publishedParentFilter,
+          {
+            $set: {
+              ...merged,
+              contentHash: newContentHash,
+              ingestionStatus: 'published',
+              approvalQueueState: 'APPROVED',
+              status: resolvedParentStatus,
+              ...(hasExtendedActiveDeadline ? { isExpired: false, closedAt: null, autoClosedReason: '' } : {}),
+              isVerified: mergedCanVerify,
+              sourceIntegrityVerified: mergedSourceIntegrityVerified,
+              applicationDatesVerified: mergedApplicationDatesVerified,
+              hasSourceIntegrityIssue: !mergedSourceIntegrityVerified,
+              needsOfficialSource: !mergedVerification.hasOfficialEvidence,
+              evidenceClassification: mergedCanVerify
+                ? (mergedVerification.isResultNotice ? 'VERIFIED_OFFICIAL_RESULT' : 'VERIFIED_OFFICIAL_NOTICE')
+                : (parentDoc.evidenceClassification || 'NEEDS_OFFICIAL_SOURCE'),
+              evidenceVerifiedAt: mergedCanVerify ? now : parentDoc.evidenceVerifiedAt || null,
+              verifiedBy: mergedCanVerify ? adminActor : (parentDoc.verifiedBy || ''),
+              hasCorrigendum: false,
+              corrigendumResolved: true,
+              corrigendumSummary: existing.corrigendumSummary || parentDoc.corrigendumSummary || '',
+              manualOverrideLock: true,
+              autoPublished: false,
+              updatedAt: now
+            },
+            $inc: { revisionCount: 1 },
+            $push: { revisionHistory: { $each: [parentRevEntry], $slice: -20 } }
+          },
+          { new: true }
+        );
+
+        if (!updatedParent) {
+          // M-227-2 & M-229-1: Check if parent already received this exact proposal concurrently before rolling back
+          const latestParent = await Notification.findOne({ id: parentDoc.id }).lean().catch(() => null);
+          if (parentAlreadyAppliedCorrigendumProposal(latestParent, existing.id)) {
+            await Notification.findOneAndUpdate(
+              { id: existing.id, corrigendumResolved: { $ne: true } },
+              {
+                $set: {
+                  ingestionStatus: 'merged_corrigendum',
+                  approvalQueueState: 'APPROVED',
+                  corrigendumResolved: true,
+                  mergingClaimedAt: null,
+                  mergingClaimToken: '',
+                  autoPublished: false,
+                  verifiedBy: adminActor,
+                  updatedAt: now
+                }
+              },
+              { new: true }
+            ).catch(() => null);
+            return res.json({
+              success: true,
+              mergedIntoParent: true,
+              recoveredStaleMerge: true,
+              idempotentRecovery: true,
+              parentId: parentDoc.id,
+              proposalId: existing.id,
+              changedFields,
+              message: '✅ Recovered corrigendum approval idempotently after concurrent parent update without duplicating history.',
+              notification: enrichNotificationWithDateStatus(latestParent, today)
+            });
+          }
+
+          // M-229-1: Fenced rollback using exact mergingClaimToken so a stalled older worker can NEVER overwrite a newer live claim
+          const rollbackStatus = staleMerging ? 'update_review_pending' : (existing.ingestionStatus || 'pending_review');
+          await Notification.findOneAndUpdate(
+            {
+              id: existing.id,
+              ingestionStatus: 'merging_corrigendum',
+              mergingClaimToken: claimToken
+            },
+            {
+              $set: {
+                ingestionStatus: rollbackStatus,
+                mergingClaimedAt: null,
+                mergingClaimToken: '',
+                updatedAt: new Date()
+              }
+            }
+          ).catch(() => null);
+          return res.status(409).json({
+            success: false,
+            error: 'CONCURRENT_APPROVAL_CONFLICT',
+            message: 'Parent notification changed concurrently while approving update proposal. Refresh and retry.'
+          });
+        }
+
+        // M-229-1: Fenced archival requiring matching mergingClaimToken; verify matched update & safely retry archival if parent committed proposalId
+        let finalizedProposal = await Notification.findOneAndUpdate(
+          {
+            id: existing.id,
+            ingestionStatus: 'merging_corrigendum',
+            mergingClaimToken: claimToken
+          },
+          {
+            $set: {
+              ingestionStatus: 'merged_corrigendum',
+              approvalQueueState: 'APPROVED',
+              corrigendumResolved: true,
+              mergingClaimedAt: null,
+              mergingClaimToken: '',
+              autoPublished: false,
+              verifiedBy: adminActor,
+              updatedAt: now
+            }
+          },
+          { new: true }
+        );
+        if (!finalizedProposal) {
+          const verifiedParent = await Notification.findOne({ id: parentDoc.id }).lean().catch(() => null);
+          if (parentAlreadyAppliedCorrigendumProposal(verifiedParent, existing.id)) {
+            finalizedProposal = await Notification.findOneAndUpdate(
+              { id: existing.id, corrigendumResolved: { $ne: true } },
+              {
+                $set: {
+                  ingestionStatus: 'merged_corrigendum',
+                  approvalQueueState: 'APPROVED',
+                  corrigendumResolved: true,
+                  mergingClaimedAt: null,
+                  mergingClaimToken: '',
+                  autoPublished: false,
+                  verifiedBy: adminActor,
+                  updatedAt: now
+                }
+              },
+              { new: true }
+            ).catch(() => null);
+          }
+        }
+
+        const parentObj = updatedParent.toObject ? updatedParent.toObject() : updatedParent;
+        return res.json({
+          success: true,
+          mergedIntoParent: true,
+          recoveredStaleMerge: staleMerging,
+          proposalArchived: Boolean(finalizedProposal),
+          parentId: parentDoc.id,
+          proposalId: existing.id,
+          changedFields,
+          message: staleMerging
+            ? '✅ Stale corrigendum approval recovered and safely merged into parent notification (previous values preserved in audit history).'
+            : '✅ Update proposal approved and safely merged into parent notification (previous values preserved in audit history).',
+          notification: enrichNotificationWithDateStatus(parentObj, today)
+        });
+      }
+
+      // C-226-1: Enforce hard-unsafe URL, registered source-domain, and date validation on standalone approval
+      const standaloneValidation = validateRecordForAdminApproval(existing, existing.sourceKey || '');
+      if (!standaloneValidation.ok) {
+        return res.status(standaloneValidation.status).json({
+          success: false,
+          error: standaloneValidation.error,
+          message: standaloneValidation.message,
+          reasons: standaloneValidation.reasons
+        });
+      }
+
       const verification = evaluateNotificationVerificationFlags(
         { ...existing, ingestionStatus: 'published' },
         { allowPromotionEvaluation: true, allowVerifiedDocState: true }
@@ -2039,7 +3004,6 @@ export function registerNotificationAndIngestionRoutes(app, deps) {
           ? existing.evidenceClassification
           : 'NEEDS_OFFICIAL_SOURCE');
 
-      const now = new Date();
       const prevSnap = extractSnapshotValues(existing);
       const revEntry = {
         revisionNo: (existing.revisionCount || 0) + 1,
@@ -2065,9 +3029,15 @@ export function registerNotificationAndIngestionRoutes(app, deps) {
         verifiedAt: canVerifyOnApprove ? now : null
       };
 
+      // H-229-1: Atomic standalone approval filter enforcing strict pending allowlist + optimistic state guards
+      const standaloneGuards = buildAtomicStateGuards(existing);
       const atomicApproveFilter = {
         id: req.params.id,
-        ...buildAtomicStateGuards(existing)
+        ingestionStatus: existing.ingestionStatus,
+        $and: [
+          ...(Array.isArray(standaloneGuards.$and) ? standaloneGuards.$and : []),
+          { ingestionStatus: { $in: ['pending_review', 'update_review_pending'] } }
+        ]
       };
 
       const notif = await Notification.findOneAndUpdate(
@@ -2075,6 +3045,7 @@ export function registerNotificationAndIngestionRoutes(app, deps) {
         {
           $set: {
             ingestionStatus: 'published',
+            approvalQueueState: 'APPROVED',
             status: resolvedStatus,
             isVerified: canVerifyOnApprove,
             sourceIntegrityVerified,
@@ -2124,18 +3095,81 @@ export function registerNotificationAndIngestionRoutes(app, deps) {
       }
       const adminActor = resolveAdminActor(auth);
 
+      const existing = await Notification.findOne({ id: req.params.id }).lean();
+      if (!existing) {
+        if (req.query?.purge === 'true') {
+          await Notification.deleteMany({ id: req.params.id });
+          return res.json({
+            success: true,
+            purged: true,
+            message: `Notification ${req.params.id} permanently purged.`
+          });
+        }
+        return res.status(404).json({ success: false, error: 'NOT_FOUND', message: 'Notification not found' });
+      }
+
+      const now = new Date();
+      const staleCutoff = new Date(now.getTime() - effectiveMergingClaimStaleMs);
+
+      // L-231-1: Protect merged_corrigendum and active merging_corrigendum states from accidental rejection or purge
+      if (existing.ingestionStatus === 'merged_corrigendum') {
+        return res.status(400).json({
+          success: false,
+          error: 'CORRIGENDUM_ALREADY_MERGED',
+          message: 'This corrigendum proposal has already been merged into its parent notification and cannot be rejected.'
+        });
+      }
+
+      const isRejectTargetMerging = existing.ingestionStatus === 'merging_corrigendum';
+      const isRejectTargetStaleMerging = isRejectTargetMerging
+        ? isStaleMergingClaim(existing, now.getTime(), effectiveMergingClaimStaleMs)
+        : false;
+      if (isRejectTargetMerging && !isRejectTargetStaleMerging) {
+        return res.status(409).json({
+          success: false,
+          error: 'CONCURRENT_CORRIGENDUM_APPROVAL',
+          message: 'This update proposal is currently being merged into its parent notification and cannot be rejected.'
+        });
+      }
+
+      // L-231-1: Before rejecting a stale merging_corrigendum (or any corrigendum proposal), verify parent revisionHistory
+      // does not already contain this proposalId — never reject or overwrite a proposal already applied to its parent.
+      const rejectParentId = String(existing.parentNotificationId || '').trim();
+      if (rejectParentId) {
+        const rejectParentDoc = await Notification.findOne({ id: rejectParentId }).lean();
+        if (parentAlreadyAppliedCorrigendumProposal(rejectParentDoc, existing.id)) {
+          await Notification.findOneAndUpdate(
+            { id: existing.id, corrigendumResolved: { $ne: true } },
+            {
+              $set: {
+                ingestionStatus: 'merged_corrigendum',
+                approvalQueueState: 'APPROVED',
+                corrigendumResolved: true,
+                mergingClaimedAt: null,
+                mergingClaimToken: '',
+                autoPublished: false,
+                updatedAt: now
+              }
+            }
+          ).catch(() => null);
+          return res.status(400).json({
+            success: false,
+            error: 'CORRIGENDUM_ALREADY_MERGED',
+            message: 'This corrigendum proposal has already been applied to its parent notification and cannot be rejected.'
+          });
+        }
+      }
+
       if (req.query?.purge === 'true') {
-        await Notification.deleteMany({ id: req.params.id });
+        await Notification.deleteMany({
+          id: req.params.id,
+          ingestionStatus: { $nin: ['merging_corrigendum', 'merged_corrigendum'] }
+        });
         return res.json({
           success: true,
           purged: true,
           message: `Notification ${req.params.id} permanently purged.`
         });
-      }
-
-      const existing = await Notification.findOne({ id: req.params.id }).lean();
-      if (!existing) {
-        return res.status(404).json({ success: false, error: 'NOT_FOUND', message: 'Notification not found' });
       }
 
       // M-202: Server-side idempotency guard — duplicate reject calls never duplicate revisionHistory or quarantineHistory
@@ -2147,7 +3181,6 @@ export function registerNotificationAndIngestionRoutes(app, deps) {
         });
       }
 
-      const now = new Date();
       const rejectedHash = existing.contentHash || computeContentHash(existing);
       // L-R1: Normalize reject reason via sanitizeAuditNote() (string-only, trimmed, 300-char cap, safe default)
       const reason = sanitizeAuditNote(req.body?.reason) || 'Rejected by Admin review';
@@ -2182,13 +3215,27 @@ export function registerNotificationAndIngestionRoutes(app, deps) {
       }
 
       const rev = Number(existing.revisionCount ?? 0);
-      const atomicRejectFilter = {
-        id: req.params.id,
-        ingestionStatus: { $ne: 'rejected' },
-        ...(rev === 0
-          ? { $or: [{ revisionCount: 0 }, { revisionCount: { $exists: false } }] }
-          : { revisionCount: rev })
-      };
+      const revGuard = rev === 0
+        ? { $or: [{ revisionCount: 0 }, { revisionCount: { $exists: false } }] }
+        : { revisionCount: rev };
+
+      // L-231-1: Atomic reject filter strictly excludes rejected, merging_corrigendum, and merged_corrigendum
+      // (only allowing a verified stale unapplied merging_corrigendum to transition cleanly if still stale).
+      const atomicRejectFilter = isRejectTargetStaleMerging
+        ? {
+            id: req.params.id,
+            ingestionStatus: 'merging_corrigendum',
+            corrigendumResolved: { $ne: true },
+            $and: [
+              revGuard,
+              buildStaleMergingCutoffFilter(staleCutoff)
+            ]
+          }
+        : {
+            id: req.params.id,
+            ingestionStatus: { $nin: ['rejected', 'merging_corrigendum', 'merged_corrigendum'] },
+            ...revGuard
+          };
 
       const updatedRejected = await Notification.findOneAndUpdate(
         atomicRejectFilter,
@@ -2198,6 +3245,8 @@ export function registerNotificationAndIngestionRoutes(app, deps) {
             isVerified: false,
             autoPublished: false,
             status: 'inactive',
+            mergingClaimedAt: null,
+            mergingClaimToken: '',
             rejectedAt: now,
             rejectedReason: reason,
             rejectedContentHash: rejectedHash,
@@ -2216,6 +3265,20 @@ export function registerNotificationAndIngestionRoutes(app, deps) {
             success: true,
             alreadyRejected: true,
             message: `Notification ${req.params.id} is already rejected.`
+          });
+        }
+        if (latest?.ingestionStatus === 'merging_corrigendum') {
+          return res.status(409).json({
+            success: false,
+            error: 'CONCURRENT_CORRIGENDUM_APPROVAL',
+            message: 'This update proposal is currently being merged into its parent notification and cannot be rejected.'
+          });
+        }
+        if (latest?.ingestionStatus === 'merged_corrigendum') {
+          return res.status(400).json({
+            success: false,
+            error: 'CORRIGENDUM_ALREADY_MERGED',
+            message: 'This corrigendum proposal has already been merged into its parent notification and cannot be rejected.'
           });
         }
         return res.status(409).json({
@@ -2278,6 +3341,10 @@ export function registerNotificationAndIngestionRoutes(app, deps) {
       let activeJob = null;
       let lockState = null;
 
+      let pendingNewCount = 0;
+      let pendingUpdateProposalCount = 0;
+      let pendingMissingEvidenceCount = 0;
+
       try {
         const publishedFilter = {
           $or: [
@@ -2287,9 +3354,11 @@ export function registerNotificationAndIngestionRoutes(app, deps) {
             { ingestionStatus: '' }
           ]
         };
+        const staleCutoff = new Date(Date.now() - effectiveMergingClaimStaleMs);
+        const pendingFilter = buildPendingQueueFilter(staleCutoff);
         const countPromises = [
           Notification.countDocuments(publishedFilter),
-          Notification.countDocuments({ ingestionStatus: 'pending_review' }),
+          Notification.countDocuments(pendingFilter),
           Notification.countDocuments({ ingestionStatus: 'quarantined' }),
           Notification.countDocuments({ ingestionStatus: 'rejected' }),
           Notification.countDocuments({})
@@ -2304,13 +3373,34 @@ export function registerNotificationAndIngestionRoutes(app, deps) {
 
         // H-1 / M-R1 / L-204: Compute deduplicated published verification breakdown using the shared classifier (never swallow DB failures into zero counts)
         if (typeof Notification.find === 'function') {
-          const pubDocs = await Notification.find(publishedFilter).maxTimeMS(4000).lean();
+          const [pubDocs, pendingDocs] = await Promise.all([
+            Notification.find(publishedFilter).maxTimeMS(4000).lean(),
+            Notification.find(pendingFilter, {
+              id: 1,
+              parentNotificationId: 1,
+              officialPdfUrl: 1,
+              detailsLink: 1,
+              applyLink: 1,
+              sourceIntegrityVerified: 1,
+              needsOfficialSource: 1,
+              hasSourceIntegrityIssue: 1,
+              docVerificationStatus: 1
+            }).maxTimeMS(4000).lean()
+          ]);
           const breakdown = classifyPublishedBreakdown(pubDocs || [], getKolkataToday());
           publishedCount = breakdown.totalPublished;
           verifiedPublishedCount = breakdown.verified;
           reviewNeededPublishedCount = breakdown.reviewNeeded;
           closedPublishedCount = breakdown.closed;
           publishedDiagnostics = breakdown.diagnostics;
+
+          const pendArr = Array.isArray(pendingDocs) ? pendingDocs : [];
+          pendingUpdateProposalCount = pendArr.filter((d) => Boolean(String(d?.parentNotificationId || '').trim())).length;
+          pendingNewCount = Math.max(0, pendArr.length - pendingUpdateProposalCount);
+          pendingMissingEvidenceCount = pendArr.filter((d) => {
+            const hasPdf = Boolean(String(d?.officialPdfUrl || '').trim()) || /\.pdf(?:$|\?)/i.test(String(d?.detailsLink || ''));
+            return !hasPdf || d?.needsOfficialSource === true || d?.hasSourceIntegrityIssue === true;
+          }).length;
         }
       } catch (_dbQueryErr) {
         return res.status(503).json({
@@ -2328,20 +3418,45 @@ export function registerNotificationAndIngestionRoutes(app, deps) {
           sourceKey: 1,
           sourceName: 1,
           category: 1,
+          coverageTier: 1,
+          districtId: 1,
+          url: 1,
+          homepage: 1,
+          enabled: 1,
           lastAttemptAt: 1,
           lastSuccessAt: 1,
           lastFailureAt: 1,
           lastStatus: 1,
+          lastError: 1,
+          lastFailureCode: 1,
+          lastHttpStatus: 1,
           lastDurationMs: 1,
           lastItemsExtracted: 1,
           lastInserted: 1,
           lastUpdated: 1,
+          lastDuplicatesSkipped: 1,
           lastQuarantined: 1,
+          lastInvalidDateCount: 1,
           consecutiveFailures: 1,
           totalRuns: 1,
           totalSuccesses: 1,
-          totalFailures: 1
+          totalFailures: 1,
+          recentRuns: 1
         }).sort({ sourceKey: 1 }).lean();
+      }
+
+      const persistedByKey = new Map();
+      for (const sh of (persistentSourceHealth || [])) {
+        if (sh?.sourceKey) persistedByKey.set(sh.sourceKey, sh);
+      }
+      const mergedSourceHealth = ALL_INGESTION_SOURCES.map((cfg) =>
+        buildSourceHealthCardView(cfg, persistedByKey.get(cfg.key))
+      );
+      // Include any extra persisted legacy/custom source keys not in ALL_INGESTION_SOURCES
+      for (const [key, doc] of persistedByKey.entries()) {
+        if (!findRegisteredSourceByKey(key)) {
+          mergedSourceHealth.push(buildSourceHealthCardView(null, doc));
+        }
       }
 
       if (IngestionRunLog) {
@@ -2371,16 +3486,136 @@ export function registerNotificationAndIngestionRoutes(app, deps) {
         }
       }
 
+      // Fail-closed opt-in scheduler check (must explicitly set ENABLE_IN_PROCESS_SCHEDULER=true)
+      const schedulerEnabled =
+        String(env.ENABLE_IN_PROCESS_SCHEDULER || '').trim().toLowerCase() === 'true' &&
+        String(env.INGESTION_SCHEDULER_DISABLED || '').trim().toLowerCase() !== 'true';
+      const intervalHours = resolveSchedulerIntervalHours(env);
+      const intervalMs = intervalHours * 60 * 60 * 1000;
+      const lastAutomaticUpdateAt =
+        latestRuns[0]?.completedAt ||
+        latestRuns[0]?.startedAt ||
+        memoryStatus.lastRunAt ||
+        null;
+      const nextScheduledUpdateAt = schedulerEnabled
+        ? new Date((lastAutomaticUpdateAt ? new Date(lastAutomaticUpdateAt).getTime() : Date.now()) + intervalMs).toISOString()
+        : null;
+
+      const enabledCards = mergedSourceHealth.filter((c) => c.enabled);
+      const successfulSourcesCount = enabledCards.filter((c) => c.lastStatus === 'ok').length;
+      const neverRunSourcesCount = enabledCards.filter((c) => c.lastStatus === 'never_run').length;
+      const failedOrTimeoutSourcesCount = enabledCards.filter((c) => c.lastStatus !== 'ok' && c.lastStatus !== 'never_run').length;
+      const disabledSourcesCount = mergedSourceHealth.filter((c) => !c.enabled).length;
+      const district38Cards = mergedSourceHealth.filter((c) => c.coverageTier === 'tn_district_38');
+      const district38VerifiedHealthyCount = district38Cards.filter((c) => c.lastStatus === 'ok').length;
+      const duplicateRecordsDetected = latestRuns.length > 0
+        ? latestRuns.reduce((sum, r) => sum + Number(r?.duplicatesSkipped || 0), 0)
+        : mergedSourceHealth.reduce((sum, s) => sum + Number(s?.lastDuplicatesSkipped || 0), 0);
+
+      // Build Duplicate Detection Report & Recent Admin Approval History (Section 7)
+      const duplicateReport = {
+        totalDuplicatesPrevented: duplicateRecordsDetected,
+        rejectedMemoryCount: rejectedCount,
+        bySource: mergedSourceHealth
+          .filter((s) => Number(s.lastDuplicatesSkipped || 0) > 0)
+          .map((s) => ({
+            sourceKey: s.sourceKey,
+            sourceName: s.sourceName,
+            duplicatesSkipped: Number(s.lastDuplicatesSkipped || 0),
+            lastCheckedAt: s.lastAttemptAt || null
+          }))
+          .slice(0, 20)
+      };
+
+      let recentApprovalHistory = [];
+      try {
+        if (typeof Notification.find === 'function') {
+          const auditedDocs = await Notification.find(
+            {
+              $or: [
+                { revisionCount: { $gt: 0 } },
+                { 'revisionHistory.0': { $exists: true } }
+              ]
+            },
+            { id: 1, service: 1, sourceKey: 1, ingestionStatus: 1, revisionHistory: 1, updatedAt: 1 }
+          )
+            .sort({ updatedAt: -1 })
+            .limit(30)
+            .maxTimeMS(3000)
+            .lean();
+          const ADMIN_AUDIT_TYPES = new Set([
+            'manual_approve',
+            'admin_corrigendum_approved',
+            'manual_reject',
+            'quarantine_remediated_to_pending_review',
+            'admin_evidence_update'
+          ]);
+          const flattened = [];
+          for (const doc of (auditedDocs || [])) {
+            for (const rev of (Array.isArray(doc?.revisionHistory) ? doc.revisionHistory : [])) {
+              if (!ADMIN_AUDIT_TYPES.has(rev?.changeType)) continue;
+              flattened.push({
+                notificationId: doc.id,
+                service: doc.service || doc.id,
+                sourceKey: doc.sourceKey || '',
+                ingestionStatus: doc.ingestionStatus || 'published',
+                changeType: rev.changeType,
+                actor: rev.actor || rev.verifiedBy || 'admin',
+                at: rev.revisedAt || doc.updatedAt || null,
+                summary: String(rev.summary || '').slice(0, 220),
+                changedFields: Array.isArray(rev.changedFields) ? rev.changedFields : []
+              });
+            }
+          }
+          flattened.sort((a, b) => new Date(b.at || 0).getTime() - new Date(a.at || 0).getTime());
+          recentApprovalHistory = flattened.slice(0, 15);
+        }
+      } catch (_) {
+        recentApprovalHistory = [];
+      }
+
+      const masterFeedAutoSyncDisabled =
+        String(env.DISABLE_MASTER_FEED_AUTO_SYNC || '').trim().toLowerCase() === 'true' ||
+        String(env.ENABLE_MASTER_FEED_AUTO_SYNC || '').trim().toLowerCase() !== 'true';
+
       res.json({
         status: 'ok',
         safetyFlags: {
-          autoPublishEnabled: String(env.AUTO_PUBLISH_ENABLED || '').trim().toLowerCase() === 'true',
-          autoPublishResults: String(env.AUTO_PUBLISH_RESULTS || '').trim().toLowerCase() === 'true'
+          autoPublishEnabled: false,
+          autoPublishResults: false,
+          autoPublishHardLockedOff: true,
+          masterFeedAutoSyncDisabled
         },
+        scheduler: {
+          enabled: schedulerEnabled,
+          intervalHours,
+          intervalMs,
+          lastAutomaticUpdateAt,
+          nextScheduledUpdateAt
+        },
+        dashboardSummary: {
+          totalSourcesRegistered: mergedSourceHealth.length,
+          totalSourcesMonitored: enabledCards.length,
+          disabledSourcesCount,
+          nationalStateSourcesCount: OFFICIAL_EXAM_SOURCES.length,
+          nationalStateEnabledCount: OFFICIAL_EXAM_SOURCES.filter((s) => s.enabled).length,
+          district38SourcesCount: TN_38_DISTRICT_SOURCES.length,
+          district38VerifiedHealthyCount,
+          successfulSources: successfulSourcesCount,
+          failedOrTimeoutSources: failedOrTimeoutSourcesCount,
+          neverRunSources: neverRunSourcesCount,
+          newlyDetectedNotifications: pendingNewCount,
+          updatedNotificationsAwaitingApproval: pendingUpdateProposalCount,
+          pendingAdminApprovals: pendingCount,
+          duplicateRecordsDetected,
+          missingEvidenceCount: reviewNeededPublishedCount + quarantinedCount + pendingMissingEvidenceCount
+        },
+        duplicateReport,
+        recentApprovalHistory,
         diagnostics: memoryStatus,
         lockState,
         activeJob,
-        sourceHealth: persistentSourceHealth,
+        sourceHealth: mergedSourceHealth,
         recentRuns: latestRuns,
         counts: {
           published: publishedCount,
@@ -2396,6 +3631,191 @@ export function registerNotificationAndIngestionRoutes(app, deps) {
       });
     } catch (err) {
       res.status(500).json({ success: false, error: 'STATUS_ERROR' });
+    }
+  });
+
+  // 11B. Per-Source Detailed Health, Failure History & Discovered/Pending Notifications (Admin Only)
+  app.get('/api/notifications/source-health/:sourceKey', async (req, res) => {
+    try {
+      const auth = resolveAuthContext(req);
+      if (!auth.isAdmin) {
+        return res.status(403).json({
+          success: false,
+          error: 'FORBIDDEN',
+          message: 'Admin authorization is required to inspect source health details.'
+        });
+      }
+
+      const rawKey = String(req.params?.sourceKey || '').trim();
+      if (!rawKey || !/^[a-z0-9_]+$/i.test(rawKey)) {
+        return res.status(400).json({
+          success: false,
+          error: 'INVALID_SOURCE_KEY',
+          message: 'A valid sourceKey is required.'
+        });
+      }
+
+      if (!isDbReady()) {
+        return res.status(503).json({
+          success: false,
+          error: 'DATABASE_UNAVAILABLE',
+          message: 'Database is currently unavailable.'
+        });
+      }
+
+      const sourceCfg = findRegisteredSourceByKey(rawKey);
+      const healthDoc = IngestionSourceHealth
+        ? await IngestionSourceHealth.findOne({ sourceKey: rawKey }, { _id: 0 }).lean()
+        : null;
+
+      if (!sourceCfg && !healthDoc) {
+        return res.status(404).json({
+          success: false,
+          error: 'SOURCE_NOT_FOUND',
+          message: `Source '${rawKey}' is not registered.`
+        });
+      }
+
+      const today = getKolkataToday();
+      const sourceNotifications = typeof Notification.find === 'function'
+        ? await Notification.find({ sourceKey: rawKey })
+            .sort({ updatedAt: -1, _id: -1 })
+            .limit(40)
+            .maxTimeMS(4000)
+            .lean()
+        : [];
+
+      const enriched = (sourceNotifications || []).map((n) => {
+        const base = enrichNotificationWithDateStatus(n, today);
+        const isUpdateProposal = Boolean(String(n?.parentNotificationId || '').trim());
+        return {
+          ...base,
+          approvalQueueState: n?.approvalQueueState || (isUpdateProposal ? 'UPDATE_REVIEW_PENDING' : (n.ingestionStatus === 'pending_review' ? 'PENDING' : '')),
+          fieldDiffs: isUpdateProposal ? buildPendingFieldDiffs(n) : []
+        };
+      });
+      const pendingNotifications = enriched.filter((n) => n.ingestionStatus === 'pending_review' || n.ingestionStatus === 'update_review_pending');
+      const quarantinedNotifications = enriched.filter((n) => n.ingestionStatus === 'quarantined');
+      const publishedNotifications = enriched.filter(
+        (n) => !n.ingestionStatus || n.ingestionStatus === 'published'
+      );
+      const allowedHosts = getAllowedHostsForSource(rawKey);
+      const healthCard = buildSourceHealthCardView(sourceCfg, healthDoc);
+
+      return res.json({
+        success: true,
+        source: {
+          ...healthCard,
+          expectedFields: sourceCfg?.expectedFields || [],
+          parserType: sourceCfg?.parserType || '',
+          allowedNoticeHosts: Array.from(allowedHosts.noticeHosts || []),
+          allowedApplyHosts: Array.from(allowedHosts.applyHosts || [])
+        },
+        counts: {
+          totalDiscovered: enriched.length,
+          published: publishedNotifications.length,
+          pending: pendingNotifications.length,
+          quarantined: quarantinedNotifications.length,
+          updatedAwaitingApproval: pendingNotifications.filter((n) => Boolean(String(n.parentNotificationId || '').trim())).length
+        },
+        discoveredNotifications: enriched.slice(0, 25),
+        pendingNotifications
+      });
+    } catch (err) {
+      return res.status(500).json({ success: false, error: 'SOURCE_HEALTH_DETAIL_ERROR' });
+    }
+  });
+
+  // 11C. Manual Single-Source Retry Endpoint (Admin Only — strictly enforces AUTO_PUBLISH_ENABLED=false)
+  const sourceRetryTimestamps = new Map();
+  app.post('/api/notifications/source-health/:sourceKey/retry', async (req, res) => {
+    try {
+      const auth = resolveAuthContext(req);
+      if (!auth.isAdmin) {
+        return res.status(403).json({
+          success: false,
+          error: 'FORBIDDEN',
+          message: 'Admin authorization is required to retry a source.'
+        });
+      }
+
+      const rawKey = String(req.params?.sourceKey || '').trim();
+      const sourceCfg = rawKey ? findRegisteredSourceByKey(rawKey) : null;
+      if (!sourceCfg) {
+        return res.status(404).json({
+          success: false,
+          error: 'SOURCE_NOT_FOUND',
+          message: `Unknown sourceKey '${rawKey}'.`
+        });
+      }
+      if (sourceCfg.enabled === false) {
+        return res.status(400).json({
+          success: false,
+          error: 'SOURCE_DISABLED',
+          message: sourceCfg.requiresCaptcha
+            ? `Source '${rawKey}' is disabled because the official portal enforces interactive CAPTCHA.`
+            : `Source '${rawKey}' is currently disabled in source configuration.`
+        });
+      }
+
+      // Bounded per-source retry rate guard (max 10 manual retries per minute per sourceKey, with stale bucket pruning)
+      const nowMs = Date.now();
+      for (const [k, stamps] of sourceRetryTimestamps.entries()) {
+        const active = stamps.filter((ts) => nowMs - ts < 60 * 1000);
+        if (active.length === 0) sourceRetryTimestamps.delete(k);
+        else sourceRetryTimestamps.set(k, active);
+      }
+      const recentWindow = (sourceRetryTimestamps.get(rawKey) || []).filter((ts) => nowMs - ts < 60 * 1000);
+      if (recentWindow.length >= 10) {
+        return res.status(429).json({
+          success: false,
+          error: 'RATE_LIMITED',
+          message: `Too many retry requests for '${rawKey}'. Please wait a minute and retry.`
+        });
+      }
+      recentWindow.push(nowMs);
+      sourceRetryTimestamps.set(rawKey, recentWindow);
+
+      const safeRetryEnv = buildEnforcedNoAutoPublishEnv(env);
+
+      const summary = await ingestionRunner(Notification, {
+        sourceKey: sourceCfg.key,
+        maxSources: 1,
+        dryRun: false,
+        triggerType: 'manual_source_retry',
+        env: safeRetryEnv,
+        models: {
+          IngestionJob,
+          IngestionLock,
+          IngestionSourceHealth,
+          IngestionRunLog,
+          mongooseConnection
+        }
+      });
+
+      const updatedHealthDoc = IngestionSourceHealth
+        ? await IngestionSourceHealth.findOne({ sourceKey: sourceCfg.key }, { _id: 0 }).lean()
+        : null;
+
+      return res.json({
+        success: true,
+        sourceKey: sourceCfg.key,
+        message: summary.sourcesSucceeded > 0
+          ? `✅ Source '${sourceCfg.key}' retried successfully (new items placed in Admin Pending Review).`
+          : `⚠️ Source '${sourceCfg.key}' retry completed with failure: ${summary.errors?.[0] || 'Check source health details.'}`,
+        sourceHealth: buildSourceHealthCardView(sourceCfg, updatedHealthDoc),
+        summary
+      });
+    } catch (err) {
+      if (err.code === 'CONCURRENT_INGESTION_LOCKED' || err.message === 'INGESTION_IN_PROGRESS') {
+        return res.status(409).json({
+          success: false,
+          error: 'CONFLICT',
+          code: 'INGESTION_IN_PROGRESS',
+          message: 'Another ingestion job is currently running. Retry after it completes.'
+        });
+      }
+      return res.status(500).json({ success: false, error: 'SOURCE_RETRY_ERROR', message: err.message });
     }
   });
 

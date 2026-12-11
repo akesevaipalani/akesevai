@@ -61,7 +61,7 @@ export async function scrapeLicNotifications(sourceConfig, options = {}) {
   const url = sourceConfig.url;
   const res = await safeFetchHtml(url, withSourceKey(sourceConfig, options, 'lic_careers'));
   if (!res.ok) {
-    return { success: false, source: sourceConfig.key, error: res.error, items: [] };
+    return { success: false, source: sourceConfig.key, status: res.status, failureCode: res.failureCode, error: res.error, items: [] };
   }
 
   const $ = cheerio.load(res.html);
@@ -121,7 +121,7 @@ export async function scrapeNiaclNotifications(sourceConfig, options = {}) {
   const url = sourceConfig.url;
   const res = await safeFetchHtml(url, withSourceKey(sourceConfig, options, 'niacl_careers'));
   if (!res.ok) {
-    return { success: false, source: sourceConfig.key, error: res.error, items: [] };
+    return { success: false, source: sourceConfig.key, status: res.status, failureCode: res.failureCode, error: res.error, items: [] };
   }
 
   const $ = cheerio.load(res.html);
@@ -178,7 +178,7 @@ export async function scrapeBelNotifications(sourceConfig, options = {}) {
   const url = sourceConfig.url;
   const res = await safeFetchHtml(url, withSourceKey(sourceConfig, options, 'bel_psu'));
   if (!res.ok) {
-    return { success: false, source: sourceConfig.key, error: res.error, items: [] };
+    return { success: false, source: sourceConfig.key, status: res.status, failureCode: res.failureCode, error: res.error, items: [] };
   }
 
   const $ = cheerio.load(res.html);
@@ -241,7 +241,7 @@ export async function scrapeBhelNotifications(sourceConfig, options = {}) {
   const url = sourceConfig.url;
   const res = await safeFetchHtml(url, withSourceKey(sourceConfig, options, 'bhel_psu'));
   if (!res.ok) {
-    return { success: false, source: sourceConfig.key, error: res.error, items: [] };
+    return { success: false, source: sourceConfig.key, status: res.status, failureCode: res.failureCode, error: res.error, items: [] };
   }
 
   const $ = cheerio.load(res.html);

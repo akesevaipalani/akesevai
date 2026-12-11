@@ -57,7 +57,7 @@ export async function scrapeIbpsNotifications(sourceConfig, options = {}) {
   const url = sourceConfig.url;
   const res = await safeFetchHtml(url, withSourceKey(sourceConfig, options, 'ibps'));
   if (!res.ok) {
-    return { success: false, source: sourceConfig.key, error: res.error, items: [] };
+    return { success: false, source: sourceConfig.key, status: res.status, failureCode: res.failureCode, error: res.error, items: [] };
   }
 
   const $ = cheerio.load(res.html);
@@ -119,7 +119,7 @@ export async function scrapeSbiNotifications(sourceConfig, options = {}) {
   const url = sourceConfig.url;
   const res = await safeFetchHtml(url, withSourceKey(sourceConfig, options, 'sbi_careers'));
   if (!res.ok) {
-    return { success: false, source: sourceConfig.key, error: res.error, items: [] };
+    return { success: false, source: sourceConfig.key, status: res.status, failureCode: res.failureCode, error: res.error, items: [] };
   }
 
   const $ = cheerio.load(res.html);
@@ -220,7 +220,7 @@ export async function scrapeRbiNotifications(sourceConfig, options = {}) {
   const url = sourceConfig.url;
   const res = await safeFetchHtml(url, withSourceKey(sourceConfig, options, 'rbi_vacancies'));
   if (!res.ok) {
-    return { success: false, source: sourceConfig.key, error: res.error, items: [] };
+    return { success: false, source: sourceConfig.key, status: res.status, failureCode: res.failureCode, error: res.error, items: [] };
   }
 
   const $ = cheerio.load(res.html);

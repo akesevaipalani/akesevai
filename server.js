@@ -18,6 +18,9 @@ import {
   runAllIngestionJobs
 } from './server/ingestion/ingestionManager.js';
 import {
+  resolveSchedulerIntervalHours
+} from './server/ingestion/sourcesConfig.js';
+import {
   evaluateNotificationVerificationFlags
 } from './server/ingestion/trustScoringEngine.js';
 import {
@@ -354,7 +357,16 @@ const notificationSchema = new mongoose.Schema({
   hasCorrigendum: { type: Boolean, default: false },
   corrigendumSummary: { type: String, default: '' },
   corrigendumDetectedAt: { type: Date, default: null },
+  corrigendumResolved: { type: Boolean, default: false },
+  mergingClaimedAt: { type: Date, default: null },
+  mergingClaimToken: { type: String, default: '' },
+  approvalQueueState: { type: String, default: '' }, // 'PENDING' | 'UPDATE_REVIEW_PENDING' | 'QUARANTINED' | 'APPROVED' | 'REJECTED'
   parentNotificationId: { type: String, default: '' },
+  changedFields: { type: [String], default: [] },
+  previousValuesSnapshot: { type: Object, default: null },
+  proposedFields: { type: Object, default: null },
+  closedAt: { type: Date, default: null },
+  autoClosedReason: { type: String, default: '' },
   revisionCount: { type: Number, default: 0 },
   revisionHistory: { type: [Object], default: [] },
   rejectedAt: { type: Date, default: null },
@@ -414,18 +426,25 @@ const ingestionSourceHealthSchema = new mongoose.Schema({
   sourceKey: { type: String, required: true, unique: true, index: true },
   sourceName: { type: String, default: '' },
   category: { type: String, default: '' },
+  coverageTier: { type: String, default: 'national_state' },
+  districtId: { type: String, default: '' },
   url: { type: String, default: '' },
+  homepage: { type: String, default: '' },
   enabled: { type: Boolean, default: true },
   lastAttemptAt: { type: Date, default: null },
   lastSuccessAt: { type: Date, default: null, index: true },
   lastFailureAt: { type: Date, default: null },
   lastStatus: { type: String, default: 'never_run' },
   lastError: { type: String, default: '' },
+  lastFailureCode: { type: String, default: '' },
+  lastHttpStatus: { type: Number, default: null },
   lastDurationMs: { type: Number, default: 0 },
   lastItemsExtracted: { type: Number, default: 0 },
   lastInserted: { type: Number, default: 0 },
   lastUpdated: { type: Number, default: 0 },
+  lastDuplicatesSkipped: { type: Number, default: 0 },
   lastQuarantined: { type: Number, default: 0 },
+  lastInvalidDateCount: { type: Number, default: 0 },
   lastRunId: { type: String, default: '' },
   lastJobId: { type: String, default: '' },
   lastCountedJobId: { type: String, default: '' },
@@ -1624,44 +1643,33 @@ export const buildMasterFeedSyncOps = (
     .filter((notif) => !isArchivedMasterFeedRecord(notif))
     .filter((notif) => !shouldDeleteExpiredExamNotification(notif, kolkataToday))
     .map((notif) => {
-      const targetIngestionStatus = notif.ingestionStatus || 'published';
+      // STRICT NO-AUTO-PUBLISH POLICY: Legacy master feed sync NEVER publishes or auto-verifies directly;
+      // newly synced items enter Admin Pending Review for explicit Admin approval.
+      const targetIngestionStatus = 'pending_review';
       const verification = evaluateNotificationVerificationFlags({
         ...notif,
         ingestionStatus: targetIngestionStatus
       });
-      const sourceIntegrityVerified = Boolean(
-        verification.sourceIntegrityVerified &&
-        notif.sourceIntegrityVerified === true
-      );
-      const applicationDatesVerified = Boolean(
-        sourceIntegrityVerified &&
-        verification.applicationDatesVerified &&
-        notif.applicationDatesVerified === true
-      );
-      const canVerify = verification.isResultNotice
-        ? Boolean(sourceIntegrityVerified)
-        : Boolean(sourceIntegrityVerified && applicationDatesVerified);
-      const resolvedStatus = canVerify
-        ? (notif.status === 'under_review' ? 'active' : (notif.status || 'active'))
-        : (notif.status === 'closed' || notif.status === 'expired' ? notif.status : 'under_review');
 
       return {
         updateOne: {
           filter: { id: notif.id },
           update: {
-            $set: {
+            $setOnInsert: {
               ...notif,
-              status: resolvedStatus,
+              status: 'under_review',
               ingestionStatus: targetIngestionStatus,
+              approvalQueueState: 'PENDING',
               ingestionSource: notif.ingestionSource || 'verified_master_feed',
-              isVerified: canVerify,
-              sourceIntegrityVerified,
-              applicationDatesVerified,
-              hasSourceIntegrityIssue: !sourceIntegrityVerified,
+              autoPublished: false,
+              isVerified: false,
+              sourceIntegrityVerified: false,
+              applicationDatesVerified: false,
+              hasSourceIntegrityIssue: !verification.sourceIntegrityVerified,
               needsOfficialSource: !verification.hasOfficialEvidence,
-              evidenceClassification: !sourceIntegrityVerified
+              evidenceClassification: !verification.sourceIntegrityVerified
                 ? (notif.evidenceClassification || 'NEEDS_OFFICIAL_SOURCE')
-                : (notif.evidenceClassification || (verification.isResultNotice ? 'VERIFIED_OFFICIAL_RESULT' : 'VERIFIED_OFFICIAL_NOTICE')),
+                : 'PENDING_ADMIN_REVIEW',
               updatedAt: new Date()
             }
           },
@@ -1679,7 +1687,7 @@ const syncAllVerifiedNotificationsFeed = async () => {
           { manualOverrideLock: true },
           { hasCorrigendum: true },
           { ingestionSource: 'manual_admin' },
-          { ingestionStatus: { $in: ['rejected', 'quarantined'] } }
+          { ingestionStatus: { $in: ['published', 'pending_review', 'update_review_pending', 'merging_corrigendum', 'rejected', 'quarantined', 'merged_corrigendum'] } }
         ]
       },
       { id: 1 }
@@ -1688,16 +1696,46 @@ const syncAllVerifiedNotificationsFeed = async () => {
     const kolkataToday = getKolkataToday();
 
     const ops = buildMasterFeedSyncOps(VERIFIED_ALL_EXAM_NOTIFICATIONS, protectedIds, kolkataToday);
+    let newlyQueuedPendingCount = 0;
     if (ops.length > 0) {
-      await Notification.bulkWrite(ops);
+      const bulkRes = await Notification.bulkWrite(ops);
+      newlyQueuedPendingCount = Number(bulkRes?.upsertedCount ?? bulkRes?.nUpserted ?? 0);
     }
+    return {
+      newlyQueuedPendingCount,
+      attemptedCount: ops.length,
+      skippedProtectedCount: protectedIds.size,
+      autoPublishedCount: 0
+    };
   } catch (err) {
     console.error('Notification bulk sync error:', err.message);
+    return {
+      newlyQueuedPendingCount: 0,
+      attemptedCount: 0,
+      skippedProtectedCount: 0,
+      autoPublishedCount: 0,
+      error: err.message
+    };
   }
 };
 
-const isMasterFeedAutoSyncDisabled = (env = process.env) =>
-  String((env || process.env).DISABLE_MASTER_FEED_AUTO_SYNC || '').trim().toLowerCase() === 'true';
+// Fail-closed: Master Feed Auto-Sync is DISABLED by default unless explicitly opted in AND not disabled
+const isMasterFeedAutoSyncDisabled = (env = process.env) => {
+  const safeEnv = env || process.env;
+  if (String(safeEnv.DISABLE_MASTER_FEED_AUTO_SYNC || '').trim().toLowerCase() === 'true') {
+    return true;
+  }
+  return String(safeEnv.ENABLE_MASTER_FEED_AUTO_SYNC || '').trim().toLowerCase() !== 'true';
+};
+
+// Fail-closed: In-process scheduler is DISABLED by default until explicitly activated with ENABLE_IN_PROCESS_SCHEDULER=true
+const isInProcessSchedulerEnabled = (env = process.env) => {
+  const safeEnv = env || process.env;
+  return (
+    String(safeEnv.ENABLE_IN_PROCESS_SCHEDULER || '').trim().toLowerCase() === 'true' &&
+    String(safeEnv.INGESTION_SCHEDULER_DISABLED || '').trim().toLowerCase() !== 'true'
+  );
+};
 
 const isStartupJobRecoveryDisabled = (env = process.env) =>
   String((env || process.env).DISABLE_STARTUP_JOB_RECOVERY || '').trim().toLowerCase() === 'true';
@@ -1767,7 +1805,7 @@ const buildHealthStatusPayload = ({
       allowed: schedulerGate.allowed,
       reason: schedulerGate.reason || 'ALLOWED',
       purgeEnabled: safeEnv.ENABLE_EXPIRED_EXAM_PURGE === 'true',
-      schedulerEnabled: safeEnv.ENABLE_IN_PROCESS_SCHEDULER !== 'false'
+      schedulerEnabled: isInProcessSchedulerEnabled(safeEnv)
     },
     masterFeedAutoSyncDisabled: isMasterFeedAutoSyncDisabled(safeEnv),
     startupJobRecoveryDisabled: isStartupJobRecoveryDisabled(safeEnv),
@@ -5062,7 +5100,11 @@ const registerMasterFeedAutoSyncInterval = ({
   }, intervalMs);
 };
 
+let isServerShuttingDown = false;
+let activeConnectRetryTimer = null;
+
 const connectWithRetry = async () => {
+  if (isServerShuttingDown) return;
   try {
     // 1. Mandatory Pre-Connection Database & Environment Isolation Validation
     validateDatabaseEnvironmentIsolation({
@@ -5076,6 +5118,8 @@ const connectWithRetry = async () => {
       socketTimeoutMS: 45000,
       autoIndex: true
     });
+
+    if (isServerShuttingDown) return;
 
     const actualConnectedDb = mongoose.connection.db?.databaseName || mongoose.connection.name;
     const resolvedAppEnv = resolveAppEnvironment(process.env);
@@ -5093,9 +5137,13 @@ const connectWithRetry = async () => {
 
     await runStartupPostConnectHooks();
   } catch (err) {
+    if (isServerShuttingDown) return;
     console.warn(`⚠️ MongoDB Atlas Cloud Connection Warning: ${err.message}`);
     console.warn(`🔄 Retrying MongoDB Atlas connection in 3 seconds...`);
-    setTimeout(connectWithRetry, 3000);
+    activeConnectRetryTimer = setTimeout(() => {
+      activeConnectRetryTimer = null;
+      connectWithRetry();
+    }, 3000);
   }
 };
 
@@ -5109,12 +5157,16 @@ const createDurableSchedulerTick = (deps = {}) => {
     getMongooseConnection = () => mongoose.connection,
     ingestionRunner = runAllIngestionJobs,
     recoverJobs = recoverStaleIngestionJobs,
+    isShuttingDown = () => false,
     env = process.env,
     defaultMaxSources = 3
   } = deps;
 
   return async (triggerType = 'in_process_interval', tickOptions = {}) => {
-    if (env.INGESTION_SCHEDULER_DISABLED === 'true') {
+    if (typeof isShuttingDown === 'function' && isShuttingDown()) {
+      return { ran: false, reason: 'SERVER_SHUTTING_DOWN' };
+    }
+    if (!isInProcessSchedulerEnabled(env) && tickOptions?.forceRun !== true) {
       return { ran: false, reason: 'SCHEDULER_DISABLED' };
     }
     const conn = typeof getMongooseConnection === 'function' ? getMongooseConnection() : getMongooseConnection;
@@ -5160,8 +5212,9 @@ const createDurableSchedulerTick = (deps = {}) => {
       const latestRun = IngestionRunLogModel
         ? await IngestionRunLogModel.findOne({}, { completedAt: 1 }).sort({ completedAt: -1 }).lean()
         : null;
-      const fourHoursMs = 4 * 60 * 60 * 1000;
-      const isStale = !latestRun?.completedAt || (Date.now() - new Date(latestRun.completedAt).getTime()) >= fourHoursMs;
+      const intervalHours = resolveSchedulerIntervalHours(env);
+      const pollIntervalMs = intervalHours * 60 * 60 * 1000;
+      const isStale = !latestRun?.completedAt || (Date.now() - new Date(latestRun.completedAt).getTime()) >= pollIntervalMs;
 
       if (pendingRecoveries === 0 && !isStale) {
         return {
@@ -5170,30 +5223,68 @@ const createDurableSchedulerTick = (deps = {}) => {
           pendingCount: 0,
           retryPendingCount: 0,
           pendingRecoveries: 0,
-          isStale: false
-        }; // Skip unnecessary catch-up if queue is empty and recent run completed cleanly within 4 hours
+          isStale: false,
+          intervalHours
+        }; // Skip unnecessary catch-up if queue is empty and recent run completed cleanly within interval
       }
 
       const parsedBatch = parseInt(String(tickOptions.maxSources || env.INGESTION_SCHEDULER_MAX_SOURCES || defaultMaxSources), 10);
       const batchLimit = Number.isFinite(parsedBatch) && parsedBatch > 0 ? Math.min(parsedBatch, 10) : 3;
+      const maxBatches = Number.isFinite(Number(tickOptions.maxBatches)) && Number(tickOptions.maxBatches) > 0
+        ? Math.min(Math.floor(Number(tickOptions.maxBatches)), 25)
+        : 20;
+      const includeDistricts = tickOptions.includeDistricts !== undefined
+        ? Boolean(tickOptions.includeDistricts)
+        : String(env.ENABLE_DISTRICT_38_INGESTION || '').trim().toLowerCase() === 'true';
 
-      console.log(`🤖 [Scheduler]: Running durable ingestion tick (pending=${pendingCount}, retry_pending=${retryPendingCount}, stale=${isStale}, maxSources=${batchLimit}, dryRun=${isDryRunTick})...`);
-      const summary = await ingestionRunner(NotificationModel, {
-        triggerType: pendingRecoveries > 0 ? 'startup_recovery' : triggerType,
-        dryRun: isDryRunTick,
-        maxSources: batchLimit,
-        env,
-        models: {
-          IngestionJob: IngestionJobModel,
-          IngestionLock: IngestionLockModel,
-          IngestionSourceHealth: IngestionSourceHealthModel,
-          IngestionRunLog: IngestionRunLogModel,
-          mongooseConnection: conn
+      // STRICT NO-AUTO-PUBLISH POLICY: Scheduler NEVER allows auto-publishing
+      const safeSchedulerEnv = {
+        ...env,
+        AUTO_PUBLISH_ENABLED: 'false',
+        AUTO_PUBLISH_RESULTS: 'false'
+      };
+
+      console.log(`🤖 [Scheduler]: Running durable ingestion cycle (interval=${intervalHours}h, pending=${pendingCount}, retry_pending=${retryPendingCount}, stale=${isStale}, batch=${batchLimit}, includeDistricts=${includeDistricts}, dryRun=${isDryRunTick})...`);
+
+      let summary = null;
+      let batchesExecuted = 0;
+      let nextOffset = 0;
+      let stoppedForShutdown = false;
+      while (batchesExecuted < maxBatches) {
+        if (typeof isShuttingDown === 'function' && isShuttingDown()) {
+          stoppedForShutdown = true;
+          break;
         }
-      });
-      console.log(`🤖 [Scheduler]: Ingestion completed: ${summary.newRecordsInserted} new inserted, ${summary.duplicatesSkipped} duplicates skipped.`);
+        batchesExecuted += 1;
+        summary = await ingestionRunner(NotificationModel, {
+          triggerType: pendingRecoveries > 0 && batchesExecuted === 1 ? 'startup_recovery' : triggerType,
+          dryRun: isDryRunTick,
+          includeDistricts,
+          sourceOffset: isDryRunTick ? nextOffset : undefined,
+          maxSources: batchLimit,
+          env: safeSchedulerEnv,
+          models: {
+            IngestionJob: IngestionJobModel,
+            IngestionLock: IngestionLockModel,
+            IngestionSourceHealth: IngestionSourceHealthModel,
+            IngestionRunLog: IngestionRunLogModel,
+            mongooseConnection: conn
+          }
+        });
+        if (!summary?.hasMoreSources) break;
+        if (isDryRunTick) {
+          if (typeof summary.nextOffset !== 'number' || summary.nextOffset <= nextOffset) break;
+          nextOffset = summary.nextOffset;
+        }
+      }
+
+      console.log(`🤖 [Scheduler]: Cycle finished in ${batchesExecuted} batch(es): ${summary?.newRecordsInserted || 0} new inserted, ${summary?.duplicatesSkipped || 0} duplicates skipped.`);
       return {
-        ran: true,
+        ran: batchesExecuted > 0,
+        ...(stoppedForShutdown ? { stoppedForShutdown: true } : {}),
+        intervalHours,
+        batchesExecuted,
+        includeDistricts,
         pendingCount,
         retryPendingCount,
         pendingRecoveries,
@@ -5214,24 +5305,173 @@ const createDurableSchedulerTick = (deps = {}) => {
   };
 };
 
-const runDurableSchedulerTick = createDurableSchedulerTick();
+/**
+ * L-227-1: Graceful shutdown controller for SIGTERM / SIGINT.
+ * Stops all scheduled timers, blocks new scheduler ticks/batches, and closes HTTP & DB
+ * resources safely WITHOUT force-releasing active distributed locks or weakening fencing.
+ */
+const createGracefulShutdownController = ({
+  server = null,
+  timers = new Set(),
+  setShuttingDown = () => {},
+  clearTimeoutFn = clearTimeout,
+  clearIntervalFn = clearInterval,
+  closeMongoose = async () => {
+    if (mongoose.connection && mongoose.connection.readyState !== 0) {
+      await mongoose.connection.close(false);
+    }
+  },
+  onExit = null,
+  forceExitTimeoutMs = 10000,
+  logger = console
+} = {}) => {
+  let shutdownPromise = null;
+
+  const registerTimer = (handle, kind = 'timeout') => {
+    if (!handle) return handle;
+    timers.add({ handle, kind });
+    return handle;
+  };
+
+  const clearAllTimers = () => {
+    let clearedCount = 0;
+    for (const entry of Array.from(timers)) {
+      try {
+        if (entry && typeof entry === 'object' && 'handle' in entry) {
+          if (entry.kind === 'interval') clearIntervalFn(entry.handle);
+          else clearTimeoutFn(entry.handle);
+        } else {
+          clearTimeoutFn(entry);
+          clearIntervalFn(entry);
+        }
+        clearedCount += 1;
+      } catch {
+        // ignore timer cleanup errors
+      }
+      timers.delete(entry);
+    }
+    return clearedCount;
+  };
+
+  const shutdown = (signal = 'SIGTERM') => {
+    if (shutdownPromise) return shutdownPromise;
+    setShuttingDown(true);
+
+    shutdownPromise = (async () => {
+      logger?.log?.(`🛑 [Shutdown]: Received ${signal}. Stopping scheduler timers and closing server gracefully...`);
+      const timersCleared = clearAllTimers();
+
+      // L-229-2: Keep forceTimer ref'd so timeout fallback always executes even if server/DB close hangs without other handles.
+      // Normal clean shutdown explicitly clears forceTimer below so healthy exits never linger.
+      let forceTimer = null;
+      const timeoutPromise = forceExitTimeoutMs > 0
+        ? new Promise((resolve) => {
+            forceTimer = setTimeout(() => resolve({ timedOut: true }), forceExitTimeoutMs);
+          })
+        : null;
+
+      const closeResources = async () => {
+        let serverClosed = false;
+        let dbClosed = false;
+
+        if (server && typeof server.close === 'function') {
+          await new Promise((resolve) => {
+            try {
+              server.close(() => {
+                serverClosed = true;
+                resolve();
+              });
+            } catch {
+              resolve();
+            }
+          });
+        }
+
+        if (typeof closeMongoose === 'function') {
+          try {
+            await closeMongoose();
+            dbClosed = true;
+          } catch (err) {
+            logger?.warn?.(`⚠️ [Shutdown Warning]: Error closing MongoDB connection:`, err?.message || err);
+          }
+        }
+
+        return { timedOut: false, serverClosed, dbClosed };
+      };
+
+      const closeResult = timeoutPromise
+        ? await Promise.race([closeResources(), timeoutPromise])
+        : await closeResources();
+
+      if (forceTimer) {
+        clearTimeout(forceTimer);
+      }
+
+      const result = {
+        signal,
+        shuttingDown: true,
+        timersCleared,
+        serverClosed: Boolean(closeResult?.serverClosed),
+        dbClosed: Boolean(closeResult?.dbClosed),
+        timedOut: Boolean(closeResult?.timedOut),
+        distributedLockBypassed: false
+      };
+
+      if (typeof onExit === 'function') {
+        onExit(result.timedOut ? 1 : 0, result);
+      }
+      return result;
+    })();
+
+    return shutdownPromise;
+  };
+
+  return {
+    registerTimer,
+    clearAllTimers,
+    shutdown,
+    isShuttingDown: () => Boolean(shutdownPromise)
+  };
+};
+
+const runDurableSchedulerTick = createDurableSchedulerTick({
+  isShuttingDown: () => isServerShuttingDown
+});
 
 const startServer = async () => {
+  isServerShuttingDown = false;
+  const activeTimers = new Set();
+  const trackTimer = (handle, kind = 'timeout') => {
+    if (!handle) return handle;
+    activeTimers.add({ handle, kind });
+    return handle;
+  };
+
   connectWithRetry();
 
   // Automated background periodic sync (Every 30 minutes, protecting manual/corrigendum docs; disabled when DISABLE_MASTER_FEED_AUTO_SYNC=true)
-  registerMasterFeedAutoSyncInterval();
-
-  // Staleness-aware Scheduler + Crash Recovery Resume (Primary external cron hits POST /api/notifications/ingest-job)
-  if (process.env.ENABLE_IN_PROCESS_SCHEDULER !== 'false' && process.env.INGESTION_SCHEDULER_DISABLED !== 'true') {
-    setTimeout(() => {
-      runDurableSchedulerTick('startup_recovery');
-      setInterval(() => runDurableSchedulerTick('in_process_interval'), 4 * 60 * 60 * 1000);
-    }, 2 * 60 * 1000);
+  const masterSyncInterval = registerMasterFeedAutoSyncInterval();
+  if (masterSyncInterval) {
+    trackTimer(masterSyncInterval, 'interval');
   }
 
-  // 10-Day Expired Exam Cleanup Scheduler (02:00 AM Asia/Kolkata, Singleton Locked, Dry-Run by Default)
-  if (process.env.ENABLE_IN_PROCESS_SCHEDULER !== 'false') {
+  // Staleness-aware Scheduler + Crash Recovery Resume (FAIL-CLOSED OPT-IN: requires ENABLE_IN_PROCESS_SCHEDULER=true)
+  if (isInProcessSchedulerEnabled(process.env)) {
+    const schedulerPollMs = resolveSchedulerIntervalHours(process.env) * 60 * 60 * 1000;
+    const schedulerStartupTimer = setTimeout(() => {
+      if (isServerShuttingDown) return;
+      runDurableSchedulerTick('startup_recovery');
+      const schedulerInterval = setInterval(() => {
+        if (isServerShuttingDown) return;
+        runDurableSchedulerTick('in_process_interval');
+      }, schedulerPollMs);
+      trackTimer(schedulerInterval, 'interval');
+    }, 2 * 60 * 1000);
+    trackTimer(schedulerStartupTimer, 'timeout');
+  }
+
+  // 10-Day Expired Exam Cleanup Scheduler (02:00 AM Asia/Kolkata, Singleton Locked, Dry-Run by Default, Opt-In)
+  if (isInProcessSchedulerEnabled(process.env)) {
     const schedulerGate = isCleanupSchedulerAllowedInEnvironment({
       env: process.env,
       activeDbName: mongoose.connection.name || extractMongoDatabaseName(MONGODB_URI)
@@ -5240,7 +5480,8 @@ const startServer = async () => {
     if (!schedulerGate.allowed) {
       console.log(`ℹ️ [Cleanup Scheduler]: Skipped starting in-process cleanup interval: ${schedulerGate.reason} (Target DB: ${schedulerGate.dbName || 'unknown'})`);
     } else {
-      setTimeout(() => {
+      const cleanupStartupTimer = setTimeout(() => {
+        if (isServerShuttingDown) return;
         runExpiredExamCleanupSchedulerTick({
           NotificationModel: Notification,
           CleanupScheduleModel: CleanupScheduleState
@@ -5249,7 +5490,8 @@ const startServer = async () => {
         });
 
         // Periodic evaluation every 15 minutes to trigger precisely when 02:00 AM IST is reached
-        setInterval(() => {
+        const cleanupInterval = setInterval(() => {
+          if (isServerShuttingDown) return;
           runExpiredExamCleanupSchedulerTick({
             NotificationModel: Notification,
             CleanupScheduleModel: CleanupScheduleState
@@ -5257,7 +5499,9 @@ const startServer = async () => {
             console.warn('⚠️ [Cleanup Scheduler Warning]:', err.message);
           });
         }, 15 * 60 * 1000);
+        trackTimer(cleanupInterval, 'interval');
       }, 60 * 1000);
+      trackTimer(cleanupStartupTimer, 'timeout');
     }
   }
 
@@ -5271,6 +5515,29 @@ const startServer = async () => {
       console.error('Server error:', err);
     }
   });
+
+  // L-227-1: Register graceful SIGTERM & SIGINT handlers to halt scheduler timers and drain server safely
+  const shutdownController = createGracefulShutdownController({
+    server,
+    timers: activeTimers,
+    setShuttingDown: (val) => {
+      isServerShuttingDown = Boolean(val);
+      if (isServerShuttingDown && activeConnectRetryTimer) {
+        clearTimeout(activeConnectRetryTimer);
+        activeConnectRetryTimer = null;
+      }
+    },
+    onExit: (code) => process.exit(code)
+  });
+
+  process.on('SIGTERM', () => {
+    shutdownController.shutdown('SIGTERM');
+  });
+  process.on('SIGINT', () => {
+    shutdownController.shutdown('SIGINT');
+  });
+
+  return { server, shutdownController };
 };
 
 const isMainModule =
@@ -5290,7 +5557,9 @@ export {
   buildHealthStatusPayload,
   createVaultRouteHandlers,
   createDurableSchedulerTick,
+  createGracefulShutdownController,
   runDurableSchedulerTick,
+  isInProcessSchedulerEnabled,
   isMasterFeedAutoSyncDisabled,
   isStartupJobRecoveryDisabled,
   runStartupPostConnectHooks,

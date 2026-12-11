@@ -64,6 +64,8 @@ export async function scrapeIndianArmyNotifications(sourceConfig, options = {}) 
     return {
       success: false,
       source: sourceConfig.key,
+      status: res.status,
+      failureCode: res.failureCode,
       error: res.error || 'Connection failed',
       items: []
     };
@@ -135,7 +137,7 @@ export async function scrapeIndianNavyNotifications(sourceConfig, options = {}) 
   const url = sourceConfig.url;
   const res = await safeFetchHtml(url, withSourceKey(sourceConfig, options, 'indian_navy'));
   if (!res.ok) {
-    return { success: false, source: sourceConfig.key, error: res.error, items: [] };
+    return { success: false, source: sourceConfig.key, status: res.status, failureCode: res.failureCode, error: res.error, items: [] };
   }
 
   const $ = cheerio.load(res.html);
@@ -195,6 +197,8 @@ export async function scrapeIndianAirforceNotifications(sourceConfig, options = 
     return {
       success: false,
       source: sourceConfig.key,
+      status: res.status,
+      failureCode: res.failureCode,
       error: res.error || 'Server responded with error status',
       items: []
     };
@@ -248,7 +252,7 @@ export async function scrapeCtetNotifications(sourceConfig, options = {}) {
   const url = sourceConfig.url;
   const res = await safeFetchHtml(url, withSourceKey(sourceConfig, options, 'ctet_cbse'));
   if (!res.ok) {
-    return { success: false, source: sourceConfig.key, error: res.error, items: [] };
+    return { success: false, source: sourceConfig.key, status: res.status, failureCode: res.failureCode, error: res.error, items: [] };
   }
 
   const $ = cheerio.load(res.html);
@@ -304,7 +308,7 @@ export async function scrapeKvsNotifications(sourceConfig, options = {}) {
   const url = sourceConfig.url;
   const res = await safeFetchHtml(url, withSourceKey(sourceConfig, options, 'kvs_delhi'));
   if (!res.ok) {
-    return { success: false, source: sourceConfig.key, error: res.error, items: [] };
+    return { success: false, source: sourceConfig.key, status: res.status, failureCode: res.failureCode, error: res.error, items: [] };
   }
 
   const $ = cheerio.load(res.html);

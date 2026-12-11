@@ -1091,30 +1091,32 @@ export function isGenericRootHomepage(urlStr) {
     const rawPath = parsed.pathname || '';
     const pathname = rawPath.replace(/\/+$/, '').toLowerCase();
 
-    // Generic root or default homepage index paths across any web server
+    // Generic root, bare language-root (/English/, /en/, /ta/, /tamil/, /hi/, /hindi/), or default homepage index paths
     const isRoot = !pathname || pathname === '' || pathname === '/';
+    const isBareLangRoot = /^\/(english|en|tamil|ta|hindi|hi)$/i.test(pathname);
+    const strippedLangPath = pathname.replace(/^\/(english|en|tamil|ta|hindi|hi)(?=\/)/i, '');
     const isIndexOrHome = (
-      pathname === '/index.html' ||
-      pathname === '/index.htm' ||
-      pathname === '/index.php' ||
-      pathname === '/index.aspx' ||
-      pathname === '/index.jsp' ||
-      pathname === '/home' ||
-      pathname === '/home.html' ||
-      pathname === '/home.htm' ||
-      pathname === '/home.aspx' ||
-      pathname === '/home.php' ||
-      pathname === '/home.jsp' ||
-      pathname === '/default.aspx' ||
-      pathname === '/default.html' ||
-      pathname === '/default.htm' ||
-      pathname === '/default.php' ||
-      pathname === '/main.html' ||
-      pathname === '/main.aspx' ||
-      pathname === '/main.php'
+      strippedLangPath === '/index.html' ||
+      strippedLangPath === '/index.htm' ||
+      strippedLangPath === '/index.php' ||
+      strippedLangPath === '/index.aspx' ||
+      strippedLangPath === '/index.jsp' ||
+      strippedLangPath === '/home' ||
+      strippedLangPath === '/home.html' ||
+      strippedLangPath === '/home.htm' ||
+      strippedLangPath === '/home.aspx' ||
+      strippedLangPath === '/home.php' ||
+      strippedLangPath === '/home.jsp' ||
+      strippedLangPath === '/default.aspx' ||
+      strippedLangPath === '/default.html' ||
+      strippedLangPath === '/default.htm' ||
+      strippedLangPath === '/default.php' ||
+      strippedLangPath === '/main.html' ||
+      strippedLangPath === '/main.aspx' ||
+      strippedLangPath === '/main.php'
     );
 
-    return Boolean(isRoot || isIndexOrHome);
+    return Boolean(isRoot || isBareLangRoot || isIndexOrHome);
   } catch (e) {
     return false;
   }

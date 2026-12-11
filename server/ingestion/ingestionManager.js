@@ -1,7 +1,13 @@
 // server/ingestion/ingestionManager.js
 // Durable, Fenced, Trust-Scored Notification Ingestion Orchestrator
 
-import { OFFICIAL_EXAM_SOURCES, INGESTION_CONFIG } from './sourcesConfig.js';
+import {
+  OFFICIAL_EXAM_SOURCES,
+  ALL_INGESTION_SOURCES,
+  INGESTION_CONFIG,
+  findRegisteredSourceByKey,
+  getRegisteredIngestionSources
+} from './sourcesConfig.js';
 import {
   generateNotificationFingerprint,
   buildDeterministicId,
@@ -27,7 +33,11 @@ import {
   releaseIngestionLock,
   recoverStaleIngestionJobs
 } from './ingestionLockHelper.js';
-import { getKolkataToday } from '../../src/utils/notificationDateHelper.js';
+import {
+  getKolkataToday,
+  isSafePdfPathnameUrl,
+  parseDateDetailed
+} from '../../src/utils/notificationDateHelper.js';
 
 import { scrapeTnpscNotifications, scrapeTnusrbNotifications, scrapeTrbNotifications, scrapeMrbNotifications } from './scrapers/tnStateScraper.js';
 import { scrapeIbpsNotifications, scrapeSbiNotifications, scrapeRbiNotifications } from './scrapers/bankingScraper.js';
@@ -117,7 +127,8 @@ function emptySourceStats() {
     quarantined: 0,
     corrigendaUpdated: 0,
     duplicatesSkipped: 0,
-    rejectedSkipped: 0
+    rejectedSkipped: 0,
+    invalidDateCount: 0
   };
 }
 
@@ -257,22 +268,33 @@ async function persistSourceHealthTelemetry(IngestionSourceHealth, params) {
     durationMs,
     status,
     error = '',
+    failureCode = '',
+    httpStatus = null,
     stats = {}
   } = params;
+
+  const parsedHttpStatus = Number.isFinite(Number(httpStatus)) && Number(httpStatus) > 0 ? Number(httpStatus) : null;
 
   const baseSet = {
     sourceName: source.name,
     category: source.category,
-    url: source.url,
+    coverageTier: source.coverageTier || (source.districtId ? 'tn_district_38' : 'national_state'),
+    districtId: source.districtId || '',
+    url: source.url || source.recruitmentUrl || '',
+    homepage: source.homepage || '',
     enabled: Boolean(source.enabled),
     lastAttemptAt: ranAt,
     lastStatus: status,
     lastError: status === 'ok' ? '' : String(error || '').slice(0, 500),
+    lastFailureCode: status === 'ok' ? '' : String(failureCode || '').slice(0, 80),
+    lastHttpStatus: status === 'ok' ? 200 : parsedHttpStatus,
     lastDurationMs: durationMs,
     lastItemsExtracted: stats.itemsFound || 0,
     lastInserted: stats.newlyInserted || 0,
     lastUpdated: stats.corrigendaUpdated || 0,
+    lastDuplicatesSkipped: stats.duplicatesSkipped || 0,
     lastQuarantined: stats.quarantined || 0,
+    lastInvalidDateCount: stats.invalidDateCount || 0,
     lastRunId: runId,
     lastJobId: jobId,
     lastWriteFencingToken: fencingToken,
@@ -326,7 +348,11 @@ async function persistSourceHealthTelemetry(IngestionSourceHealth, params) {
     itemsFound: stats.itemsFound || 0,
     inserted: stats.newlyInserted || 0,
     updated: stats.corrigendaUpdated || 0,
+    duplicatesSkipped: stats.duplicatesSkipped || 0,
     quarantined: stats.quarantined || 0,
+    invalidDateCount: stats.invalidDateCount || 0,
+    failureCode: status === 'ok' ? '' : String(failureCode || '').slice(0, 80),
+    httpStatus: status === 'ok' ? 200 : parsedHttpStatus,
     error: status === 'ok' ? '' : String(error || '').slice(0, 300)
   };
 
@@ -399,14 +425,30 @@ export function classifyFailureStatus(result = {}) {
     failureCode === 'UNABLE_TO_VERIFY_LEAF_SIGNATURE' ||
     failureCode === 'ERR_TLS_CERT_ALTNAME_INVALID' ||
     failureCode === 'CERT_UNTRUSTED' ||
-    /tls|ssl|handshake|certificate|unable to verify leaf|cert_has_expired/i.test(errLower)
+    failureCode === 'EPROTO' ||
+    /tls|ssl|handshake|certificate|unable to verify leaf|cert_has_expired|eproto/i.test(errLower)
   ) {
     return 'tls_failed';
+  }
+
+  // 4B. Redirect policy / loop rejections
+  if (
+    failureCode === 'UNTRUSTED_REDIRECT' ||
+    failureCode === 'TOO_MANY_REDIRECTS' ||
+    failureCode === 'REDIRECT_ERROR' ||
+    /untrusted_redirect|too_many_redirects/i.test(errLower)
+  ) {
+    return 'redirect_blocked';
   }
 
   // 5. Geographic / IP Blocking
   if (/geo[-_]?block|geographic|region[-_]?block|country[-_]?block/i.test(errLower)) {
     return 'geo_blocked';
+  }
+
+  // 5B. HTTP 429 Rate Limited
+  if (status === 429 || /\b429\b|too many requests|rate limit/i.test(errLower)) {
+    return 'rate_limited';
   }
 
   // 6. HTTP 403 Forbidden
@@ -431,7 +473,7 @@ export function classifyFailureStatus(result = {}) {
   }
 
   // 9. Server 5xx Errors
-  if ((status >= 500 && status < 600) || /internal server error|\b502\b|\b503\b|\b504\b|bad gateway|service unavailable/i.test(errLower)) {
+  if ((status >= 500 && status < 600) || /internal server error|\bhttp 50\d\b|\b500\b|\b502\b|\b503\b|\b504\b|bad gateway|service unavailable/i.test(errLower)) {
     return 'server_error';
   }
 
@@ -451,11 +493,17 @@ async function loadExistingNotifications(NotificationModel) {
     service: 1,
     postName: 1,
     notificationNo: 1,
+    officialNotificationNumber: 1,
     openingDate: 1,
     closingDate: 1,
     examDate: 1,
     posts: 1,
+    qualification: 1,
+    ageLimit: 1,
+    applicationFee: 1,
     detailsLink: 1,
+    officialPdfUrl: 1,
+    officialNotificationUrl: 1,
     applyLink: 1,
     sourcePublishedAt: 1,
     ingestionStatus: 1,
@@ -578,9 +626,11 @@ export async function runAllIngestionJobs(NotificationModel, options = {}) {
 
     const hasExplicitSourceKey = options.sourceKey !== undefined && options.sourceKey !== null && options.sourceKey !== '';
     const requestedSourceKey = hasExplicitSourceKey ? String(options.sourceKey).trim() : '';
+    const includeDistricts = Boolean(options.includeDistricts);
+    const catalogPool = getRegisteredIngestionSources({ includeDistricts });
     if (hasExplicitSourceKey) {
       const matchedSource = requestedSourceKey
-        ? OFFICIAL_EXAM_SOURCES.find((s) => s.key === requestedSourceKey)
+        ? findRegisteredSourceByKey(requestedSourceKey)
         : null;
       if (!matchedSource || matchedSource.enabled === false) {
         const rejectReason = !requestedSourceKey
@@ -618,8 +668,8 @@ export async function runAllIngestionJobs(NotificationModel, options = {}) {
     }
 
     const allMatchingSources = requestedSourceKey
-      ? OFFICIAL_EXAM_SOURCES.filter((s) => s.key === requestedSourceKey && s.enabled !== false)
-      : OFFICIAL_EXAM_SOURCES.filter((s) => s.enabled);
+      ? ALL_INGESTION_SOURCES.filter((s) => (s.key === requestedSourceKey || s.sourceKey === requestedSourceKey) && s.enabled !== false)
+      : catalogPool.filter((s) => s.enabled);
     const totalSourcesMatching = allMatchingSources.length;
     const rawOffset = Number(options.sourceOffset);
     const effectiveOffset = isStrictReadOnlyDryRun && Number.isInteger(rawOffset) && rawOffset >= 0
@@ -803,7 +853,7 @@ export async function runAllIngestionJobs(NotificationModel, options = {}) {
         await assertLockOwnership(IngestionLock, { lockKey, runId, fencingToken, now: getNow() });
       }
 
-      const source = OFFICIAL_EXAM_SOURCES.find((s) => s.key === slot.sourceKey);
+      const source = findRegisteredSourceByKey(slot.sourceKey);
       if (!source) {
         slot.status = 'failed';
         slot.lastError = 'Source missing from registry';
@@ -870,7 +920,18 @@ export async function runAllIngestionJobs(NotificationModel, options = {}) {
           }
           if (!isDryRun) {
             await persistSourceHealthTelemetry(IngestionSourceHealth, {
-              source, jobId, runId, fencingToken, ranAt: getNow(), durationMs: srcDur, status: failStatus, error: failErr, stats: slot.stats, dryRun: isDryRun
+              source,
+              jobId,
+              runId,
+              fencingToken,
+              ranAt: getNow(),
+              durationMs: srcDur,
+              status: failStatus,
+              error: failErr,
+              failureCode: scrapeResult?.failureCode || '',
+              httpStatus: scrapeResult?.status ?? null,
+              stats: slot.stats,
+              dryRun: isDryRun
             });
           }
           if (!isStrictReadOnlyDryRun && IngestionJob) {
@@ -902,11 +963,22 @@ export async function runAllIngestionJobs(NotificationModel, options = {}) {
             throw err;
           }
 
+          const resolvedDetailsLink = String(rawItem.detailsLink || '').trim();
+          const derivedOfficialPdfUrl = String(rawItem.officialPdfUrl || '').trim() ||
+            (isSafePdfPathnameUrl(resolvedDetailsLink) ? resolvedDetailsLink : '');
+          const derivedOfficialNotificationUrl = String(rawItem.officialNotificationUrl || '').trim() ||
+            (!derivedOfficialPdfUrl && resolvedDetailsLink ? resolvedDetailsLink : '');
+
           const item = {
             ...rawItem,
             sourceKey: rawItem.sourceKey || source.key,
+            officialPdfUrl: derivedOfficialPdfUrl,
+            officialNotificationUrl: derivedOfficialNotificationUrl,
             posts: normalizeNotificationPosts(rawItem)
           };
+          if (Array.isArray(item.invalidDateFields) && item.invalidDateFields.length > 0) {
+            srcStats.invalidDateCount++;
+          }
           const fingerprint = generateNotificationFingerprint(item);
           const identityFingerprint = buildIdentityFingerprint(item);
           const contentHash = computeContentHash(item);
@@ -962,6 +1034,12 @@ export async function runAllIngestionJobs(NotificationModel, options = {}) {
           });
 
           // C. Corrigendum / Deadline-Extension / Update Reconciliation
+          // STRICT POLICY: Automated ingestion ALWAYS enforces AUTO_PUBLISH_ENABLED=false & AUTO_PUBLISH_RESULTS=false.
+          const enforcedNoAutoPublishEnv = {
+            ...(options.env || process.env),
+            AUTO_PUBLISH_ENABLED: 'false',
+            AUTO_PUBLISH_RESULTS: 'false'
+          };
           if (dupCheck.isDuplicate && dupCheck.isCorrigendumCandidate && dupCheck.matchedExisting) {
             const existingDoc = dupCheck.matchedExisting;
             const corrDecision = evaluateCorrigendumUpdate({
@@ -974,7 +1052,7 @@ export async function runAllIngestionJobs(NotificationModel, options = {}) {
               jobId,
               now: nowDt,
               today: todayKolkata,
-              env: options.env || process.env,
+              env: enforcedNoAutoPublishEnv,
               allowHttpForLocalMock: Boolean(options.allowHttpForLocalMock)
             });
 
@@ -1040,6 +1118,9 @@ export async function runAllIngestionJobs(NotificationModel, options = {}) {
 
             // Conflicting / Manual-Locked / AUTO_PUBLISH_ENABLED=false corrigendum -> queue isolated proposal
             const isQuarantineCorr = corrDecision.decision === 'quarantined_corrigendum';
+            if (isQuarantineCorr && /DATE|CLOSING_BEFORE|EXAM_BEFORE/i.test(String(corrDecision.reason || ''))) {
+              srcStats.invalidDateCount++;
+            }
             const revProposalId = `${stableId}-rev-${contentHash.slice(0, 8)}`;
             const existingProposal = existingList.find((e) => e.id === revProposalId);
             if (existingProposal) {
@@ -1057,7 +1138,11 @@ export async function runAllIngestionJobs(NotificationModel, options = {}) {
               ...enrichedCandidate,
               id: revProposalId,
               parentNotificationId: existingDoc.id,
+              changedFields: Array.isArray(corrDecision.changedFields) ? corrDecision.changedFields : [],
+              previousValuesSnapshot: corrDecision.previousValues || null,
+              proposedFields: corrDecision.proposedFields || null,
               ingestionStatus: isQuarantineCorr ? 'quarantined' : 'pending_review',
+              approvalQueueState: isQuarantineCorr ? 'QUARANTINED' : 'UPDATE_REVIEW_PENDING',
               isVerified: false,
               sourceIntegrityVerified: false,
               applicationDatesVerified: false,
@@ -1107,26 +1192,37 @@ export async function runAllIngestionJobs(NotificationModel, options = {}) {
             docVerification,
             today: todayKolkata,
             now: nowDt,
-            env: options.env || process.env,
+            env: enforcedNoAutoPublishEnv,
             allowHttpForLocalMock: Boolean(options.allowHttpForLocalMock)
           });
 
+          if (
+            trustEval.ingestionStatus === 'quarantined' &&
+            /INVALID_CALENDAR_DATE|CHRONOLOGY|CLOSING_BEFORE_OPENING|EXAM_BEFORE_OPENING/i.test(String(trustEval.quarantineReason || '')) &&
+            !(Array.isArray(item.invalidDateFields) && item.invalidDateFields.length > 0)
+          ) {
+            srcStats.invalidDateCount++;
+          }
+
+          // HARD INVARIANT: Automated ingestion NEVER auto-publishes or pre-verifies records
+          const safeIngestionStatus = trustEval.ingestionStatus === 'quarantined' ? 'quarantined' : 'pending_review';
           const recordToPersist = {
             ...enrichedCandidate,
             sourceKey: source.key,
             noticeType: trustEval.noticeType,
-            ingestionStatus: trustEval.ingestionStatus,
-            isVerified: trustEval.isVerified,
-            sourceIntegrityVerified: Boolean(trustEval.sourceIntegrityVerified),
-            applicationDatesVerified: Boolean(trustEval.applicationDatesVerified),
-            autoPublished: trustEval.autoPublished,
+            ingestionStatus: safeIngestionStatus,
+            approvalQueueState: safeIngestionStatus === 'quarantined' ? 'QUARANTINED' : 'PENDING',
+            isVerified: false,
+            sourceIntegrityVerified: false,
+            applicationDatesVerified: false,
+            autoPublished: false,
             trustScore: trustEval.trustScore,
             trustTier: trustEval.trustTier,
             trustBreakdown: trustEval.breakdown,
             quarantineReason: trustEval.quarantineReason,
             docVerificationStatus: trustEval.docVerificationStatus,
             docVerificationReason: trustEval.docVerificationReason,
-            publishRunId: trustEval.autoPublished ? runId : '',
+            publishRunId: '',
             originJobId: jobId,
             originFencingToken: fencingToken,
             lastWriteFencingToken: fencingToken,
@@ -1237,6 +1333,15 @@ export async function runAllIngestionJobs(NotificationModel, options = {}) {
       }
     }
 
+    let autoClosedSummary = { closedCount: 0, closedIds: [] };
+    if (!isDryRun && !isStrictReadOnlyDryRun && options.autoCloseExpired !== false && NotificationModel) {
+      autoClosedSummary = await autoCloseExpiredNotifications(NotificationModel, {
+        now: getNow(),
+        runId,
+        fencingToken
+      }).catch(() => ({ closedCount: 0, closedIds: [] }));
+    }
+
     const endTime = getNow().getTime();
     const finalAgg = recomputeJobSummary(sourceQueue);
     const hasRemainingPending = sourceQueue.some((s) => s.status === 'pending' || s.status === 'running');
@@ -1260,6 +1365,8 @@ export async function runAllIngestionJobs(NotificationModel, options = {}) {
       sourceOffset: effectiveOffset,
       nextOffset,
       hasMoreSources: isStrictReadOnlyDryRun ? nextOffset < totalSourcesMatching : hasRemainingPending,
+      autoClosedExpiredCount: autoClosedSummary.closedCount,
+      autoClosedExpiredIds: autoClosedSummary.closedIds,
       ...finalAgg,
       errors,
       sourceResults
@@ -1380,4 +1487,112 @@ async function insertNotificationIdempotently({
     }
     throw err;
   }
+}
+
+/**
+ * Non-destructive lifecycle transition: marks published notifications whose application
+ * closingDate (and any verified extension) has strictly passed in Asia/Kolkata as `status: 'closed'`.
+ * NEVER deletes records, NEVER touches pending/quarantined/rejected or unresolved corrigenda,
+ * and appends a bounded audit entry to `revisionHistory`.
+ */
+export async function autoCloseExpiredNotifications(NotificationModel, options = {}) {
+  if (!NotificationModel || typeof NotificationModel.find !== 'function' || typeof NotificationModel.updateOne !== 'function') {
+    return { closedCount: 0, closedIds: [] };
+  }
+  const now = options.now instanceof Date ? options.now : new Date();
+  const today = options.today || getKolkataToday(now);
+  const runId = String(options.runId || '');
+  const fencingToken = Number(options.fencingToken || 0);
+
+  const candidates = await NotificationModel.find(
+    {
+      $and: [
+        {
+          $or: [
+            { ingestionStatus: 'published' },
+            { ingestionStatus: { $exists: false } },
+            { ingestionStatus: null },
+            { ingestionStatus: '' }
+          ]
+        },
+        { status: { $nin: ['closed', 'expired'] } }
+      ]
+    },
+    {
+      id: 1,
+      status: 1,
+      ingestionStatus: 1,
+      closingDate: 1,
+      extendedClosingDate: 1,
+      revisedClosingDate: 1,
+      hasCorrigendum: 1,
+      corrigendumResolved: 1,
+      manualOverrideLock: 1,
+      revisionCount: 1
+    }
+  ).lean();
+
+  // Protect any parent notification that has an active pending/merging/quarantined corrigendum or deadline-extension proposal
+  const pendingChildProposals = await NotificationModel.find(
+    {
+      parentNotificationId: { $nin: [null, ''] },
+      ingestionStatus: { $in: ['pending_review', 'update_review_pending', 'merging_corrigendum', 'quarantined'] }
+    },
+    { parentNotificationId: 1 }
+  ).lean();
+  const protectedParentIds = new Set(
+    (pendingChildProposals || [])
+      .map((p) => String(p?.parentNotificationId || '').trim())
+      .filter(Boolean)
+  );
+
+  const closedIds = [];
+  for (const doc of (candidates || [])) {
+    if (!doc?.id) continue;
+    // Protect unresolved corrigenda and parents with pending update proposals from premature auto-close
+    if ((doc.hasCorrigendum && !doc.corrigendumResolved) || protectedParentIds.has(doc.id)) continue;
+    const effectiveClosing = String(doc.extendedClosingDate || doc.revisedClosingDate || doc.closingDate || '').trim();
+    if (!effectiveClosing) continue;
+    const parsedClose = parseDateDetailed(effectiveClosing);
+    if (!parsedClose.valid || !parsedClose.components) continue;
+    if (parsedClose.components.epochDays >= today.epochDays) continue;
+
+    const revEntry = {
+      revisionNo: (doc.revisionCount || 0) + 1,
+      revisedAt: now,
+      changeType: 'auto_closed_expired',
+      triggerSource: 'automated_lifecycle',
+      runId,
+      fencingToken,
+      summary: `Application closing date (${effectiveClosing}) passed; automatically marked Closed (not deleted).`,
+      changedFields: ['status', 'isExpired', 'closedAt'],
+      previousValues: { status: doc.status || 'active' },
+      newValues: { status: 'closed', isExpired: true },
+      actor: 'automated_lifecycle'
+    };
+
+    const upd = await NotificationModel.updateOne(
+      {
+        id: doc.id,
+        status: { $nin: ['closed', 'expired'] }
+      },
+      {
+        $set: {
+          status: 'closed',
+          isExpired: true,
+          closedAt: now,
+          autoClosedReason: 'APPLICATION_CLOSING_DATE_PASSED',
+          updatedAt: now
+        },
+        $inc: { revisionCount: 1 },
+        $push: { revisionHistory: { $each: [revEntry], $slice: -20 } }
+      }
+    );
+
+    if ((upd?.modifiedCount ?? upd?.nModified ?? 0) > 0) {
+      closedIds.push(doc.id);
+    }
+  }
+
+  return { closedCount: closedIds.length, closedIds };
 }

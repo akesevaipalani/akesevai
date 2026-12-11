@@ -1,12 +1,13 @@
 // server/ingestion/scrapers/districtRecruitmentScraper.js
-// AK E-SEVAI 2 — PHASE B2-C: Reusable Controlled Pilot & Expansion District Recruitment Scraper Engine
-// Supports 15 approved Tamil Nadu districts (all 38 districts & 21 corps cataloged in districtSourcesInventory.js; not yet enabled in sourcesConfig.js).
+// AK E-SEVAI 2 — Tamil Nadu 38-District Government Recruitment Scraper Engine
+// Supports ALL 38 Tamil Nadu districts & registered municipal corporations (cataloged in districtSourcesInventory.js).
 // Strict Official Government Domain Policy, SSRF Protection, Dual HTML/PDF Support, and Zero-Guessing Rule.
 
 import * as cheerio from 'cheerio';
 import { safeFetchHtml, classifyPdfBuffer } from '../fetchHelper.js';
 import { validateExplicitSourceUrl } from '../officialDomainPolicy.js';
 import { isGenericListingOrDirectoryUrl } from '../trustScoringEngine.js';
+import { TAMIL_NADU_38_DISTRICTS } from '../districtSourcesInventory.js';
 import {
   parseDateDetailed,
   isKnownDescriptiveDateText,
@@ -15,9 +16,12 @@ import {
 } from '../../../src/utils/notificationDateHelper.js';
 
 /**
- * STRICT PILOT & CONTROLLED EXPANSION BOUNDARY: 15 Approved Districts
- * Original 5 Pilot Districts + 10 Controlled Expansion Districts
- * (Note: Full 38-district inventory is cataloged in districtSourcesInventory.js and not yet enabled in sourcesConfig.js)
+ * Full Tamil Nadu 38-District Official Coverage Set (derived directly from TAMIL_NADU_38_DISTRICTS)
+ */
+export const ALL_TN_38_DISTRICT_IDS = new Set(TAMIL_NADU_38_DISTRICTS.map((d) => d.id));
+
+/**
+ * Backward-compatible alias preserved for legacy imports; all 38 districts are supported via ALL_TN_38_DISTRICT_IDS.
  */
 export const PILOT_DISTRICT_IDS = new Set([
   'dindigul',
@@ -347,8 +351,8 @@ export function extractS3waasTableNotifications(html, sourceConfig, options = {}
 
     items.push({
       sourceKey: sourceConfig.sourceKey,
-      category: sourceConfig.departmentId === 'district_health_society' ? 'medical' : 'other',
-      department: sourceConfig.departmentNameEn,
+      category: sourceConfig.departmentId === 'district_health_society' ? 'medical' : (sourceConfig.category || 'other'),
+      department: sourceConfig.departmentNameEn || 'District Collector Office',
       district: sourceConfig.districtId,
       districtIds: [sourceConfig.districtId],
       organization: sourceConfig.organization,
@@ -588,18 +592,20 @@ export async function scrapePilotDistrictSource(sourceConfig, options = {}) {
   const recruitmentUrl = sourceConfig.recruitmentUrl || sourceConfig.url;
   const districtId = sourceConfig.districtId;
 
-  // 1. Boundary enforcement: Only 15 Approved Pilot & Expansion Districts
-  if (!PILOT_DISTRICT_IDS.has(districtId)) {
+  // 1. Validate districtId against the official 38-district Tamil Nadu registry (no artificial 15-district pilot cap)
+  if (!districtId || !ALL_TN_38_DISTRICT_IDS.has(districtId)) {
     return {
       success: false,
       source: sourceKey,
-      error: `PILOT_DISTRICT_RESTRICTION: District ${districtId} is outside Phase B2-C pilot scope`,
+      status: 400,
+      failureCode: 'UNKNOWN_DISTRICT_ID',
+      error: `UNKNOWN_TN_DISTRICT_ID: District '${districtId || ''}' is not in the official 38 Tamil Nadu districts registry`,
       items: [],
       health: {
         sourceKey,
         districtId,
         departmentId: sourceConfig.departmentId,
-        status: 'blocked_outside_pilot',
+        status: 'invalid_district_config',
         itemsExtracted: 0,
         timestamp: new Date().toISOString()
       }
@@ -615,6 +621,8 @@ export async function scrapePilotDistrictSource(sourceConfig, options = {}) {
     return {
       success: false,
       source: sourceKey,
+      status: 400,
+      failureCode: preCheck.reason || 'SECURITY_BLOCKED_URL',
       error: `SECURITY_BLOCKED_URL: ${preCheck.reason}`,
       items: [],
       health: {
@@ -629,37 +637,27 @@ export async function scrapePilotDistrictSource(sourceConfig, options = {}) {
   }
 
   // 3. Polite Rate Limiting & Jitter
-  await applyJitteredDelay(2000, 3000, Boolean(options.skipDelay));
+  await applyJitteredDelay(2000, 3000, Boolean(options.skipDelay || options.skipRateLimit));
 
-  // 4. Safe Fetch with 1-shot retry on timeout
-  let fetchRes = null;
+  // 4. Safe Fetch with controlled retry & exponential backoff
   const maxRetries = typeof options.maxRetries === 'number' ? options.maxRetries : 1;
-
-  for (let attempt = 0; attempt <= maxRetries; attempt++) {
-    fetchRes = await safeFetchHtml(recruitmentUrl, {
-      sourceKey,
-      timeoutMs: options.timeoutMs || 8000,
-      allowHttpForLocalMock: Boolean(options.allowHttpForLocalMock),
-      dnsLookup: options.dnsLookup
-    });
-
-    if (fetchRes.ok || attempt === maxRetries) {
-      break;
-    }
-    // Exponential retry backoff on transient timeout / 503
-    if (fetchRes.failureCode === 'SOCKET_TIMEOUT' || fetchRes.failureCode === 'WALL_CLOCK_TIMEOUT' || fetchRes.status === 503) {
-      await new Promise((r) => setTimeout(r, 2000 * (attempt + 1)));
-    } else {
-      break; // Non-retryable error (e.g. 404, blocked IP)
-    }
-  }
+  const fetchRes = await safeFetchHtml(recruitmentUrl, {
+    sourceKey,
+    timeoutMs: options.timeoutMs || 15000,
+    maxRetries,
+    retryDelayMs: typeof options.retryDelayMs === 'number' ? options.retryDelayMs : 1500,
+    allowHttpForLocalMock: Boolean(options.allowHttpForLocalMock),
+    dnsLookup: options.dnsLookup,
+    skipRateLimit: Boolean(options.skipRateLimit)
+  });
 
   if (!fetchRes.ok) {
     return {
       success: false,
       source: sourceKey,
-      error: fetchRes.error,
+      status: fetchRes.status,
       failureCode: fetchRes.failureCode,
+      error: fetchRes.error,
       items: [],
       health: {
         sourceKey,
@@ -698,3 +696,5 @@ export async function scrapePilotDistrictSource(sourceConfig, options = {}) {
     }
   };
 }
+
+export const scrapeDistrictRecruitmentSource = scrapePilotDistrictSource;

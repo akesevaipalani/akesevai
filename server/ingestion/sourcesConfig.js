@@ -1,5 +1,6 @@
 // server/ingestion/sourcesConfig.js
-// Master Registry of Official Government, Competitive Exam, Insurance & PSU Sources
+// Master Registry of Official Government, Competitive Exam, Insurance, PSU & Tamil Nadu 38-District Sources
+import { TAMIL_NADU_38_DISTRICTS } from './districtSourcesInventory.js';
 
 export const OFFICIAL_EXAM_SOURCES = [
   // --- 1. TAMIL NADU STATE EXAMS ---
@@ -95,8 +96,8 @@ export const OFFICIAL_EXAM_SOURCES = [
     key: 'upsc_active',
     category: 'upsc',
     name: 'Union Public Service Commission (UPSC Active Exams)',
-    url: 'https://upsc.gov.in/active-examinations',
-    homepage: 'https://upsc.gov.in/',
+    url: 'https://www.upsc.gov.in/active-examinations/',
+    homepage: 'https://www.upsc.gov.in/',
     enabled: true,
     parserType: 'html_table',
     expectedFields: ['notificationNo', 'service', 'closingDate', 'examDate', 'detailsLink']
@@ -222,10 +223,70 @@ export const OFFICIAL_EXAM_SOURCES = [
   }
 ];
 
+export const TN_38_DISTRICT_SOURCES = TAMIL_NADU_38_DISTRICTS.map((d) => ({
+  key: `dist_${d.id}_collectorate`,
+  sourceKey: `dist_${d.id}_collectorate`,
+  districtId: d.id,
+  districtNameEn: d.nameEn,
+  districtNameTa: d.nameTa,
+  region: d.region,
+  departmentId: 'district_collectorate',
+  departmentNameEn: 'District Collector Office',
+  departmentNameTa: 'மாவட்ட ஆட்சியர் அலுவலகம்',
+  category: 'tnpsc',
+  coverageTier: 'tn_district_38',
+  name: `${d.nameEn} District Administration (${d.nameTa})`,
+  organization: `${d.nameEn} District Collectorate / Administration`,
+  url: d.recruitmentUrl,
+  recruitmentUrl: d.recruitmentUrl,
+  officialWebsiteUrl: d.portalUrl,
+  homepage: d.portalUrl,
+  officialDomainPattern: d.domain,
+  enabled: true,
+  parserType: 's3waas_recruitment_table',
+  sourceType: 's3waas_recruitment_table',
+  expectedFields: ['service', 'openingDate', 'closingDate', 'detailsLink']
+}));
+
+export const ALL_INGESTION_SOURCES = [
+  ...OFFICIAL_EXAM_SOURCES.map((s) => ({
+    ...s,
+    coverageTier: s.coverageTier || 'national_state'
+  })),
+  ...TN_38_DISTRICT_SOURCES
+];
+
+export function getRegisteredIngestionSources({ includeDistricts = true } = {}) {
+  return includeDistricts ? ALL_INGESTION_SOURCES : OFFICIAL_EXAM_SOURCES;
+}
+
+export function findRegisteredSourceByKey(sourceKey) {
+  const cleanKey = String(sourceKey || '').trim();
+  if (!cleanKey) return null;
+  return ALL_INGESTION_SOURCES.find((s) => s.key === cleanKey || s.sourceKey === cleanKey) || null;
+}
+
 export const INGESTION_CONFIG = {
-  requestTimeoutMs: 15000,
+  requestTimeoutMs: 25000,
+  maxRetries: 1,
+  retryBaseDelayMs: 1200,
+  schedulerIntervalHours: 4,
   maxConcurrentRequests: 2,
   rateLimitDelayMs: 1500,
   maxRecordsPerSource: 10,
   userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36 AkEsevai-Notification-Engine/2.0'
 };
+
+/**
+ * Resolves bounded configurable polling interval in hours (1..24, defaults to 4 hours).
+ */
+export function resolveSchedulerIntervalHours(env = process.env) {
+  const raw = env?.INGESTION_POLL_INTERVAL_HOURS;
+  if (raw !== undefined && raw !== null && String(raw).trim() !== '') {
+    const parsed = Number(String(raw).trim());
+    if (Number.isFinite(parsed) && parsed >= 1 && parsed <= 24) {
+      return Math.floor(parsed);
+    }
+  }
+  return INGESTION_CONFIG.schedulerIntervalHours || 4;
+}

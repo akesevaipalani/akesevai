@@ -4,7 +4,7 @@
 // NEVER trusts generic domain suffixes (.gov.in, .nic.in, .ac.in, .edu.in) automatically.
 
 import net from 'net';
-import { OFFICIAL_EXAM_SOURCES } from './sourcesConfig.js';
+import { OFFICIAL_EXAM_SOURCES, findRegisteredSourceByKey } from './sourcesConfig.js';
 import { DISTRICT_OFFICIAL_SOURCES_REGISTRY, TAMIL_NADU_38_DISTRICTS } from './districtSourcesInventory.js';
 
 export const URL_SHORTENER_HOSTS = new Set([
@@ -173,11 +173,12 @@ export const EXPLICIT_SOURCE_DOMAIN_MAP = {
 };
 
 /**
- * Retrieves read-only source config from OFFICIAL_EXAM_SOURCES
+ * Retrieves read-only source config across all 58 registered sources
+ * (20 national/state sources + 38 Tamil Nadu district collectorate sources).
  */
 export function getRegisteredSourceConfig(sourceKey) {
   if (!sourceKey) return null;
-  return OFFICIAL_EXAM_SOURCES.find((s) => s.key === sourceKey) || null;
+  return findRegisteredSourceByKey(sourceKey) || OFFICIAL_EXAM_SOURCES.find((s) => s.key === sourceKey) || null;
 }
 
 /**
