@@ -10,7 +10,11 @@ import {
   isGenericNoticeListingUrl,
   deduplicateNotificationsById,
   classifyPublishedBreakdown,
-  parseDateDetailed
+  parseDateDetailed,
+  NOTIFICATION_LIFECYCLE_STATUS,
+  RECRUITMENT_AUDIT_STATUS,
+  VALID_LIFECYCLE_STATUS_SET,
+  auditNotificationsLifecycle
 } from '../../src/utils/notificationDateHelper.js';
 import {
   OFFICIAL_EXAM_SOURCES,
@@ -42,7 +46,8 @@ import {
 import {
   runAllIngestionJobs,
   getIngestionStatus,
-  recomputeJobSummary
+  recomputeJobSummary,
+  getResultMonitoringTargets
 } from './ingestionManager.js';
 import {
   isCleanupSchedulerAllowedInEnvironment,
@@ -159,7 +164,7 @@ function collectHardUnsafeUrlReasons(urlPayload = {}) {
     if (r && !reasons.includes(r)) reasons.push(r);
   };
 
-  const noticeFields = ['detailsLink', 'officialPdfUrl', 'officialNotificationUrl', 'sourceUrl'];
+  const noticeFields = ['detailsLink', 'officialPdfUrl', 'officialNotificationUrl', 'sourceUrl', 'resultUrl', 'verifiedResultLink', 'admitCardUrl', 'answerKeyUrl'];
   for (const field of noticeFields) {
     if (!Object.prototype.hasOwnProperty.call(urlPayload, field)) continue;
     const raw = urlPayload[field];
@@ -219,7 +224,11 @@ function collectSourceDomainMismatchReasons(urlPayload = {}, sourceKey = '') {
     detailsLink: 'DETAILS_LINK',
     officialPdfUrl: 'OFFICIAL_PDF_URL',
     officialNotificationUrl: 'OFFICIAL_NOTIFICATION_URL',
-    sourceUrl: 'SOURCE_URL'
+    sourceUrl: 'SOURCE_URL',
+    resultUrl: 'RESULT_URL',
+    verifiedResultLink: 'RESULT_URL',
+    admitCardUrl: 'ADMIT_CARD_URL',
+    answerKeyUrl: 'ANSWER_KEY_URL'
   };
   for (const [field, prefix] of Object.entries(noticeFieldReasonPrefix)) {
     if (!Object.prototype.hasOwnProperty.call(urlPayload, field)) continue;
@@ -500,6 +509,16 @@ function isPublishedCorrigendumParent(parentDoc = null) {
   return status === 'published' || status === undefined || status === null || status === '';
 }
 
+function isEligibleForCorrigendumMergeParent(parentDoc = null) {
+  if (!isPublishedCorrigendumParent(parentDoc)) return false;
+  const recStatus = String(parentDoc.status || '').trim().toLowerCase();
+  if (recStatus === 'archived' || recStatus === 'cancelled') return false;
+  if (String(parentDoc.lifecycleStatus || '').trim().toUpperCase() === NOTIFICATION_LIFECYCLE_STATUS.CANCELLED) {
+    return false;
+  }
+  return true;
+}
+
 /**
  * M-227-2: Checks whether a `merging_corrigendum` claim has exceeded its lease timeout
  * (indicating a crash or interrupted approval between claim and finalization).
@@ -636,18 +655,35 @@ function validateRecordForAdminApproval(record = {}, effectiveSourceKey = '') {
     };
   }
 
-  // M-227-3: Strict calendar & chronological validation (closing >= opening; exam >= opening; exam >= closing where applicable)
+  // M-227-3, Step 2.142 & L-2143-1: Strict calendar & chronological validation (IST)
+  // Covers openingDate, closingDate/extendedClosingDate, admitCardDate, examDate, answerKeyDate, and resultDate.
+  const todayIst = getKolkataToday();
   const dateReasons = [];
   const openParsed = parseDateDetailed(record?.openingDate || '');
   const closeParsed = parseDateDetailed(record?.extendedClosingDate || record?.revisedClosingDate || record?.closingDate || '');
+  const admitParsed = parseDateDetailed(record?.admitCardDate || '');
   const examParsed = parseDateDetailed(record?.examDate || '');
+  const answerKeyRaw = String(record?.answerKeyDate || '').trim();
+  const answerKeyParsed = parseDateDetailed(answerKeyRaw);
+  const resultParsed = parseDateDetailed(record?.resultDate || record?.resultPublishedAt || '');
   const normalizedNoticeType = String(record?.noticeType || '').trim().toLowerCase();
   const isPostExamNotice = ['result', 'result_key', 'answer_key', 'cut_off'].includes(normalizedNoticeType);
   if (openParsed.kind === 'invalid_calendar') dateReasons.push('OPENING_DATE:INVALID_CALENDAR_DATE');
   if (closeParsed.kind === 'invalid_calendar') dateReasons.push('CLOSING_DATE:INVALID_CALENDAR_DATE');
+  if (admitParsed.kind === 'invalid_calendar') dateReasons.push('ADMIT_CARD_DATE:INVALID_CALENDAR_DATE');
   if (examParsed.kind === 'invalid_calendar') dateReasons.push('EXAM_DATE:INVALID_CALENDAR_DATE');
+  if (answerKeyRaw && (answerKeyParsed.kind === 'invalid_calendar' || (!answerKeyParsed.valid && answerKeyParsed.kind !== 'not_announced'))) {
+    dateReasons.push('ANSWER_KEY_DATE:INVALID_CALENDAR_DATE');
+  }
+  if (resultParsed.kind === 'invalid_calendar') dateReasons.push('RESULT_DATE:INVALID_CALENDAR_DATE');
   if (openParsed.valid && closeParsed.valid && closeParsed.components.epochDays < openParsed.components.epochDays) {
     dateReasons.push('DATE_CONFLICT:CLOSING_BEFORE_OPENING');
+  }
+  if (admitParsed.valid && openParsed.valid && admitParsed.components.epochDays < openParsed.components.epochDays) {
+    dateReasons.push('DATE_CONFLICT:ADMIT_CARD_BEFORE_OPENING');
+  }
+  if (admitParsed.valid && examParsed.valid && admitParsed.components.epochDays > examParsed.components.epochDays) {
+    dateReasons.push('DATE_CONFLICT:ADMIT_CARD_AFTER_EXAM');
   }
   if (examParsed.valid && openParsed.valid && examParsed.components.epochDays < openParsed.components.epochDays) {
     dateReasons.push('DATE_CONFLICT:EXAM_BEFORE_OPENING');
@@ -655,17 +691,152 @@ function validateRecordForAdminApproval(record = {}, effectiveSourceKey = '') {
   if (!isPostExamNotice && examParsed.valid && closeParsed.valid && examParsed.components.epochDays < closeParsed.components.epochDays) {
     dateReasons.push('DATE_CONFLICT:EXAM_BEFORE_CLOSING');
   }
+  if (answerKeyParsed.valid) {
+    if (answerKeyParsed.components.epochDays > todayIst.epochDays) {
+      dateReasons.push('DATE_CONFLICT:FUTURE_ANSWER_KEY_DATE');
+    }
+    if (examParsed.valid && answerKeyParsed.components.epochDays < examParsed.components.epochDays) {
+      dateReasons.push('DATE_CONFLICT:ANSWER_KEY_BEFORE_EXAM');
+    }
+    if (openParsed.valid && answerKeyParsed.components.epochDays < openParsed.components.epochDays) {
+      dateReasons.push('DATE_CONFLICT:ANSWER_KEY_BEFORE_OPENING');
+    }
+  }
+  if (resultParsed.valid) {
+    if (resultParsed.components.epochDays > todayIst.epochDays) {
+      dateReasons.push('DATE_CONFLICT:FUTURE_RESULT_DATE');
+    }
+    if (examParsed.valid && resultParsed.components.epochDays < examParsed.components.epochDays) {
+      dateReasons.push('DATE_CONFLICT:RESULT_BEFORE_EXAM');
+    }
+    if (openParsed.valid && resultParsed.components.epochDays < openParsed.components.epochDays) {
+      dateReasons.push('DATE_CONFLICT:RESULT_BEFORE_OPENING');
+    }
+  }
   if (dateReasons.length > 0) {
     return {
       ok: false,
       status: 400,
       error: 'APPROVAL_BLOCKED_INVALID_DATES',
-      message: 'Approval rejected: notification contains invalid or contradictory application/exam dates. Correct dates first.',
+      message: 'Approval rejected: notification contains invalid or contradictory application/admit-card/exam/answer-key/result dates. Correct dates first.',
       reasons: dateReasons
     };
   }
 
+  // M-2145-2: Verified HTTPS non-generic result / answer-key URL validation & append-only resultHistory helpers
+  const validateVerifiedHttpsResultUrl = (rawUrl) => {
+    const trimmed = String(rawUrl || '').trim();
+    if (!trimmed) return { valid: false, url: '', reason: 'RESULT_URL:MISSING_URL' };
+    if (!/^https:\/\//i.test(trimmed)) return { valid: false, url: '', reason: 'RESULT_URL:NON_HTTPS_URL' };
+    const policy = evaluateOfficialNoticeDetailsUrlPolicy(trimmed);
+    if (!policy.valid || isGenericListingOrDirectoryUrl(trimmed)) {
+      return { valid: false, url: '', reason: policy.reason || 'RESULT_URL:GENERIC_OR_MISSING' };
+    }
+    return { valid: true, url: trimmed, reason: '' };
+  };
+
+  // Step 2.142 & M-2143-3 & M-2145-2: Verified Result & Answer-Key Publication Gate
+  // Never invent or approve RESULT_PUBLISHED / result_key without a verified specific HTTPS official result URL.
+  const rawNoticeTypeLower = String(record?.noticeType || '').trim().toLowerCase();
+  const rawUpdateCategoryLower = String(record?.updateCategory || '').trim().toLowerCase();
+  const rawLifecycleUpper = String(record?.lifecycleStatus || '').trim().toUpperCase();
+  const candidateResUrl = String(record?.resultUrl || record?.verifiedResultLink || '').trim();
+  const candidateAkUrl = String(record?.answerKeyUrl || '').trim();
+
+  if (candidateAkUrl) {
+    const akCheck = validateVerifiedHttpsResultUrl(candidateAkUrl);
+    if (!akCheck.valid) {
+      return {
+        ok: false,
+        status: 400,
+        error: 'APPROVAL_BLOCKED_UNVERIFIED_RESULT',
+        message: 'Approval rejected: official answer key URL must be a verified specific HTTPS official URL.',
+        reasons: [akCheck.reason.replace(/^RESULT_URL:/, 'ANSWER_KEY_URL:')]
+      };
+    }
+  }
+
+  const isAnswerKeyOnlyNotice = Boolean(
+    (rawUpdateCategoryLower === 'answer_key' || Boolean(candidateAkUrl)) &&
+    !candidateResUrl &&
+    rawLifecycleUpper !== NOTIFICATION_LIFECYCLE_STATUS.RESULT_PUBLISHED &&
+    record?.resultPublished !== true
+  );
+  const requestedResultPublished = Boolean(
+    rawLifecycleUpper === NOTIFICATION_LIFECYCLE_STATUS.RESULT_PUBLISHED ||
+    record?.resultPublished === true ||
+    rawUpdateCategoryLower === 'result_announcement' ||
+    (rawNoticeTypeLower === 'result_key' && !isAnswerKeyOnlyNotice)
+  );
+  if (requestedResultPublished || Boolean(candidateResUrl)) {
+    const resCheck = validateVerifiedHttpsResultUrl(candidateResUrl);
+    if (!resCheck.valid) {
+      return {
+        ok: false,
+        status: 400,
+        error: 'APPROVAL_BLOCKED_UNVERIFIED_RESULT',
+        message: 'Approval rejected: official result cannot be published without a verified specific HTTPS official result URL. Retain EXAM_COMPLETED_RESULT_AWAITED until verified.',
+        reasons: [resCheck.reason]
+      };
+    }
+  }
+
   return { ok: true, reasons: [] };
+}
+
+function validateVerifiedHttpsOfficialResultUrl(rawUrl) {
+  const trimmed = String(rawUrl || '').trim();
+  if (!trimmed) return { valid: false, url: '', reason: 'RESULT_URL:MISSING_URL' };
+  if (!/^https:\/\//i.test(trimmed)) return { valid: false, url: '', reason: 'RESULT_URL:NON_HTTPS_URL' };
+  const policy = evaluateOfficialNoticeDetailsUrlPolicy(trimmed);
+  if (!policy.valid || isGenericListingOrDirectoryUrl(trimmed)) {
+    return { valid: false, url: '', reason: policy.reason || 'RESULT_URL:GENERIC_OR_MISSING' };
+  }
+  return { valid: true, url: trimmed, reason: '' };
+}
+
+function normalizeResultHistoryUrlForDedupe(rawUrl) {
+  return String(rawUrl || '').split('#')[0].trim().toLowerCase();
+}
+
+function hasDuplicateResultHistoryEntry(existingHistory = [], nextEntry = {}) {
+  if (!Array.isArray(existingHistory) || existingHistory.length === 0) return false;
+  const targetType = String(nextEntry?.type || '').trim().toLowerCase();
+  const targetUrl = normalizeResultHistoryUrlForDedupe(nextEntry?.url);
+  const targetDate = String(nextEntry?.date || '').trim();
+  const targetProposalId = String(nextEntry?.proposalId || '').trim();
+  return existingHistory.some((h) => {
+    if (!h || typeof h !== 'object') return false;
+    const hType = String(h.type || '').trim().toLowerCase();
+    if (hType !== targetType) return false;
+    const hProposalId = String(h.proposalId || '').trim();
+    if (targetProposalId && hProposalId && hProposalId === targetProposalId) return true;
+    return normalizeResultHistoryUrlForDedupe(h.url) === targetUrl && String(h.date || '').trim() === targetDate;
+  });
+}
+
+function buildResultHistoryEntry({
+  type = 'result',
+  date = '',
+  url = '',
+  sourceUrl = '',
+  fetchedAt = '',
+  proposalId = '',
+  approvedBy = 'admin',
+  approvedAt = new Date(),
+  summary = ''
+} = {}) {
+  return {
+    type,
+    date: String(date || '').trim(),
+    url: String(url || '').trim(),
+    sourceUrl: String(sourceUrl || url || '').trim(),
+    fetchedAt: fetchedAt || (approvedAt instanceof Date ? approvedAt.toISOString() : new Date().toISOString()),
+    proposalId: String(proposalId || '').trim(),
+    approvedBy: String(approvedBy || 'admin').trim(),
+    approvedAt,
+    summary: String(summary || '').trim()
+  };
 }
 
 const CORRIGENDUM_PROPOSAL_SYNC_FIELDS = new Set([
@@ -676,7 +847,21 @@ const CORRIGENDUM_PROPOSAL_SYNC_FIELDS = new Set([
   'closingDate',
   'extendedClosingDate',
   'revisedClosingDate',
+  'originalClosingDate',
+  'admitCardDate',
+  'admitCardUrl',
   'examDate',
+  'examLifecycleStatus',
+  'answerKeyDate',
+  'answerKeyUrl',
+  'resultDate',
+  'resultUrl',
+  'verifiedResultLink',
+  'resultPending',
+  'lifecycleStatus',
+  'postponedReason',
+  'cancelledReason',
+  'updateCategory',
   'posts',
   'qualification',
   'ageLimit',
@@ -742,6 +927,22 @@ function buildSourceHealthCardView(sourceCfg, persistedDoc = null) {
   const defaultStatus = !enabled && sourceCfg?.requiresCaptcha ? 'captcha_blocked' : 'never_run';
   const lastStatus = doc.lastStatus || defaultStatus;
   const coverageTier = sourceCfg?.coverageTier || doc.coverageTier || (sourceCfg?.districtId || doc.districtId ? 'tn_district_38' : 'national_state');
+  const itemsExtracted = Number(doc.lastItemsExtracted || 0);
+  const hasSuccessfulCheck = Boolean(enabled && lastStatus === 'ok' && doc.lastSuccessAt);
+  // Step 2.143 Honesty Policy: Never claim a source is live-verified unless an actual live fetch + parsing test succeeded
+  const liveVerified = Boolean(hasSuccessfulCheck && itemsExtracted > 0);
+  let coverageStatus = 'configured_not_live_verified';
+  if (!enabled && sourceCfg?.requiresCaptcha) {
+    coverageStatus = 'captcha_blocked';
+  } else if (!enabled) {
+    coverageStatus = 'disabled';
+  } else if (liveVerified) {
+    coverageStatus = 'live_verified';
+  } else if (hasSuccessfulCheck) {
+    coverageStatus = 'reachable_zero_items';
+  } else if (lastStatus !== 'never_run') {
+    coverageStatus = 'failed_or_timeout';
+  }
   return {
     sourceKey,
     sourceName: sourceCfg?.name || doc.sourceName || sourceKey,
@@ -753,6 +954,8 @@ function buildSourceHealthCardView(sourceCfg, persistedDoc = null) {
     url: sourceCfg?.url || doc.url || '',
     homepage: sourceCfg?.homepage || doc.homepage || sourceCfg?.url || doc.url || '',
     enabled,
+    liveVerified,
+    coverageStatus,
     requiresCaptcha: Boolean(sourceCfg?.requiresCaptcha),
     disabledReason: !enabled && sourceCfg?.requiresCaptcha ? 'CAPTCHA_REQUIRED' : (!enabled ? 'DISABLED_IN_CONFIG' : ''),
     lastAttemptAt: doc.lastAttemptAt || null,
@@ -972,6 +1175,66 @@ export function registerNotificationAndIngestionRoutes(app, deps) {
       });
     }
 
+    const normStatusQuery = String(status || '').trim();
+    const normStatusLower = normStatusQuery.toLowerCase();
+
+    // M-2147-1: Admin-only archived and cancelled lifecycle views (fail-closed 403 for unauthenticated/public callers)
+    if (
+      normStatusLower === 'archived' ||
+      normStatusQuery === RECRUITMENT_AUDIT_STATUS.ARCHIVED ||
+      normStatusLower === 'cancelled' ||
+      normStatusQuery === NOTIFICATION_LIFECYCLE_STATUS.CANCELLED
+    ) {
+      if (!auth.isAdmin) {
+        return res.status(403).json({
+          success: false,
+          error: 'FORBIDDEN',
+          message: 'Admin authorization is required to view archived or cancelled notifications.'
+        });
+      }
+    }
+
+    // Admin-only Pending Approval filter (fail-closed 403 for unauthenticated/public callers)
+    if (normStatusLower === 'pending_approval' || normStatusLower === 'pending') {
+      if (!auth.isAdmin) {
+        return res.status(403).json({
+          success: false,
+          error: 'FORBIDDEN',
+          message: 'Admin authorization is required to view pending approval notifications.'
+        });
+      }
+      const staleCutoff = new Date(Date.now() - effectiveMergingClaimStaleMs);
+      const basePendingFilter = buildPendingQueueFilter(staleCutoff);
+      const pendingQueryFilter = (category && category !== 'all')
+        ? {
+            $and: [
+              basePendingFilter,
+              { $or: [{ category }, { category: normalizeCategoryStr(category) }] }
+            ]
+          }
+        : basePendingFilter;
+      const pendingDocs = isDbReady()
+        ? await Notification.find(pendingQueryFilter).sort({ updatedAt: -1, _id: -1 }).maxTimeMS(4000).lean()
+        : [];
+      let pendingProcessed = (pendingDocs || []).map((item) => {
+        const base = enrichNotificationWithDateStatus(item, today);
+        const isUpdateProposal = Boolean(String(item?.parentNotificationId || '').trim());
+        return {
+          ...base,
+          isUpdateProposal,
+          fieldDiffs: isUpdateProposal ? buildPendingFieldDiffs(item) : []
+        };
+      });
+      if (search && String(search).trim()) {
+        const q = String(search).trim().toLowerCase();
+        pendingProcessed = pendingProcessed.filter((item) => {
+          const text = `${item.service} ${item.organization || ''} ${item.postName || ''} ${item.qualification || ''} ${item.importantDetails || ''} ${item.category || ''} ${item.formattedExamDate} ${item.formattedClosingDate}`.toLowerCase();
+          return text.includes(q);
+        });
+      }
+      return res.json(pendingProcessed);
+    }
+
     const isAdminFullListing = Boolean(auth.isAdmin && (req.query?.includeExpired === 'true' || isAdminViewRequested));
 
     let rawList = [];
@@ -1023,8 +1286,11 @@ export function registerNotificationAndIngestionRoutes(app, deps) {
       }
     }
 
-    // Never substitute static seed notifications for Admin full DB listings (genuine empty DB must stay [])
-    if (!isAdminFullListing && (!rawList || rawList.length === 0)) {
+    // Never substitute static seed notifications for Admin full DB listings or explicit status filters
+    // (explicit status views on genuine empty DB must return [] rather than leaking unverified seeds).
+    let usedSeedFallback = false;
+    if (!isAdminFullListing && !normStatusLower && (!rawList || rawList.length === 0)) {
+      usedSeedFallback = true;
       rawList = VERIFIED_ALL_EXAM_NOTIFICATIONS.filter((item) => {
         if (!category || category === 'all') return true;
         return normalizeCategoryStr(item.category) === normalizeCategoryStr(category);
@@ -1037,6 +1303,38 @@ export function registerNotificationAndIngestionRoutes(app, deps) {
     const dedupedRawList = isAdminFullListing ? deduplicateNotificationsById(rawList || []) : (rawList || []);
     let processedList = dedupedRawList.map((item) => enrichNotificationWithDateStatus(item, today));
 
+    // M-2147-1: Authoritative server-side public visibility gate enforced across ALL non-admin views.
+    // Non-admin callers MUST NEVER receive archived, cancelled, unverified (isVerified: false),
+    // quarantined, rejected, draft, or unpublished records regardless of status filter or query params.
+    const isPubliclyExposableNotification = (n) => {
+      if (!n || typeof n !== 'object') return false;
+      if (n.published === false || n.isPublished === false) return false;
+      if (n.isArchived === true) return false;
+      if (n.isCancelled === true || n.examCancelled === true) return false;
+      if (n.isQuarantined === true || n.quarantined === true || Boolean(String(n.quarantineReason || '').trim())) return false;
+      if (!usedSeedFallback && n.isVerified === false) return false;
+      const lifecycleUpper = String(n.lifecycleStatus || '').trim().toUpperCase();
+      if (
+        lifecycleUpper === NOTIFICATION_LIFECYCLE_STATUS.CANCELLED ||
+        lifecycleUpper === RECRUITMENT_AUDIT_STATUS.ARCHIVED
+      ) {
+        return false;
+      }
+      const recordStatusLower = String(n.status || '').trim().toLowerCase();
+      if (['archived', 'cancelled', 'draft', 'rejected', 'quarantined'].includes(recordStatusLower)) {
+        return false;
+      }
+      const ingStatusLower = String(n.ingestionStatus || '').trim().toLowerCase();
+      if (ingStatusLower && ingStatusLower !== 'published') {
+        return false;
+      }
+      return true;
+    };
+
+    if (!auth.isAdmin) {
+      processedList = processedList.filter((n) => isPubliclyExposableNotification(n));
+    }
+
     if (search && String(search).trim()) {
       const q = String(search).trim().toLowerCase();
       processedList = processedList.filter((item) => {
@@ -1045,20 +1343,67 @@ export function registerNotificationAndIngestionRoutes(app, deps) {
       });
     }
 
-    if (status === 'active' || status === 'active_app' || status === 'active_jobs' || status === 'open') {
+    if (normStatusLower === 'active_public' || normStatusLower === 'current_opportunities') {
+      processedList = processedList.filter((n) => n.isActivePublicOpportunity === true);
+    } else if (normStatusLower === 'active' || normStatusLower === 'active_app' || normStatusLower === 'active_jobs' || normStatusLower === 'open' || normStatusQuery === NOTIFICATION_LIFECYCLE_STATUS.APPLICATION_OPEN) {
       processedList = processedList.filter((n) => n.isActiveApplication === true);
-    } else if (status === 'upcoming_exams' || status === 'upcoming') {
-      processedList = processedList.filter((n) => n.examStatus.isUpcoming || n.examStatus.isToday);
-    } else if (status === 'upcoming_interviews' || status === 'interviews') {
+    } else if (normStatusLower === 'closed_applications') {
+      processedList = processedList.filter((n) => n.appStatus.isExpired || n.lifecycleStatus === NOTIFICATION_LIFECYCLE_STATUS.APPLICATION_CLOSED);
+    } else if (normStatusLower === 'upcoming_exams' || normStatusLower === 'upcoming_exam' || normStatusLower === 'upcoming' || normStatusQuery === NOTIFICATION_LIFECYCLE_STATUS.EXAM_SCHEDULED || normStatusQuery === RECRUITMENT_AUDIT_STATUS.UPCOMING_EXAM) {
+      processedList = processedList.filter((n) => n.lifecycleStatus === NOTIFICATION_LIFECYCLE_STATUS.EXAM_SCHEDULED || n.examStatus.isUpcoming || n.examStatus.isToday);
+    } else if (normStatusLower === 'exam_completed' || normStatusLower === 'completed_exams' || normStatusQuery === 'EXAM_COMPLETED') {
+      processedList = processedList.filter((n) => n.examLifecycleStatus === 'EXAM_COMPLETED' || n.examStatus.isCompleted);
+    } else if (normStatusLower === 'results_awaited' || normStatusLower === 'result_awaited' || normStatusLower === 'results_pending' || normStatusLower === 'exam_completed_result_awaited' || normStatusQuery === NOTIFICATION_LIFECYCLE_STATUS.EXAM_COMPLETED_RESULT_AWAITED || normStatusQuery === 'RESULT_AWAITED') {
+      processedList = processedList.filter((n) => (
+        n.resultPending === true || n.lifecycleStatus === NOTIFICATION_LIFECYCLE_STATUS.EXAM_COMPLETED_RESULT_AWAITED
+      ));
+    } else if (normStatusLower === 'results_published' || normStatusQuery === NOTIFICATION_LIFECYCLE_STATUS.RESULT_PUBLISHED) {
+      processedList = processedList.filter((n) => (
+        (n.lifecycleStatus === NOTIFICATION_LIFECYCLE_STATUS.RESULT_PUBLISHED || n.isResultPublished === true) &&
+        (auth.isAdmin || n.resultStatus?.isPublished === true)
+      ));
+    } else if (normStatusLower === 'updates') {
+      processedList = processedList.filter((n) => {
+        const updateText = `${n.service || ''} ${n.importantDetails || ''}`.toLowerCase();
+        return Boolean(
+          n.resultStatus?.isPublished ||
+          n.lifecycleStatus === NOTIFICATION_LIFECYCLE_STATUS.EXAM_COMPLETED_RESULT_AWAITED ||
+          (auth.isAdmin && n.lifecycleStatus === NOTIFICATION_LIFECYCLE_STATUS.RESULT_PUBLISHED) ||
+          n.examStatus?.isCompleted ||
+          n.admitCardDate ||
+          n.admitCardUrl ||
+          n.answerKeyDate ||
+          n.answerKeyUrl ||
+          updateText.includes('result') ||
+          updateText.includes('admit') ||
+          updateText.includes('hall ticket') ||
+          updateText.includes('answer key')
+        );
+      });
+    } else if (normStatusLower === 'postponed' || normStatusQuery === NOTIFICATION_LIFECYCLE_STATUS.POSTPONED) {
+      processedList = processedList.filter((n) => n.lifecycleStatus === NOTIFICATION_LIFECYCLE_STATUS.POSTPONED);
+    } else if (normStatusLower === 'cancelled' || normStatusQuery === NOTIFICATION_LIFECYCLE_STATUS.CANCELLED) {
+      processedList = processedList.filter((n) => (
+        n.lifecycleStatus === NOTIFICATION_LIFECYCLE_STATUS.CANCELLED ||
+        n.isCancelled === true ||
+        String(n.status || '').trim().toLowerCase() === 'cancelled'
+      ));
+    } else if (normStatusLower === 'upcoming_interviews' || normStatusLower === 'interviews') {
       processedList = processedList.filter((n) => n.interviewStatus?.isUpcoming || n.interviewStatus?.isToday);
-    } else if (status === 'closing_soon') {
+    } else if (normStatusLower === 'closing_soon') {
       processedList = processedList.filter((n) => n.isClosingSoon);
-    } else if (status === 'expired' || status === 'app_closed' || status === 'archived') {
-      processedList = processedList.filter((n) => !n.isNotificationActive || n.appStatus.isExpired);
-    } else if (status === 'exam_completed') {
-      processedList = processedList.filter((n) => n.examStatus.isCompleted);
+    } else if (normStatusLower === 'archived' || normStatusQuery === RECRUITMENT_AUDIT_STATUS.ARCHIVED) {
+      processedList = processedList.filter((n) => (
+        n.isArchived === true ||
+        (n.isArchived !== false && (n.isApplicationArchived || n.lifecycleStatus === NOTIFICATION_LIFECYCLE_STATUS.APPLICATION_CLOSED || n.lifecycleStatus === NOTIFICATION_LIFECYCLE_STATUS.CANCELLED || !n.isNotificationActive))
+      ));
+    } else if (normStatusLower === 'expired' || normStatusQuery === RECRUITMENT_AUDIT_STATUS.EXPIRED) {
+      processedList = processedList.filter((n) => n.auditClassification === RECRUITMENT_AUDIT_STATUS.EXPIRED || n.isArchived === true || n.isApplicationArchived || !n.isNotificationActive);
+    } else if (normStatusLower === 'app_closed' || normStatusQuery === NOTIFICATION_LIFECYCLE_STATUS.APPLICATION_CLOSED) {
+      processedList = processedList.filter((n) => n.lifecycleStatus === NOTIFICATION_LIFECYCLE_STATUS.APPLICATION_CLOSED || n.lifecycleStatus === NOTIFICATION_LIFECYCLE_STATUS.CANCELLED || n.isApplicationArchived || !n.isNotificationActive || n.appStatus.isExpired);
     } else if (req.query.includeExpired !== 'true') {
-      // By default for public feed, show ONLY current active notifications (no past 2015-2018 leaks)
+      // By default for public feed, show active opportunities, upcoming exams, postponed exams,
+      // completed exams awaiting results, and published verified results (excluding closed/archived & cancelled)
       processedList = processedList.filter((n) => n.isNotificationActive);
     }
 
@@ -1073,6 +1418,39 @@ export function registerNotificationAndIngestionRoutes(app, deps) {
     });
 
     return res.json(processedList);
+  });
+
+  // 1B. Read-Only Recruitment Lifecycle Audit Endpoint (Admin Only)
+  // Audits all stored notifications into the exact 7 categories:
+  // APPLICATION_OPEN | UPCOMING_EXAM | EXAM_COMPLETED_RESULT_AWAITED | RESULT_PUBLISHED | APPLICATION_CLOSED | EXPIRED | ARCHIVED
+  app.get('/api/notifications/lifecycle-audit', async (req, res) => {
+    try {
+      const auth = resolveAuthContext(req);
+      if (!auth.isAdmin) {
+        return res.status(403).json({
+          success: false,
+          error: 'FORBIDDEN',
+          message: 'Admin authorization is required to run lifecycle audit.'
+        });
+      }
+      if (!isDbReady()) {
+        return res.status(503).json({
+          success: false,
+          error: 'DATABASE_UNAVAILABLE',
+          message: 'Database is currently unavailable for lifecycle audit.'
+        });
+      }
+      const today = getKolkataToday();
+      const allDocs = await Notification.find({}).sort({ updatedAt: -1, _id: -1 }).maxTimeMS(4000).lean();
+      const auditReport = auditNotificationsLifecycle(deduplicateNotificationsById(allDocs || []), today);
+      return res.json({
+        success: true,
+        readOnly: true,
+        ...auditReport
+      });
+    } catch (err) {
+      return res.status(500).json({ success: false, error: 'LIFECYCLE_AUDIT_ERROR', message: err.message });
+    }
   });
 
   // 2. Sync Master Exam Registry (Admin Only — never auto-publishes; distinguishes queued pending vs already published)
@@ -1169,7 +1547,20 @@ export function registerNotificationAndIngestionRoutes(app, deps) {
     'posts',
     'openingDate',
     'closingDate',
+    'extendedClosingDate',
+    'revisedClosingDate',
+    'originalClosingDate',
+    'admitCardDate',
+    'admitCardUrl',
     'examDate',
+    'answerKeyDate',
+    'answerKeyUrl',
+    'resultDate',
+    'resultUrl',
+    'verifiedResultLink',
+    'lifecycleStatus',
+    'postponedReason',
+    'cancelledReason',
     'applicationFee',
     'notificationDate',
     'importantDetails',
@@ -1288,8 +1679,18 @@ export function registerNotificationAndIngestionRoutes(app, deps) {
         data.organization = safeOrg;
       }
 
+      // L-2147-1: Deterministic canonical ID for ID-less creates anchored on existing unique index { id: 1 }.
+      // Avoids adding a broad unique index on (service, organization) while guaranteeing race-safe atomic
+      // concurrency protection when identical ID-less Admin creates race concurrently.
       const rawId = typeof rawData.id === 'string' ? rawData.id.trim() : '';
-      const id = rawId || `notif-${Date.now()}`;
+      const buildDeterministicAutoNotificationId = (svc, org) => {
+        const normSvc = String(svc || '').trim().toLowerCase().replace(/\s+/g, ' ');
+        const normOrg = String(org || '').trim().toLowerCase().replace(/\s+/g, ' ');
+        const digest = crypto.createHash('sha256').update(`${normSvc}|${normOrg}`).digest('hex').slice(0, 16);
+        return `notif-auto-${digest}`;
+      };
+      const deterministicAutoId = rawId ? '' : buildDeterministicAutoNotificationId(data.service, safeOrg);
+      const id = rawId || deterministicAutoId;
       const keyFilter = rawId
         ? { id: rawId }
         : { service: data.service, organization: safeOrg };
@@ -1482,8 +1883,21 @@ export function registerNotificationAndIngestionRoutes(app, deps) {
       );
       const trustedDocVerificationStatus = canReuseServerDocState ? existingDoc.docVerificationStatus : '';
 
+      const evalResultUrl = String(mergedContent.resultUrl || mergedContent.verifiedResultLink || '').trim();
+      const hasEvalVerifiedResultUrl = validateVerifiedHttpsOfficialResultUrl(evalResultUrl).valid;
+      const isResultLifecycleWithVerifiedUrl = Boolean(
+        hasEvalVerifiedResultUrl && (
+          String(mergedContent.lifecycleStatus || '').trim().toUpperCase() === NOTIFICATION_LIFECYCLE_STATUS.RESULT_PUBLISHED ||
+          rawData.resultPublished === true ||
+          String(mergedContent.noticeType || '').trim().toLowerCase() === 'result_key' ||
+          Boolean(String(mergedContent.resultDate || '').trim())
+        )
+      );
       const mergedForEval = {
         ...mergedContent,
+        ...(isResultLifecycleWithVerifiedUrl && (!String(mergedContent.noticeType || '').trim() || !String(mergedContent.applyLink || '').trim())
+          ? { noticeType: 'result_key' }
+          : {}),
         ingestionStatus: targetIngestionStatus,
         docVerificationStatus: trustedDocVerificationStatus,
         hasSourceIntegrityIssue: clientForcedIntegrityIssue,
@@ -1537,8 +1951,22 @@ export function registerNotificationAndIngestionRoutes(app, deps) {
         : Boolean(sourceIntegrityVerified && applicationDatesVerified);
       const canVerifyOnCreate = Boolean(isPublishedTarget && canVerifyEvidence);
 
-      // L-203 & M-229-2: Reject invalid calendar dates, reversed open/close ranges, or examDate before opening/closing on BOTH create & update
-      const DATE_FIELD_NAMES = ['openingDate', 'closingDate', 'examDate', 'notificationDate'];
+      // Step 2.142: Strictly validate explicit lifecycleStatus if supplied
+      if (Object.prototype.hasOwnProperty.call(rawData, 'lifecycleStatus') && rawData.lifecycleStatus !== undefined && rawData.lifecycleStatus !== null) {
+        const normalizedLifecycle = typeof rawData.lifecycleStatus === 'string' ? rawData.lifecycleStatus.trim().toUpperCase() : '__INVALID__';
+        if (normalizedLifecycle !== '' && !VALID_LIFECYCLE_STATUS_SET.has(normalizedLifecycle)) {
+          return res.status(400).json({
+            success: false,
+            error: 'INVALID_LIFECYCLE_STATUS',
+            message: `Invalid lifecycleStatus '${String(rawData.lifecycleStatus)}'. Must be one of: ${Array.from(VALID_LIFECYCLE_STATUS_SET).join(', ')}.`
+          });
+        }
+        data.lifecycleStatus = normalizedLifecycle;
+      }
+
+      // L-203, M-229-2, Step 2.142 & L-2143-1: Reject invalid calendar dates or chronological conflicts across all dates (IST)
+      const todayForSave = getKolkataToday();
+      const DATE_FIELD_NAMES = ['openingDate', 'closingDate', 'extendedClosingDate', 'admitCardDate', 'examDate', 'answerKeyDate', 'resultDate', 'notificationDate'];
       const dateFieldSubmitted = DATE_FIELD_NAMES.some((f) => Object.prototype.hasOwnProperty.call(rawData, f));
       const hasSubmittedInvalidDate = DATE_FIELD_NAMES.some((f) => {
         if (!Object.prototype.hasOwnProperty.call(rawData, f)) return false;
@@ -1550,14 +1978,31 @@ export function registerNotificationAndIngestionRoutes(app, deps) {
       });
       const openVal = String(mergedContent.openingDate || '').trim();
       const closeVal = String(mergedContent.extendedClosingDate || mergedContent.revisedClosingDate || mergedContent.closingDate || '').trim();
+      const admitVal = String(mergedContent.admitCardDate || '').trim();
       const examVal = String(mergedContent.examDate || '').trim();
+      const answerKeyVal = String(mergedContent.answerKeyDate || '').trim();
+      const resultVal = String(mergedContent.resultDate || '').trim();
       const openParsed = openVal ? parseDateDetailed(openVal) : null;
       const closeParsed = closeVal ? parseDateDetailed(closeVal) : null;
+      const admitParsed = admitVal ? parseDateDetailed(admitVal) : null;
       const examParsed = examVal ? parseDateDetailed(examVal) : null;
+      const answerKeyParsed = answerKeyVal ? parseDateDetailed(answerKeyVal) : null;
+      const resultParsed = resultVal ? parseDateDetailed(resultVal) : null;
       const normalizedPostNoticeType = String(mergedContent.noticeType || '').trim().toLowerCase();
       const isPostExamPostNotice = ['result', 'result_key', 'answer_key', 'cut_off'].includes(normalizedPostNoticeType);
+      const hasInvalidAnswerKeyDate = Boolean(
+        answerKeyVal &&
+        answerKeyParsed &&
+        (answerKeyParsed.kind === 'invalid_calendar' || (!answerKeyParsed.valid && answerKeyParsed.kind !== 'not_announced'))
+      );
       const hasReversedOpenClose = Boolean(
         openParsed?.valid && closeParsed?.valid && closeParsed.components.epochDays < openParsed.components.epochDays
+      );
+      const hasAdmitBeforeOpen = Boolean(
+        admitParsed?.valid && openParsed?.valid && admitParsed.components.epochDays < openParsed.components.epochDays
+      );
+      const hasAdmitAfterExam = Boolean(
+        admitParsed?.valid && examParsed?.valid && admitParsed.components.epochDays > examParsed.components.epochDays
       );
       const hasExamBeforeOpening = Boolean(
         examParsed?.valid && openParsed?.valid && examParsed.components.epochDays < openParsed.components.epochDays
@@ -1568,10 +2013,51 @@ export function registerNotificationAndIngestionRoutes(app, deps) {
         closeParsed?.valid &&
         examParsed.components.epochDays < closeParsed.components.epochDays
       );
-      if (hasSubmittedInvalidDate || hasReversedOpenClose || hasExamBeforeOpening || hasExamBeforeClosing) {
+      const hasFutureAnswerKeyDate = Boolean(
+        answerKeyParsed?.valid && answerKeyParsed.components.epochDays > todayForSave.epochDays
+      );
+      const hasAnswerKeyBeforeExam = Boolean(
+        answerKeyParsed?.valid && examParsed?.valid && answerKeyParsed.components.epochDays < examParsed.components.epochDays
+      );
+      const hasAnswerKeyBeforeOpening = Boolean(
+        answerKeyParsed?.valid && openParsed?.valid && answerKeyParsed.components.epochDays < openParsed.components.epochDays
+      );
+      const hasFutureResultDate = Boolean(
+        resultParsed?.valid && resultParsed.components.epochDays > todayForSave.epochDays
+      );
+      const hasResultBeforeExam = Boolean(
+        resultParsed?.valid && examParsed?.valid && resultParsed.components.epochDays < examParsed.components.epochDays
+      );
+      const hasResultBeforeOpening = Boolean(
+        resultParsed?.valid && openParsed?.valid && resultParsed.components.epochDays < openParsed.components.epochDays
+      );
+      if (
+        hasSubmittedInvalidDate ||
+        hasInvalidAnswerKeyDate ||
+        hasReversedOpenClose ||
+        hasAdmitBeforeOpen ||
+        hasAdmitAfterExam ||
+        hasExamBeforeOpening ||
+        hasExamBeforeClosing ||
+        hasFutureAnswerKeyDate ||
+        hasAnswerKeyBeforeExam ||
+        hasAnswerKeyBeforeOpening ||
+        hasFutureResultDate ||
+        hasResultBeforeExam ||
+        hasResultBeforeOpening
+      ) {
         const dateConflictReasons = [...verificationReasons];
+        if (hasInvalidAnswerKeyDate && !dateConflictReasons.includes('ANSWER_KEY_DATE:INVALID_CALENDAR_DATE')) {
+          dateConflictReasons.push('ANSWER_KEY_DATE:INVALID_CALENDAR_DATE');
+        }
         if (hasReversedOpenClose && !dateConflictReasons.includes('DATE_CONFLICT:CLOSING_BEFORE_OPENING')) {
           dateConflictReasons.push('DATE_CONFLICT:CLOSING_BEFORE_OPENING');
+        }
+        if (hasAdmitBeforeOpen && !dateConflictReasons.includes('DATE_CONFLICT:ADMIT_CARD_BEFORE_OPENING')) {
+          dateConflictReasons.push('DATE_CONFLICT:ADMIT_CARD_BEFORE_OPENING');
+        }
+        if (hasAdmitAfterExam && !dateConflictReasons.includes('DATE_CONFLICT:ADMIT_CARD_AFTER_EXAM')) {
+          dateConflictReasons.push('DATE_CONFLICT:ADMIT_CARD_AFTER_EXAM');
         }
         if (hasExamBeforeOpening && !dateConflictReasons.includes('DATE_CONFLICT:EXAM_BEFORE_OPENING')) {
           dateConflictReasons.push('DATE_CONFLICT:EXAM_BEFORE_OPENING');
@@ -1579,11 +2065,137 @@ export function registerNotificationAndIngestionRoutes(app, deps) {
         if (hasExamBeforeClosing && !dateConflictReasons.includes('DATE_CONFLICT:EXAM_BEFORE_CLOSING')) {
           dateConflictReasons.push('DATE_CONFLICT:EXAM_BEFORE_CLOSING');
         }
+        if (hasFutureAnswerKeyDate && !dateConflictReasons.includes('DATE_CONFLICT:FUTURE_ANSWER_KEY_DATE')) {
+          dateConflictReasons.push('DATE_CONFLICT:FUTURE_ANSWER_KEY_DATE');
+        }
+        if (hasAnswerKeyBeforeExam && !dateConflictReasons.includes('DATE_CONFLICT:ANSWER_KEY_BEFORE_EXAM')) {
+          dateConflictReasons.push('DATE_CONFLICT:ANSWER_KEY_BEFORE_EXAM');
+        }
+        if (hasAnswerKeyBeforeOpening && !dateConflictReasons.includes('DATE_CONFLICT:ANSWER_KEY_BEFORE_OPENING')) {
+          dateConflictReasons.push('DATE_CONFLICT:ANSWER_KEY_BEFORE_OPENING');
+        }
+        if (hasFutureResultDate && !dateConflictReasons.includes('DATE_CONFLICT:FUTURE_RESULT_DATE')) {
+          dateConflictReasons.push('DATE_CONFLICT:FUTURE_RESULT_DATE');
+        }
+        if (hasResultBeforeExam && !dateConflictReasons.includes('DATE_CONFLICT:RESULT_BEFORE_EXAM')) {
+          dateConflictReasons.push('DATE_CONFLICT:RESULT_BEFORE_EXAM');
+        }
+        if (hasResultBeforeOpening && !dateConflictReasons.includes('DATE_CONFLICT:RESULT_BEFORE_OPENING')) {
+          dateConflictReasons.push('DATE_CONFLICT:RESULT_BEFORE_OPENING');
+        }
         return res.status(400).json({
           success: false,
           error: 'EVIDENCE_VALIDATION_FAILED',
-          message: 'Notification rejected due to invalid or chronologically reversed application/exam dates.',
+          message: 'Notification rejected due to invalid or chronologically reversed application/admit-card/exam/answer-key/result dates.',
           reasons: dateConflictReasons.length > 0 ? dateConflictReasons : ['MISSING_OR_INVALID_APPLICATION_DATES']
+        });
+      }
+
+      // Step 2.142 & M-2145-2: Verify official result & answer-key URLs, protect existing verified results
+      // against unverified overwrites, and never mark results published before Admin approval.
+      const existingVerifiedResultUrl = String(existingDoc?.verifiedResultLink || existingDoc?.resultUrl || '').trim();
+      const existingHasVerifiedResult = Boolean(
+        existingDoc &&
+        (existingDoc.resultPublished === true || existingDoc.resultVerified === true) &&
+        validateVerifiedHttpsOfficialResultUrl(existingVerifiedResultUrl).valid
+      );
+      const hasRawResultUrlField = Object.prototype.hasOwnProperty.call(rawData, 'resultUrl') || Object.prototype.hasOwnProperty.call(rawData, 'verifiedResultLink');
+      const submittedResultUrl = hasRawResultUrlField
+        ? String((Object.prototype.hasOwnProperty.call(rawData, 'resultUrl') ? rawData.resultUrl : rawData.verifiedResultLink) ?? '').trim()
+        : String(mergedContent.resultUrl || mergedContent.verifiedResultLink || '').trim();
+      const submittedResultCheck = validateVerifiedHttpsOfficialResultUrl(submittedResultUrl);
+      const hasVerifiedResultUrl = submittedResultCheck.valid;
+
+      if (
+        existingHasVerifiedResult &&
+        (
+          (hasRawResultUrlField && !hasVerifiedResultUrl) ||
+          rawData.resultVerified === false ||
+          (rawData.resultPublished === false && !hasVerifiedResultUrl) ||
+          clientForcedUnverified ||
+          clientForcedIntegrityIssue ||
+          !canVerifyEvidence
+        )
+      ) {
+        return res.status(400).json({
+          success: false,
+          error: 'VERIFIED_RESULT_OVERWRITE_BLOCKED',
+          message: 'Existing verified official result data cannot be overwritten with empty, non-HTTPS, generic, or unverified result data.',
+          reasons: Array.from(new Set([
+            ...(clientForcedUnverified ? ['CLIENT_FORCED_UNVERIFIED'] : []),
+            ...(clientForcedIntegrityIssue ? ['CLIENT_FORCED_INTEGRITY_ISSUE'] : []),
+            ...(!hasVerifiedResultUrl && submittedResultCheck.reason ? [submittedResultCheck.reason] : []),
+            ...verificationReasons
+          ].filter(Boolean)))
+        });
+      }
+
+      if (hasRawResultUrlField && submittedResultUrl && !hasVerifiedResultUrl) {
+        return res.status(400).json({
+          success: false,
+          error: 'EVIDENCE_VALIDATION_FAILED',
+          message: 'Official result URL must be a verified specific HTTPS official link (not HTTP or generic homepage/listing).',
+          reasons: [submittedResultCheck.reason || 'RESULT_URL:GENERIC_OR_MISSING']
+        });
+      }
+
+      const hasRawAnswerKeyUrlField = Object.prototype.hasOwnProperty.call(rawData, 'answerKeyUrl');
+      const submittedAnswerKeyUrl = String(mergedContent.answerKeyUrl || '').trim();
+      const submittedAnswerKeyCheck = validateVerifiedHttpsOfficialResultUrl(submittedAnswerKeyUrl);
+      if (hasRawAnswerKeyUrlField && submittedAnswerKeyUrl && !submittedAnswerKeyCheck.valid) {
+        return res.status(400).json({
+          success: false,
+          error: 'EVIDENCE_VALIDATION_FAILED',
+          message: 'Official answer key URL must be a verified specific HTTPS official link (not HTTP or generic homepage/listing).',
+          reasons: [submittedAnswerKeyCheck.reason.replace(/^RESULT_URL:/, 'ANSWER_KEY_URL:')]
+        });
+      }
+
+      const isDirectAnswerKeyOnlySave = Boolean(
+        (String(mergedContent.updateCategory || '').trim().toLowerCase() === 'answer_key' || Boolean(submittedAnswerKeyUrl)) &&
+        !submittedResultUrl &&
+        data.lifecycleStatus !== NOTIFICATION_LIFECYCLE_STATUS.RESULT_PUBLISHED &&
+        rawData.resultPublished !== true
+      );
+      const isDirectResultPublicationIntent = Boolean(
+        data.lifecycleStatus === NOTIFICATION_LIFECYCLE_STATUS.RESULT_PUBLISHED ||
+        rawData.resultPublished === true ||
+        (normalizedPostNoticeType === 'result_key' && !isDirectAnswerKeyOnlySave) ||
+        Boolean(submittedResultUrl && (resultVal || hasRawResultUrlField || existingDoc?.resultPublished === true))
+      );
+      if (
+        (
+          data.lifecycleStatus === NOTIFICATION_LIFECYCLE_STATUS.RESULT_PUBLISHED ||
+          rawData.resultPublished === true ||
+          (isPublishedTarget && normalizedPostNoticeType === 'result_key' && !isDirectAnswerKeyOnlySave)
+        ) &&
+        !hasVerifiedResultUrl
+      ) {
+        return res.status(400).json({
+          success: false,
+          error: 'EVIDENCE_VALIDATION_FAILED',
+          message: 'Verified specific HTTPS official result URL is required before marking RESULT_PUBLISHED. Retain EXAM_COMPLETED_RESULT_AWAITED until verified.',
+          reasons: [submittedResultCheck.reason || 'RESULT_URL:GENERIC_OR_MISSING']
+        });
+      }
+
+      // M-2147-3: Never allow contradictory unverified result publication (isVerified: false, missing
+      // officialNotificationNumber, invalid source evidence, or clientForcedUnverified) on direct create/edit.
+      if (
+        isPublishedTarget &&
+        isDirectResultPublicationIntent &&
+        (!canVerifyOnCreate || !sourceIntegrityVerified || clientForcedUnverified || clientForcedIntegrityIssue)
+      ) {
+        const resultVerificationReasons = Array.from(new Set([
+          ...(clientForcedUnverified ? ['CLIENT_FORCED_UNVERIFIED'] : []),
+          ...(clientForcedIntegrityIssue ? ['CLIENT_FORCED_INTEGRITY_ISSUE'] : []),
+          ...verificationReasons
+        ].filter(Boolean)));
+        return res.status(400).json({
+          success: false,
+          error: 'RESULT_VERIFICATION_REQUIRED',
+          message: 'Official result cannot be published until full server-side source integrity and official notification evidence verification succeeds.',
+          reasons: resultVerificationReasons.length > 0 ? resultVerificationReasons : ['MISSING_OFFICIAL_SOURCE_EVIDENCE']
         });
       }
 
@@ -1681,6 +2293,99 @@ export function registerNotificationAndIngestionRoutes(app, deps) {
         auditNote: normalizedAuditNote
       };
 
+      const isDirectResultIntent = isDirectResultPublicationIntent;
+      const canMarkResultPublishedOnSave = Boolean(
+        isPublishedTarget &&
+        canVerifyOnCreate &&
+        sourceIntegrityVerified &&
+        !clientForcedUnverified &&
+        !clientForcedIntegrityIssue &&
+        hasVerifiedResultUrl &&
+        !hasFutureResultDate &&
+        !hasResultBeforeExam &&
+        !hasResultBeforeOpening &&
+        isDirectResultIntent
+      );
+      const effectivePublishedResultUrl = canMarkResultPublishedOnSave
+        ? submittedResultCheck.url
+        : (existingHasVerifiedResult && isPublishedTarget ? existingVerifiedResultUrl : '');
+      const isResultPublishedAfterSave = Boolean(
+        isPublishedTarget && (canMarkResultPublishedOnSave || existingHasVerifiedResult)
+      );
+
+      const enrichedPreviewForLifecycle = enrichNotificationWithDateStatus({
+        ...mergedContent,
+        ingestionStatus: targetIngestionStatus,
+        isVerified: canVerifyOnCreate,
+        resultUrl: effectivePublishedResultUrl || (hasVerifiedResultUrl ? submittedResultCheck.url : ''),
+        verifiedResultLink: isResultPublishedAfterSave ? effectivePublishedResultUrl : '',
+        resultPublished: isResultPublishedAfterSave,
+        resultVerified: isResultPublishedAfterSave
+      }, todayForSave);
+      const resolvedLifecycleStatusOnSave = data.lifecycleStatus || (
+        canMarkResultPublishedOnSave
+          ? NOTIFICATION_LIFECYCLE_STATUS.RESULT_PUBLISHED
+          : enrichedPreviewForLifecycle.lifecycleStatus
+      );
+      const isCancelledOnSave = resolvedLifecycleStatusOnSave === NOTIFICATION_LIFECYCLE_STATUS.CANCELLED;
+
+      // M-2145-2 & M-2147-3: Append-only resultHistory for direct Admin create/edit of published results & answer keys
+      // (strictly gated on isPublishedTarget AND full server-side verification so unverified or pending saves
+      // NEVER record verified publication entries in resultHistory).
+      const directResultHistoryAdditions = [];
+      if (
+        isPublishedTarget &&
+        !isCancelledOnSave &&
+        canVerifyOnCreate &&
+        sourceIntegrityVerified &&
+        !clientForcedUnverified &&
+        !clientForcedIntegrityIssue
+      ) {
+        if (canMarkResultPublishedOnSave) {
+          const directResultEntry = buildResultHistoryEntry({
+            type: 'result',
+            date: resultVal,
+            url: submittedResultCheck.url,
+            sourceUrl: String(mergedContent.officialNotificationUrl || mergedContent.detailsLink || submittedResultCheck.url),
+            fetchedAt: now.toISOString(),
+            proposalId: '',
+            approvedBy: adminActor,
+            approvedAt: now,
+            summary: existingDoc
+              ? `Official result updated and verified by Admin (${adminActor})`
+              : `Official result created and published by Admin (${adminActor})`
+          });
+          if (!hasDuplicateResultHistoryEntry(existingDoc?.resultHistory, directResultEntry)) {
+            directResultHistoryAdditions.push(directResultEntry);
+          }
+        }
+        if (
+          submittedAnswerKeyCheck.valid &&
+          (
+            hasRawAnswerKeyUrlField ||
+            Boolean(answerKeyVal) ||
+            String(mergedContent.updateCategory || '').trim().toLowerCase() === 'answer_key'
+          )
+        ) {
+          const directAkEntry = buildResultHistoryEntry({
+            type: 'answer_key',
+            date: answerKeyVal,
+            url: submittedAnswerKeyCheck.url,
+            sourceUrl: String(mergedContent.officialNotificationUrl || mergedContent.detailsLink || submittedAnswerKeyCheck.url),
+            fetchedAt: now.toISOString(),
+            proposalId: '',
+            approvedBy: adminActor,
+            approvedAt: now,
+            summary: existingDoc
+              ? `Official answer key updated by Admin (${adminActor})`
+              : `Official answer key published by Admin (${adminActor})`
+          });
+          if (!hasDuplicateResultHistoryEntry(existingDoc?.resultHistory, directAkEntry)) {
+            directResultHistoryAdditions.push(directAkEntry);
+          }
+        }
+      }
+
       const updatePayload = {
         ...data,
         id: effectiveId,
@@ -1691,7 +2396,37 @@ export function registerNotificationAndIngestionRoutes(app, deps) {
         ingestionStatus: targetIngestionStatus,
         ingestionSource: existingDoc?.ingestionSource || 'manual_admin',
         docVerificationStatus: trustedDocVerificationStatus,
-        status: resolvedStatus,
+        status: isCancelledOnSave ? 'cancelled' : resolvedStatus,
+        lifecycleStatus: resolvedLifecycleStatusOnSave,
+        examLifecycleStatus: enrichedPreviewForLifecycle.examLifecycleStatus,
+        resultPending: canMarkResultPublishedOnSave ? false : Boolean(enrichedPreviewForLifecycle.resultPending),
+        ...(isPublishedTarget
+          ? (canMarkResultPublishedOnSave
+            ? {
+              resultUrl: submittedResultCheck.url,
+              verifiedResultLink: submittedResultCheck.url,
+              resultPublished: true,
+              resultVerified: true
+            }
+            : (existingHasVerifiedResult
+              ? {
+                resultUrl: existingDoc.resultUrl || existingVerifiedResultUrl,
+                verifiedResultLink: existingDoc.verifiedResultLink || existingVerifiedResultUrl,
+                resultPublished: true,
+                resultVerified: true
+              }
+              : {
+                verifiedResultLink: '',
+                resultPublished: false,
+                resultVerified: false
+              }))
+          : {
+            ...(hasVerifiedResultUrl ? { resultUrl: submittedResultCheck.url } : {}),
+            verifiedResultLink: '',
+            resultPublished: false,
+            resultVerified: false
+          }),
+        ...(isCancelledOnSave ? { isArchived: true, archivedAt: now, archiveReason: 'EXAM_CANCELLED' } : {}),
         isVerified: canVerifyOnCreate,
         sourceIntegrityVerified: Boolean(isPublishedTarget ? sourceIntegrityVerified : canVerifyEvidence && sourceIntegrityVerified),
         applicationDatesVerified: Boolean(isPublishedTarget ? applicationDatesVerified : canVerifyEvidence && applicationDatesVerified),
@@ -1700,9 +2435,10 @@ export function registerNotificationAndIngestionRoutes(app, deps) {
         evidenceClassification: clientBlockedClassification || (!sourceIntegrityVerified
           ? 'NEEDS_OFFICIAL_SOURCE'
           : (canVerifyEvidence
-            ? (evidenceEval.isResultNotice ? 'VERIFIED_OFFICIAL_RESULT' : 'VERIFIED_OFFICIAL_NOTICE')
+            ? ((evidenceEval.isResultNotice || canMarkResultPublishedOnSave) ? 'VERIFIED_OFFICIAL_RESULT' : 'VERIFIED_OFFICIAL_NOTICE')
             : '')),
         evidenceVerifiedAt: canVerifyEvidence ? now : null,
+        lastVerifiedAt: canVerifyEvidence ? now : (existingDoc?.lastVerifiedAt || null),
         verifiedBy: canVerifyEvidence ? adminActor : '',
         auditNote: normalizedAuditNote,
         updatedAt: now
@@ -1749,6 +2485,13 @@ export function registerNotificationAndIngestionRoutes(app, deps) {
         updatePayload.changedFields = Array.from(nextChangedSet);
       }
 
+      const savePushOps = {
+        revisionHistory: { $each: [auditEntry], $slice: -20 },
+        ...(directResultHistoryAdditions.length > 0
+          ? { resultHistory: { $each: directResultHistoryAdditions, $slice: -20 } }
+          : {})
+      };
+
       let result;
       if (existingDoc) {
         // Atomic conditional update (upsert: false) — prevents overwriting concurrent quarantine/rejection/evidence changes
@@ -1761,7 +2504,7 @@ export function registerNotificationAndIngestionRoutes(app, deps) {
           {
             $set: updatePayload,
             $inc: { revisionCount: 1 },
-            $push: { revisionHistory: { $each: [auditEntry], $slice: -20 } }
+            $push: savePushOps
           },
           { new: true }
         );
@@ -1773,9 +2516,10 @@ export function registerNotificationAndIngestionRoutes(app, deps) {
           });
         }
       } else {
-        // Atomic create path guarded against concurrent insert/quarantine/pending/archived records on same key
+        // L-2147-1: Atomic create path anchored on unique index { id: effectiveId } (deterministic for ID-less
+        // creates, explicit for ID-bearing creates) so concurrent identical creates resolve atomically via E11000 -> 409.
         const atomicCreateFilter = {
-          ...keyFilter,
+          id: effectiveId,
           ingestionStatus: {
             $nin: [
               'quarantined',
@@ -1805,7 +2549,7 @@ export function registerNotificationAndIngestionRoutes(app, deps) {
             {
               $set: updatePayload,
               $inc: { revisionCount: 1 },
-              $push: { revisionHistory: { $each: [auditEntry], $slice: -20 } }
+              $push: savePushOps
             },
             { upsert: true, new: true }
           );
@@ -1856,15 +2600,487 @@ export function registerNotificationAndIngestionRoutes(app, deps) {
     }
   });
 
-  // 5. Delete Notification (Admin Only)
+  // H-2143-2 & M-2143-1: Shared strict published allowlist, optimistic revision guard, and trusted QA delete helpers
+  const PUBLISHED_ONLY_FILTER = {
+    $or: [
+      { ingestionStatus: 'published' },
+      { ingestionStatus: { $exists: false } },
+      { ingestionStatus: null },
+      { ingestionStatus: '' }
+    ]
+  };
+  const NO_QUARANTINE_FILTER = {
+    $or: [
+      { quarantineReason: '' },
+      { quarantineReason: null },
+      { quarantineReason: { $exists: false } }
+    ]
+  };
+  const NO_PARENT_PROPOSAL_FILTER = {
+    $or: [
+      { parentNotificationId: '' },
+      { parentNotificationId: null },
+      { parentNotificationId: { $exists: false } }
+    ]
+  };
+  const buildOptimisticRevisionGuard = (doc) => {
+    const rev = Number(doc?.revisionCount ?? 0);
+    return rev === 0
+      ? { $or: [{ revisionCount: 0 }, { revisionCount: { $exists: false } }] }
+      : { revisionCount: rev };
+  };
+  const TRUSTED_QA_ID_RE = /^AKSEV-QA-\d{3,6}-[A-Z0-9][A-Z0-9_-]{0,60}$/;
+  const isTrustedQaCleanupTarget = (recordId, existingDoc = null) => {
+    const cleanId = String(recordId || '').trim();
+    if (!TRUSTED_QA_ID_RE.test(cleanId)) return false;
+    if (!existingDoc) return true;
+    if (String(existingDoc.id || '').trim() !== cleanId) return false;
+    const ingestionSrc = String(existingDoc.ingestionSource || '').trim().toLowerCase();
+    if (ingestionSrc.startsWith('scraper_')) return false;
+    return true;
+  };
+  const hasExplicitPermanentDeleteApproval = (req) => Boolean(
+    req?.query?.confirmPermanentDelete === 'true' ||
+    req?.body?.confirmPermanentDelete === true ||
+    String(req?.headers?.['x-confirm-permanent-delete'] || '').trim().toLowerCase() === 'true'
+  );
+
+  // 5A. Archive Notification Non-Destructively (Admin Only — strict published allowlist, atomic guard, preserves audit history)
+  app.post('/api/notifications/:id/archive', async (req, res) => {
+    try {
+      const auth = resolveAuthContext(req);
+      if (!auth.isAdmin) {
+        return res.status(403).json({ success: false, error: 'FORBIDDEN', message: 'Admin authorization required.' });
+      }
+      const adminActor = resolveAdminActor(auth);
+      const existing = await Notification.findOne({ id: req.params.id }).lean();
+      if (!existing) {
+        return res.status(404).json({ success: false, error: 'NOT_FOUND', message: 'Notification not found' });
+      }
+
+      // H-2143-2: Strict published-state allowlist — never archive quarantined, rejected, pending, merging, or merged records
+      if (existing.ingestionStatus === 'quarantined' || String(existing.quarantineReason || '').trim()) {
+        return res.status(400).json({
+          success: false,
+          error: 'QUARANTINED_RECORD_CANNOT_BE_ARCHIVED',
+          message: 'Quarantined notifications cannot be archived. Remediate or reject through the Quarantine queue.'
+        });
+      }
+      if (existing.ingestionStatus === 'rejected') {
+        return res.status(400).json({
+          success: false,
+          error: 'REJECTED_RECORD_CANNOT_BE_ARCHIVED',
+          message: 'Rejected notifications cannot be archived.'
+        });
+      }
+      if (existing.ingestionStatus === 'merging_corrigendum') {
+        return res.status(409).json({
+          success: false,
+          error: 'CONCURRENT_CORRIGENDUM_APPROVAL',
+          message: 'Corrigendum proposal is currently being merged and cannot be archived.'
+        });
+      }
+      if (existing.ingestionStatus === 'merged_corrigendum') {
+        return res.status(400).json({
+          success: false,
+          error: 'CORRIGENDUM_ALREADY_MERGED',
+          message: 'Merged corrigendum records cannot be re-archived.'
+        });
+      }
+      if (!isPublishedCorrigendumParent(existing) || String(existing.parentNotificationId || '').trim()) {
+        return res.status(400).json({
+          success: false,
+          error: 'ARCHIVE_REQUIRES_PUBLISHED_RECORD',
+          message: `Only published standalone notifications can be archived (current status: '${existing.ingestionStatus || 'unknown'}').`
+        });
+      }
+
+      const today = getKolkataToday();
+      // H-2143-2: Idempotency guard — prevent duplicate manual_archive revision entries
+      if (existing.isArchived === true) {
+        return res.json({
+          success: true,
+          archived: true,
+          alreadyArchived: true,
+          message: `Notification ${existing.id} is already archived (audit trail preserved).`,
+          notification: enrichNotificationWithDateStatus(existing, today)
+        });
+      }
+
+      const enriched = enrichNotificationWithDateStatus(existing, today);
+      const forceArchive = req.body?.forceArchive === true;
+
+      if (
+        (enriched.resultPending === true || enriched.lifecycleStatus === NOTIFICATION_LIFECYCLE_STATUS.EXAM_COMPLETED_RESULT_AWAITED) &&
+        !forceArchive
+      ) {
+        return res.status(400).json({
+          success: false,
+          error: 'ARCHIVE_BLOCKED_RESULT_PENDING',
+          message: 'Result-pending examinations must remain active in Admin tracking until the official result is published (or explicitly pass forceArchive: true).'
+        });
+      }
+
+      // H-2143-2: Protect ALL genuinely open applications, including unverified-source records with future closing dates
+      const isGenuinelyOpenApplication = Boolean(
+        enriched.isActiveApplication === true ||
+        (
+          enriched.appStatus?.isOpen === true &&
+          enriched.appStatus?.isExpired !== true &&
+          !enriched.isCancelled &&
+          !enriched.isPostponed
+        )
+      );
+      if (isGenuinelyOpenApplication && !forceArchive) {
+        return res.status(400).json({
+          success: false,
+          error: 'ARCHIVE_BLOCKED_ACTIVE_APPLICATION',
+          message: 'Active open applications cannot be archived before their closing date passes (or explicitly pass forceArchive: true).'
+        });
+      }
+
+      const now = new Date();
+      const reason = sanitizeAuditNote(req.body?.reason) || 'ADMIN_ARCHIVED';
+      const prevSnap = extractSnapshotValues(existing);
+      const isCancelledBeforeArchive = Boolean(
+        existing.status === 'cancelled' ||
+        String(existing.lifecycleStatus || '').trim().toUpperCase() === NOTIFICATION_LIFECYCLE_STATUS.CANCELLED ||
+        existing.examCancelled === true
+      );
+      const capturedPreArchiveState = {
+        status: isCancelledBeforeArchive ? 'cancelled' : (existing.status || 'active'),
+        lifecycleStatus: isCancelledBeforeArchive
+          ? NOTIFICATION_LIFECYCLE_STATUS.CANCELLED
+          : (existing.lifecycleStatus || enriched.lifecycleStatus),
+        isExpired: Boolean(existing.isExpired),
+        examCancelled: Boolean(existing.examCancelled || isCancelledBeforeArchive)
+      };
+      const revEntry = {
+        revisionNo: (existing.revisionCount || 0) + 1,
+        revisedAt: now,
+        changeType: 'manual_archive',
+        triggerSource: 'admin_panel',
+        verifiedDocUrl: String(existing.officialPdfUrl || existing.detailsLink || ''),
+        summary: `Archived non-destructively by Admin (${adminActor}): ${reason}`,
+        changedFields: ['isArchived', 'archivedAt', 'archiveReason', 'isExpired'],
+        previousValues: prevSnap,
+        newValues: prevSnap,
+        actor: adminActor
+      };
+
+      const atomicArchiveFilter = {
+        id: existing.id,
+        isArchived: { $ne: true },
+        $and: [
+          PUBLISHED_ONLY_FILTER,
+          NO_QUARANTINE_FILTER,
+          NO_PARENT_PROPOSAL_FILTER,
+          buildOptimisticRevisionGuard(existing)
+        ]
+      };
+
+      const archivedDoc = await Notification.findOneAndUpdate(
+        atomicArchiveFilter,
+        {
+          $set: {
+            isArchived: true,
+            archivedAt: now,
+            archivedBy: adminActor,
+            archiveReason: reason,
+            preArchiveState: capturedPreArchiveState,
+            isExpired: true,
+            status: isCancelledBeforeArchive ? 'cancelled' : 'closed',
+            lifecycleStatus: isCancelledBeforeArchive
+              ? NOTIFICATION_LIFECYCLE_STATUS.CANCELLED
+              : (existing.lifecycleStatus || enriched.lifecycleStatus),
+            examLifecycleStatus: enriched.examLifecycleStatus,
+            resultPending: Boolean(enriched.resultPending),
+            updatedAt: now
+          },
+          $inc: { revisionCount: 1 },
+          $push: { revisionHistory: { $each: [revEntry], $slice: -20 } }
+        },
+        { new: true }
+      );
+
+      if (!archivedDoc) {
+        const latest = await Notification.findOne({ id: existing.id }).lean();
+        if (latest && latest.isArchived === true && isPublishedCorrigendumParent(latest)) {
+          return res.json({
+            success: true,
+            archived: true,
+            alreadyArchived: true,
+            message: `Notification ${existing.id} is already archived (audit trail preserved).`,
+            notification: enrichNotificationWithDateStatus(latest, today)
+          });
+        }
+        return res.status(409).json({
+          success: false,
+          error: 'CONCURRENT_ARCHIVE_CONFLICT',
+          message: 'Notification state changed concurrently during archive. Refresh and retry.'
+        });
+      }
+
+      const obj = archivedDoc.toObject ? archivedDoc.toObject() : archivedDoc;
+      return res.json({
+        success: true,
+        archived: true,
+        message: `Notification ${existing.id} archived non-destructively (audit trail preserved).`,
+        notification: enrichNotificationWithDateStatus(obj, today)
+      });
+    } catch (err) {
+      return res.status(500).json({ success: false, error: 'ARCHIVE_ERROR', message: err.message });
+    }
+  });
+
+  // 5B. Reversible Restore from Archive (Admin Only — strict published allowlist, atomic guard, preserves CANCELLED)
+  app.post('/api/notifications/:id/restore', async (req, res) => {
+    try {
+      const auth = resolveAuthContext(req);
+      if (!auth.isAdmin) {
+        return res.status(403).json({ success: false, error: 'FORBIDDEN', message: 'Admin authorization required.' });
+      }
+      const adminActor = resolveAdminActor(auth);
+      const existing = await Notification.findOne({ id: req.params.id }).lean();
+      if (!existing) {
+        return res.status(404).json({ success: false, error: 'NOT_FOUND', message: 'Notification not found' });
+      }
+
+      // H-2143-2: Strict published-state allowlist — NEVER activate quarantined, rejected, pending, merging, or merged records
+      if (existing.ingestionStatus === 'quarantined' || String(existing.quarantineReason || '').trim()) {
+        return res.status(400).json({
+          success: false,
+          error: 'QUARANTINED_RECORD_CANNOT_BE_RESTORED',
+          message: 'Quarantined notifications cannot be restored directly. Remediate evidence to pending_review first.'
+        });
+      }
+      if (existing.ingestionStatus === 'rejected') {
+        return res.status(400).json({
+          success: false,
+          error: 'REJECTED_RECORD_CANNOT_BE_RESTORED',
+          message: 'Rejected notifications cannot be restored via archive restore.'
+        });
+      }
+      if (existing.ingestionStatus === 'merging_corrigendum') {
+        return res.status(409).json({
+          success: false,
+          error: 'CONCURRENT_CORRIGENDUM_APPROVAL',
+          message: 'Corrigendum proposal is currently being merged and cannot be restored.'
+        });
+      }
+      if (existing.ingestionStatus === 'merged_corrigendum') {
+        return res.status(400).json({
+          success: false,
+          error: 'CORRIGENDUM_ALREADY_MERGED',
+          message: 'Archived merged_corrigendum records cannot be restored or activated.'
+        });
+      }
+      if (!isPublishedCorrigendumParent(existing) || String(existing.parentNotificationId || '').trim()) {
+        return res.status(400).json({
+          success: false,
+          error: 'NON_PUBLISHED_RECORD_CANNOT_BE_RESTORED',
+          message: `Only published archived notifications can be restored (current status: '${existing.ingestionStatus || 'unknown'}').`
+        });
+      }
+
+      const isCurrentlyArchived = Boolean(
+        existing.isArchived === true ||
+        String(existing.lifecycleStatus || '').trim().toUpperCase() === RECRUITMENT_AUDIT_STATUS.ARCHIVED ||
+        existing.status === 'archived'
+      );
+      if (!isCurrentlyArchived) {
+        return res.status(400).json({
+          success: false,
+          error: 'RECORD_NOT_ARCHIVED',
+          message: 'This notification is not archived and does not require restoration.'
+        });
+      }
+
+      const now = new Date();
+      const today = getKolkataToday(now);
+      const reason = sanitizeAuditNote(req.body?.reason) || 'ADMIN_RESTORED_FROM_ARCHIVE';
+      const prior = existing.preArchiveState && typeof existing.preArchiveState === 'object'
+        ? existing.preArchiveState
+        : {};
+      const wasCancelled = Boolean(
+        existing.status === 'cancelled' ||
+        String(existing.lifecycleStatus || '').trim().toUpperCase() === NOTIFICATION_LIFECYCLE_STATUS.CANCELLED ||
+        existing.examCancelled === true ||
+        prior.status === 'cancelled' ||
+        String(prior.lifecycleStatus || '').trim().toUpperCase() === NOTIFICATION_LIFECYCLE_STATUS.CANCELLED ||
+        prior.examCancelled === true
+      );
+      const restoredStatus = wasCancelled
+        ? 'cancelled'
+        : (prior.status && !['archived', 'quarantined', 'rejected'].includes(prior.status) ? prior.status : 'active');
+      const restoredLifecycleHint = wasCancelled
+        ? NOTIFICATION_LIFECYCLE_STATUS.CANCELLED
+        : (prior.lifecycleStatus && prior.lifecycleStatus !== 'ARCHIVED' ? prior.lifecycleStatus : '');
+
+      const candidateRestored = {
+        ...existing,
+        isArchived: false,
+        archivedAt: null,
+        archiveReason: '',
+        preArchiveState: null,
+        isExpired: wasCancelled ? true : false,
+        status: restoredStatus,
+        lifecycleStatus: restoredLifecycleHint,
+        ...(wasCancelled ? { examCancelled: true } : {})
+      };
+      const enrichedRestored = enrichNotificationWithDateStatus(candidateRestored, today);
+      const finalLifecycleStatus = wasCancelled
+        ? NOTIFICATION_LIFECYCLE_STATUS.CANCELLED
+        : enrichedRestored.lifecycleStatus;
+      const finalExamLifecycleStatus = wasCancelled
+        ? 'EXAM_CANCELLED'
+        : enrichedRestored.examLifecycleStatus;
+      const finalIsExpired = wasCancelled ? true : Boolean(enrichedRestored.isExpired);
+      const finalResultPending = wasCancelled ? false : Boolean(enrichedRestored.resultPending);
+
+      const prevSnap = extractSnapshotValues(existing);
+      const revEntry = {
+        revisionNo: (existing.revisionCount || 0) + 1,
+        revisedAt: now,
+        changeType: 'manual_restore',
+        triggerSource: 'admin_panel',
+        verifiedDocUrl: String(existing.officialPdfUrl || existing.detailsLink || ''),
+        summary: `Restored reversibly from archive by Admin (${adminActor}): ${reason}`,
+        changedFields: ['isArchived', 'archivedAt', 'archiveReason', 'status', 'lifecycleStatus', 'restoredAt', 'restoredBy'],
+        previousValues: {
+          ...prevSnap,
+          isArchived: Boolean(existing.isArchived),
+          status: existing.status || '',
+          lifecycleStatus: existing.lifecycleStatus || ''
+        },
+        newValues: {
+          ...prevSnap,
+          isArchived: false,
+          status: restoredStatus,
+          lifecycleStatus: finalLifecycleStatus
+        },
+        actor: adminActor
+      };
+
+      const atomicRestoreFilter = {
+        id: existing.id,
+        $and: [
+          PUBLISHED_ONLY_FILTER,
+          NO_QUARANTINE_FILTER,
+          NO_PARENT_PROPOSAL_FILTER,
+          buildOptimisticRevisionGuard(existing),
+          {
+            $or: [
+              { isArchived: true },
+              { lifecycleStatus: RECRUITMENT_AUDIT_STATUS.ARCHIVED },
+              { status: 'archived' }
+            ]
+          }
+        ]
+      };
+
+      const restoredDoc = await Notification.findOneAndUpdate(
+        atomicRestoreFilter,
+        {
+          $set: {
+            isArchived: false,
+            archivedAt: null,
+            archivedBy: '',
+            archiveReason: '',
+            preArchiveState: null,
+            restoredAt: now,
+            restoredBy: adminActor,
+            isExpired: finalIsExpired,
+            status: restoredStatus,
+            lifecycleStatus: finalLifecycleStatus,
+            examLifecycleStatus: finalExamLifecycleStatus,
+            resultPending: finalResultPending,
+            ...(wasCancelled ? { examCancelled: true } : {}),
+            updatedAt: now
+          },
+          $inc: { revisionCount: 1 },
+          $push: { revisionHistory: { $each: [revEntry], $slice: -20 } }
+        },
+        { new: true }
+      );
+
+      if (!restoredDoc) {
+        return res.status(409).json({
+          success: false,
+          error: 'CONCURRENT_RESTORE_CONFLICT',
+          message: 'Notification state changed concurrently during restore. Refresh and retry.'
+        });
+      }
+
+      const obj = restoredDoc.toObject ? restoredDoc.toObject() : restoredDoc;
+      return res.json({
+        success: true,
+        restored: true,
+        message: `Notification ${existing.id} restored from archive with full audit history preserved.`,
+        notification: enrichNotificationWithDateStatus(obj, today)
+      });
+    } catch (err) {
+      return res.status(500).json({ success: false, error: 'RESTORE_ERROR', message: err.message });
+    }
+  });
+
+  // 5. Delete Notification (Admin Only — strict permanent-delete guard, merging/merged protection, trusted QA identity only)
   app.delete('/api/notifications/:id', async (req, res) => {
     try {
       const auth = resolveAuthContext(req);
       if (!auth.isAdmin) {
         return res.status(403).json({ success: false, error: 'FORBIDDEN', message: 'Admin authorization required.' });
       }
-      await Notification.deleteMany({ id: req.params.id });
-      res.json({ success: true, message: `Notification ${req.params.id} deleted` });
+      const existing = await Notification.findOne({ id: req.params.id }).lean();
+
+      // M-2143-1: Protect merged_corrigendum and merging_corrigendum records unconditionally on DELETE
+      if (existing?.ingestionStatus === 'merged_corrigendum') {
+        return res.status(400).json({
+          success: false,
+          error: 'CORRIGENDUM_ALREADY_MERGED',
+          message: 'Merged corrigendum audit records cannot be deleted.'
+        });
+      }
+      if (existing?.ingestionStatus === 'merging_corrigendum') {
+        return res.status(409).json({
+          success: false,
+          error: 'CONCURRENT_CORRIGENDUM_APPROVAL',
+          message: 'Corrigendum proposal is currently being merged and cannot be deleted.'
+        });
+      }
+
+      // M-2143-1: QA exemption relies ONLY on trusted server/QA identity, NEVER user/scraper-controlled titles
+      const isQaTestRecord = isTrustedQaCleanupTarget(req.params.id, existing);
+      const hasExplicitDeleteApproval = hasExplicitPermanentDeleteApproval(req);
+      if (existing && !isQaTestRecord && !hasExplicitDeleteApproval) {
+        return res.status(400).json({
+          success: false,
+          error: 'EXPLICIT_DELETE_APPROVAL_REQUIRED',
+          message: 'Permanent deletion of real recruitment notifications requires explicit approval (confirmPermanentDelete=true or x-confirm-permanent-delete: true). Use POST /api/notifications/:id/archive to retain history.'
+        });
+      }
+      const delRes = await Notification.deleteMany({
+        id: req.params.id,
+        ingestionStatus: { $nin: ['merging_corrigendum', 'merged_corrigendum'] }
+      });
+      if (existing && (delRes?.deletedCount ?? 0) === 0) {
+        const latest = await Notification.findOne({ id: req.params.id }).lean();
+        if (latest?.ingestionStatus === 'merged_corrigendum') {
+          return res.status(400).json({
+            success: false,
+            error: 'CORRIGENDUM_ALREADY_MERGED',
+            message: 'Merged corrigendum audit records cannot be deleted.'
+          });
+        }
+        if (latest?.ingestionStatus === 'merging_corrigendum') {
+          return res.status(409).json({
+            success: false,
+            error: 'CONCURRENT_CORRIGENDUM_APPROVAL',
+            message: 'Corrigendum proposal transitioned to merging_corrigendum and cannot be deleted.'
+          });
+        }
+      }
+      res.json({ success: true, deleted: true, message: `Notification ${req.params.id} deleted` });
     } catch (err) {
       res.status(500).json({ error: 'DELETE_ERROR', message: err.message });
     }
@@ -2115,12 +3331,20 @@ export function registerNotificationAndIngestionRoutes(app, deps) {
         const base = enrichNotificationWithDateStatus(item, today);
         const isUpdateProposal = Boolean(String(item?.parentNotificationId || '').trim());
         const isStaleMerging = item?.ingestionStatus === 'merging_corrigendum';
+        const isDateCorrectionPending = Boolean(
+          isUpdateProposal ||
+          base.needsDateVerification ||
+          ['date_correction', 'deadline_extension', 'result_announcement', 'answer_key', 'admit_card', 'postponement', 'cancellation'].includes(String(item?.updateCategory || '').trim().toLowerCase())
+        );
         return {
           ...base,
           approvalQueueState: isStaleMerging
             ? 'STALE_MERGE_RECOVERY_PENDING'
             : (item?.approvalQueueState || (isUpdateProposal ? 'UPDATE_REVIEW_PENDING' : 'PENDING')),
           isUpdateProposal,
+          isNewPending: !isUpdateProposal,
+          isDateCorrectionPending,
+          updateCategory: item?.updateCategory || (isUpdateProposal ? 'corrigendum' : 'new_notification'),
           staleMergeRecoveryNeeded: isStaleMerging,
           fieldDiffs: isUpdateProposal ? buildPendingFieldDiffs(item) : []
         };
@@ -2134,11 +3358,17 @@ export function registerNotificationAndIngestionRoutes(app, deps) {
         filtered = enriched.filter((n) => !n.isNotificationActive);
       } else if (type === 'missing_date') {
         filtered = enriched.filter((n) => n.needsDateVerification);
+      } else if (type === 'new_pending' || type === 'new') {
+        filtered = enriched.filter((n) => n.isNewPending);
+      } else if (type === 'date_corrections' || type === 'updates') {
+        filtered = enriched.filter((n) => n.isDateCorrectionPending);
       }
 
       const currentCount = enriched.filter((n) => n.isNotificationActive && !n.needsDateVerification).length;
       const expiredCount = enriched.filter((n) => !n.isNotificationActive).length;
       const missingDateCount = enriched.filter((n) => n.needsDateVerification).length;
+      const newPendingCount = enriched.filter((n) => n.isNewPending).length;
+      const dateCorrectionPendingCount = enriched.filter((n) => n.isDateCorrectionPending).length;
 
       res.json({
         success: true,
@@ -2147,6 +3377,8 @@ export function registerNotificationAndIngestionRoutes(app, deps) {
         currentCount,
         expiredCount,
         missingDateCount,
+        newPendingCount,
+        dateCorrectionPendingCount,
         notifications: filtered
       });
     } catch (err) {
@@ -2663,8 +3895,8 @@ export function registerNotificationAndIngestionRoutes(app, deps) {
           });
         }
 
-        // M-227-1: Strict published-parent allowlist (rejects archived, pending, merging, merged, rejected, quarantined, or non-published parents)
-        if (!isPublishedCorrigendumParent(parentDoc)) {
+        // M-227-1: Strict published-parent allowlist (rejects archived, cancelled, pending, merging, merged, rejected, quarantined, or non-published parents)
+        if (!isEligibleForCorrigendumMergeParent(parentDoc)) {
           const displayStatus = String(parentDoc.quarantineReason || '').trim()
             ? `${parentDoc.ingestionStatus || 'unknown'} (quarantined: ${String(parentDoc.quarantineReason).trim()})`
             : String(parentDoc.ingestionStatus || 'unknown');
@@ -2696,6 +3928,78 @@ export function registerNotificationAndIngestionRoutes(app, deps) {
             error: mergeValidation.error,
             message: mergeValidation.message,
             reasons: mergeValidation.reasons
+          });
+        }
+
+        // M-2147-3: Evaluate server-side source integrity & official evidence BEFORE claiming/updating DB
+        // so contradictory unverified result publications are ALWAYS blocked while keeping both parent
+        // and proposal cleanly in Admin review without modifying resultHistory.
+        const parentVerifiedResultUrl = String(parentDoc.verifiedResultLink || parentDoc.resultUrl || '').trim();
+        const parentHasVerifiedResult = Boolean(
+          (parentDoc.resultPublished === true || parentDoc.resultVerified === true) &&
+          validateVerifiedHttpsOfficialResultUrl(parentVerifiedResultUrl).valid
+        );
+        const mergedResultUrl = String(merged.resultUrl || merged.verifiedResultLink || candidateForMerge.resultUrl || candidateForMerge.verifiedResultLink || '').trim();
+        const mergedResultCheck = validateVerifiedHttpsOfficialResultUrl(mergedResultUrl);
+        const requestedMergedLifecycle = String(merged.lifecycleStatus || candidateForMerge.lifecycleStatus || '').trim().toUpperCase();
+        const candidateUpdateCatLower = String(candidateForMerge.updateCategory || '').trim().toLowerCase();
+        const candidateNoticeTypeLower = String(candidateForMerge.noticeType || '').trim().toLowerCase();
+        const mergedAnswerKeyUrl = String(merged.answerKeyUrl || candidateForMerge.answerKeyUrl || '').trim();
+        const mergedAnswerKeyCheck = validateVerifiedHttpsOfficialResultUrl(mergedAnswerKeyUrl);
+        const isMergeAnswerKeyOnly = Boolean(
+          (candidateUpdateCatLower === 'answer_key' || Boolean(mergedAnswerKeyUrl)) &&
+          !mergedResultUrl &&
+          requestedMergedLifecycle !== NOTIFICATION_LIFECYCLE_STATUS.RESULT_PUBLISHED &&
+          candidateForMerge.resultPublished !== true
+        );
+        const isMergeResultAttempt = Boolean(
+          requestedMergedLifecycle === NOTIFICATION_LIFECYCLE_STATUS.RESULT_PUBLISHED ||
+          candidateForMerge.resultPublished === true ||
+          candidateUpdateCatLower === 'result_announcement' ||
+          (candidateNoticeTypeLower === 'result_key' && !isMergeAnswerKeyOnly) ||
+          Boolean(merged.resultDate) ||
+          Boolean(mergedResultUrl && mergedResultUrl !== parentVerifiedResultUrl)
+        );
+        const mergedEvalCandidate = {
+          ...effectiveMergedParent,
+          ...(isMergeResultAttempt && mergedResultCheck.valid && (!String(effectiveMergedParent.noticeType || '').trim() || !String(effectiveMergedParent.applyLink || '').trim())
+            ? { noticeType: 'result_key' }
+            : {}),
+          ingestionStatus: 'published'
+        };
+        const mergedVerification = evaluateNotificationVerificationFlags(
+          mergedEvalCandidate,
+          { allowPromotionEvaluation: true, allowVerifiedDocState: true }
+        );
+        const isMergedResultLike = Boolean(mergedVerification.isResultNotice || (isMergeResultAttempt && mergedResultCheck.valid));
+        const mergedDetailsPolicy = evaluateOfficialNoticeDetailsUrlPolicy(String(effectiveMergedParent.detailsLink || '').trim());
+        const mergedApplyPolicy = !isMergedResultLike
+          ? evaluateDirectApplyUrlPolicy(String(effectiveMergedParent.applyLink || '').trim())
+          : { valid: true, reason: '' };
+        const mergedSourceIntegrityVerified = Boolean(
+          mergedVerification.sourceIntegrityVerified &&
+          mergedDetailsPolicy.valid &&
+          (isMergedResultLike || mergedApplyPolicy.valid)
+        );
+        const mergedApplicationDatesVerified = Boolean(
+          mergedSourceIntegrityVerified && mergedVerification.applicationDatesVerified
+        );
+        const mergedCanVerify = isMergedResultLike
+          ? Boolean(mergedSourceIntegrityVerified)
+          : Boolean(mergedSourceIntegrityVerified && mergedApplicationDatesVerified);
+
+        if (isMergeResultAttempt && (!mergedResultCheck.valid || !mergedCanVerify || !mergedSourceIntegrityVerified)) {
+          const mergeResultReasons = Array.from(new Set([
+            ...(!mergedResultCheck.valid && mergedResultCheck.reason ? [mergedResultCheck.reason] : []),
+            ...(mergedVerification.reasons || []),
+            ...(!mergedDetailsPolicy.valid && mergedDetailsPolicy.reason ? [mergedDetailsPolicy.reason] : []),
+            ...(!isMergedResultLike && !mergedApplyPolicy.valid && mergedApplyPolicy.reason ? [mergedApplyPolicy.reason] : [])
+          ].filter(Boolean)));
+          return res.status(400).json({
+            success: false,
+            error: 'APPROVAL_BLOCKED_UNVERIFIED_RESULT',
+            message: 'Result corrigendum approval blocked: parent and proposed result require full server-side source integrity and official notification evidence verification before publishing a result. Proposal remains in Admin review.',
+            reasons: mergeResultReasons.length > 0 ? mergeResultReasons : ['MISSING_OFFICIAL_SOURCE_EVIDENCE']
           });
         }
 
@@ -2734,25 +4038,6 @@ export function registerNotificationAndIngestionRoutes(app, deps) {
           });
         }
 
-        const mergedVerification = evaluateNotificationVerificationFlags(
-          effectiveMergedParent,
-          { allowPromotionEvaluation: true, allowVerifiedDocState: true }
-        );
-        const mergedDetailsPolicy = evaluateOfficialNoticeDetailsUrlPolicy(String(effectiveMergedParent.detailsLink || '').trim());
-        const mergedApplyPolicy = !mergedVerification.isResultNotice
-          ? evaluateDirectApplyUrlPolicy(String(effectiveMergedParent.applyLink || '').trim())
-          : { valid: true, reason: '' };
-        const mergedSourceIntegrityVerified = Boolean(
-          mergedVerification.sourceIntegrityVerified &&
-          mergedDetailsPolicy.valid &&
-          (mergedVerification.isResultNotice || mergedApplyPolicy.valid)
-        );
-        const mergedApplicationDatesVerified = Boolean(
-          mergedSourceIntegrityVerified && mergedVerification.applicationDatesVerified
-        );
-        const mergedCanVerify = mergedVerification.isResultNotice
-          ? Boolean(mergedSourceIntegrityVerified)
-          : Boolean(mergedSourceIntegrityVerified && mergedApplicationDatesVerified);
         const newContentHash = computeContentHash(effectiveMergedParent);
         const nextSnap = extractSnapshotValues({ ...effectiveMergedParent, contentHash: newContentHash });
         const parentRevEntry = {
@@ -2786,10 +4071,59 @@ export function registerNotificationAndIngestionRoutes(app, deps) {
           parsedMergedClose.components &&
           parsedMergedClose.components.epochDays >= today.epochDays
         );
+        const existingParentCloseParsed = parseDateDetailed(parentDoc.closingDate || '');
+        const isVerifiedDeadlineExtension = Boolean(
+          parsedMergedClose.valid &&
+          existingParentCloseParsed.valid &&
+          parsedMergedClose.components.epochDays > existingParentCloseParsed.components.epochDays
+        );
+
+        // Step 2.142, M-2145-2 & M-2147-3: Verified result announcement, answer-key, postponement, cancellation, and extension lifecycle persistence
+        const isApprovingVerifiedResult = Boolean(
+          isMergeResultAttempt &&
+          mergedResultCheck.valid &&
+          mergedCanVerify &&
+          mergedSourceIntegrityVerified
+        );
+        // Never allow a corrigendum without verified result data to clear an already-verified parent result
+        if (parentHasVerifiedResult && !isApprovingVerifiedResult) {
+          merged.resultUrl = parentDoc.resultUrl || parentVerifiedResultUrl;
+          merged.verifiedResultLink = parentDoc.verifiedResultLink || parentVerifiedResultUrl;
+        }
+        const isApprovingCancelled = requestedMergedLifecycle === NOTIFICATION_LIFECYCLE_STATUS.CANCELLED;
+        const isApprovingPostponed = requestedMergedLifecycle === NOTIFICATION_LIFECYCLE_STATUS.POSTPONED;
+
         const wasClosedOrExpired = parentDoc.status === 'closed' || parentDoc.status === 'expired';
-        const resolvedParentStatus = mergedCanVerify
-          ? ((parentDoc.status === 'under_review' || (wasClosedOrExpired && hasExtendedActiveDeadline)) ? 'active' : (parentDoc.status || 'active'))
-          : (wasClosedOrExpired && !hasExtendedActiveDeadline ? parentDoc.status : 'under_review');
+        const resolvedParentStatus = isApprovingCancelled
+          ? 'cancelled'
+          : (isApprovingPostponed
+            ? 'postponed'
+            : (mergedCanVerify
+              ? ((parentDoc.status === 'under_review' || (wasClosedOrExpired && hasExtendedActiveDeadline)) ? 'active' : (parentDoc.status || 'active'))
+              : (wasClosedOrExpired && !hasExtendedActiveDeadline ? parentDoc.status : 'under_review')));
+
+        const enrichedMergedForLifecycle = enrichNotificationWithDateStatus({
+          ...effectiveMergedParent,
+          status: resolvedParentStatus,
+          isVerified: mergedCanVerify,
+          ...(isApprovingVerifiedResult ? {
+            resultUrl: mergedResultUrl,
+            verifiedResultLink: mergedResultUrl,
+            resultPublished: true,
+            resultVerified: true,
+            lifecycleStatus: NOTIFICATION_LIFECYCLE_STATUS.RESULT_PUBLISHED
+          } : {}),
+          ...(isApprovingCancelled ? { lifecycleStatus: NOTIFICATION_LIFECYCLE_STATUS.CANCELLED, isArchived: true } : {}),
+          ...(isApprovingPostponed ? { lifecycleStatus: NOTIFICATION_LIFECYCLE_STATUS.POSTPONED, isArchived: false } : {}),
+          ...(hasExtendedActiveDeadline ? { isExpired: false, isArchived: false } : {})
+        }, today);
+        const nextParentLifecycleStatus = isApprovingCancelled
+          ? NOTIFICATION_LIFECYCLE_STATUS.CANCELLED
+          : (isApprovingVerifiedResult
+            ? NOTIFICATION_LIFECYCLE_STATUS.RESULT_PUBLISHED
+            : (isApprovingPostponed
+              ? NOTIFICATION_LIFECYCLE_STATUS.POSTPONED
+              : enrichedMergedForLifecycle.lifecycleStatus));
 
         // M-227-1: Atomic published-parent allowlist + optimistic state guards inside MongoDB update filter
         const parentGuards = buildAtomicStateGuards(parentDoc);
@@ -2804,9 +4138,64 @@ export function registerNotificationAndIngestionRoutes(app, deps) {
                 { ingestionStatus: null },
                 { ingestionStatus: '' }
               ]
-            }
+            },
+            { status: { $nin: ['archived', 'cancelled'] } },
+            { lifecycleStatus: { $ne: NOTIFICATION_LIFECYCLE_STATUS.CANCELLED } }
           ]
         };
+
+        const parentPushOps = {
+          revisionHistory: { $each: [parentRevEntry], $slice: -20 }
+        };
+        const isApprovingAnswerKey = Boolean(
+          mergedAnswerKeyCheck.valid &&
+          mergedCanVerify &&
+          mergedSourceIntegrityVerified &&
+          (
+            candidateUpdateCatLower === 'answer_key' ||
+            Boolean(merged.answerKeyDate) ||
+            Boolean(mergedAnswerKeyUrl && mergedAnswerKeyUrl !== String(parentDoc.answerKeyUrl || '').trim())
+          )
+        );
+        const mergeResultHistoryAdditions = [];
+        if (isApprovingAnswerKey) {
+          const mergeAkEntry = buildResultHistoryEntry({
+            type: 'answer_key',
+            date: String(merged.answerKeyDate || candidateForMerge.answerKeyDate || ''),
+            url: mergedAnswerKeyCheck.url,
+            sourceUrl: String(existing.updateEvidence?.sourceUrl || existing.updateEvidence?.officialSourceUrl || mergedAnswerKeyCheck.url),
+            fetchedAt: existing.updateEvidence?.fetchedAt || existing.corrigendumDetectedAt || now.toISOString(),
+            proposalId: existing.id,
+            approvedBy: adminActor,
+            approvedAt: now,
+            summary: existing.corrigendumSummary || 'Official answer key approved by Admin'
+          });
+          if (!hasDuplicateResultHistoryEntry(parentDoc.resultHistory, mergeAkEntry)) {
+            mergeResultHistoryAdditions.push(mergeAkEntry);
+          }
+        }
+        if (isApprovingVerifiedResult) {
+          const mergeResultEntry = buildResultHistoryEntry({
+            type: 'result',
+            date: String(merged.resultDate || candidateForMerge.resultDate || ''),
+            url: mergedResultCheck.url,
+            sourceUrl: String(existing.updateEvidence?.sourceUrl || existing.updateEvidence?.officialSourceUrl || mergedResultCheck.url),
+            fetchedAt: existing.updateEvidence?.fetchedAt || existing.corrigendumDetectedAt || now.toISOString(),
+            proposalId: existing.id,
+            approvedBy: adminActor,
+            approvedAt: now,
+            summary: existing.corrigendumSummary || 'Official result approved by Admin'
+          });
+          if (!hasDuplicateResultHistoryEntry(parentDoc.resultHistory, mergeResultEntry)) {
+            mergeResultHistoryAdditions.push(mergeResultEntry);
+          }
+        }
+        if (mergeResultHistoryAdditions.length > 0) {
+          parentPushOps.resultHistory = {
+            $each: mergeResultHistoryAdditions,
+            $slice: -20
+          };
+        }
 
         const updatedParent = await Notification.findOneAndUpdate(
           publishedParentFilter,
@@ -2817,16 +4206,46 @@ export function registerNotificationAndIngestionRoutes(app, deps) {
               ingestionStatus: 'published',
               approvalQueueState: 'APPROVED',
               status: resolvedParentStatus,
-              ...(hasExtendedActiveDeadline ? { isExpired: false, closedAt: null, autoClosedReason: '' } : {}),
+              lifecycleStatus: nextParentLifecycleStatus,
+              examLifecycleStatus: enrichedMergedForLifecycle.examLifecycleStatus,
+              resultPending: isApprovingVerifiedResult ? false : Boolean(enrichedMergedForLifecycle.resultPending),
+              ...(isVerifiedDeadlineExtension ? {
+                originalClosingDate: parentDoc.originalClosingDate || parentDoc.closingDate || '',
+                extendedClosingDate: effectiveCloseStr,
+                closingDate: effectiveCloseStr
+              } : {}),
+              ...(hasExtendedActiveDeadline ? { isExpired: false, isArchived: false, closedAt: null, archivedAt: null, autoClosedReason: '', archiveReason: '' } : {}),
+              ...(isApprovingVerifiedResult
+                ? {
+                  resultUrl: mergedResultUrl,
+                  verifiedResultLink: mergedResultUrl,
+                  resultPublished: true,
+                  resultVerified: true,
+                  isArchived: false
+                }
+                : (!parentHasVerifiedResult
+                  ? {
+                    verifiedResultLink: '',
+                    resultPublished: false,
+                    resultVerified: false
+                  }
+                  : {})),
+              ...(isApprovingCancelled ? {
+                isArchived: true,
+                archivedAt: now,
+                archiveReason: 'EXAM_CANCELLED'
+              } : {}),
+              ...(isApprovingPostponed ? { isArchived: false } : {}),
               isVerified: mergedCanVerify,
               sourceIntegrityVerified: mergedSourceIntegrityVerified,
               applicationDatesVerified: mergedApplicationDatesVerified,
               hasSourceIntegrityIssue: !mergedSourceIntegrityVerified,
               needsOfficialSource: !mergedVerification.hasOfficialEvidence,
               evidenceClassification: mergedCanVerify
-                ? (mergedVerification.isResultNotice ? 'VERIFIED_OFFICIAL_RESULT' : 'VERIFIED_OFFICIAL_NOTICE')
+                ? ((mergedVerification.isResultNotice || isApprovingVerifiedResult) ? 'VERIFIED_OFFICIAL_RESULT' : 'VERIFIED_OFFICIAL_NOTICE')
                 : (parentDoc.evidenceClassification || 'NEEDS_OFFICIAL_SOURCE'),
               evidenceVerifiedAt: mergedCanVerify ? now : parentDoc.evidenceVerifiedAt || null,
+              lastVerifiedAt: now,
               verifiedBy: mergedCanVerify ? adminActor : (parentDoc.verifiedBy || ''),
               hasCorrigendum: false,
               corrigendumResolved: true,
@@ -2836,7 +4255,7 @@ export function registerNotificationAndIngestionRoutes(app, deps) {
               updatedAt: now
             },
             $inc: { revisionCount: 1 },
-            $push: { revisionHistory: { $each: [parentRevEntry], $slice: -20 } }
+            $push: parentPushOps
           },
           { new: true }
         );
@@ -2968,17 +4387,47 @@ export function registerNotificationAndIngestionRoutes(app, deps) {
         });
       }
 
+      // M-2145-2 & M-2147-3: Detect standalone result (`result_key` / `RESULT_PUBLISHED`) and answer-key approvals,
+      // and strictly gate verified result publication & resultHistory on full server-side verification.
+      const standaloneResultCheck = validateVerifiedHttpsOfficialResultUrl(existing.resultUrl || existing.verifiedResultLink || '');
+      const standaloneAnswerKeyCheck = validateVerifiedHttpsOfficialResultUrl(existing.answerKeyUrl || '');
+      const existingNoticeTypeLower = String(existing.noticeType || '').trim().toLowerCase();
+      const existingUpdateCategoryLower = String(existing.updateCategory || '').trim().toLowerCase();
+      const existingLifecycleUpper = String(existing.lifecycleStatus || '').trim().toUpperCase();
+      const isStandaloneAnswerKey = Boolean(
+        standaloneAnswerKeyCheck.valid &&
+        (
+          existingUpdateCategoryLower === 'answer_key' ||
+          Boolean(existing.answerKeyUrl) ||
+          Boolean(existing.answerKeyDate)
+        )
+      );
+      const isStandaloneResultAttempt = Boolean(
+        existingLifecycleUpper === NOTIFICATION_LIFECYCLE_STATUS.RESULT_PUBLISHED ||
+        existing.resultPublished === true ||
+        existingUpdateCategoryLower === 'result_announcement' ||
+        (existingNoticeTypeLower === 'result_key' && !isStandaloneAnswerKey) ||
+        Boolean(existing.resultUrl || existing.verifiedResultLink)
+      );
+
       const verification = evaluateNotificationVerificationFlags(
-        { ...existing, ingestionStatus: 'published' },
+        {
+          ...existing,
+          ...(isStandaloneResultAttempt && standaloneResultCheck.valid && (!existingNoticeTypeLower || !String(existing.applyLink || '').trim())
+            ? { noticeType: 'result_key' }
+            : {}),
+          ingestionStatus: 'published'
+        },
         { allowPromotionEvaluation: true, allowVerifiedDocState: true }
       );
+      const isStandaloneResultLike = Boolean(verification.isResultNotice || (isStandaloneResultAttempt && standaloneResultCheck.valid));
       const approveDetailsPolicy = evaluateOfficialNoticeDetailsUrlPolicy(String(existing.detailsLink || '').trim());
       const hasInvalidDetailsOnApprove = Boolean(!approveDetailsPolicy.valid);
       const existingApplyUrl = String(existing.applyLink || '').trim();
-      const approveApplyPolicy = !verification.isResultNotice
+      const approveApplyPolicy = !isStandaloneResultLike
         ? evaluateDirectApplyUrlPolicy(existingApplyUrl)
         : { valid: true, reason: '' };
-      const hasInvalidApplyOnApprove = Boolean(!verification.isResultNotice && !approveApplyPolicy.valid);
+      const hasInvalidApplyOnApprove = Boolean(!isStandaloneResultLike && !approveApplyPolicy.valid);
       const approveReasons = [...(verification.reasons || [])];
       if (hasInvalidDetailsOnApprove && approveDetailsPolicy.reason && !approveReasons.includes(approveDetailsPolicy.reason)) {
         approveReasons.push(approveDetailsPolicy.reason);
@@ -2992,14 +4441,36 @@ export function registerNotificationAndIngestionRoutes(app, deps) {
         !hasInvalidApplyOnApprove
       );
       const applicationDatesVerified = Boolean(sourceIntegrityVerified && verification.applicationDatesVerified);
-      const canVerifyOnApprove = verification.isResultNotice
+      const canVerifyOnApprove = isStandaloneResultLike
         ? Boolean(sourceIntegrityVerified)
         : Boolean(sourceIntegrityVerified && applicationDatesVerified);
+
+      // M-2147-3: Block contradictory unverified result publication on standalone approval so pending_review
+      // records lacking verified official evidence stay in Admin review with zero resultHistory writes.
+      if (isStandaloneResultAttempt && (!standaloneResultCheck.valid || !canVerifyOnApprove || !sourceIntegrityVerified)) {
+        const resultApproveReasons = Array.from(new Set([
+          ...(!standaloneResultCheck.valid && standaloneResultCheck.reason ? [standaloneResultCheck.reason] : []),
+          ...approveReasons
+        ].filter(Boolean)));
+        return res.status(400).json({
+          success: false,
+          error: 'APPROVAL_BLOCKED_UNVERIFIED_RESULT',
+          message: 'Official result approval blocked: full server-side source integrity and official notification evidence verification must pass before publishing a result. Record remains in Admin Pending Review.',
+          reasons: resultApproveReasons.length > 0 ? resultApproveReasons : ['MISSING_OFFICIAL_SOURCE_EVIDENCE']
+        });
+      }
+
+      const isStandaloneVerifiedResult = Boolean(
+        isStandaloneResultAttempt &&
+        standaloneResultCheck.valid &&
+        canVerifyOnApprove &&
+        sourceIntegrityVerified
+      );
       const resolvedStatus = canVerifyOnApprove
         ? (existing.status === 'under_review' ? 'active' : (existing.status || 'active'))
         : (existing.status === 'closed' || existing.status === 'expired' ? existing.status : 'under_review');
       const resolvedClassification = canVerifyOnApprove
-        ? (verification.isResultNotice ? 'VERIFIED_OFFICIAL_RESULT' : 'VERIFIED_OFFICIAL_NOTICE')
+        ? (isStandaloneResultLike ? 'VERIFIED_OFFICIAL_RESULT' : 'VERIFIED_OFFICIAL_NOTICE')
         : (existing.evidenceClassification && !['VERIFIED_OFFICIAL_NOTICE', 'VERIFIED_OFFICIAL_RESULT'].includes(existing.evidenceClassification)
           ? existing.evidenceClassification
           : 'NEEDS_OFFICIAL_SOURCE');
@@ -3020,7 +4491,8 @@ export function registerNotificationAndIngestionRoutes(app, deps) {
           'sourceIntegrityVerified',
           'applicationDatesVerified',
           'verifiedBy',
-          'status'
+          'status',
+          ...(isStandaloneVerifiedResult ? ['resultPublished', 'resultVerified', 'verifiedResultLink', 'lifecycleStatus'] : [])
         ],
         previousValues: prevSnap,
         newValues: prevSnap,
@@ -3028,6 +4500,40 @@ export function registerNotificationAndIngestionRoutes(app, deps) {
         verifiedBy: canVerifyOnApprove ? adminActor : '',
         verifiedAt: canVerifyOnApprove ? now : null
       };
+
+      const standaloneResultHistoryAdditions = [];
+      if (isStandaloneAnswerKey && canVerifyOnApprove && sourceIntegrityVerified) {
+        const standaloneAkEntry = buildResultHistoryEntry({
+          type: 'answer_key',
+          date: String(existing.answerKeyDate || ''),
+          url: standaloneAnswerKeyCheck.url,
+          sourceUrl: String(existing.updateEvidence?.sourceUrl || existing.officialNotificationUrl || existing.detailsLink || standaloneAnswerKeyCheck.url),
+          fetchedAt: existing.updateEvidence?.fetchedAt || existing.firstDetectedAt || now.toISOString(),
+          proposalId: existing.id,
+          approvedBy: adminActor,
+          approvedAt: now,
+          summary: `Official answer key approved by Admin (${adminActor})`
+        });
+        if (!hasDuplicateResultHistoryEntry(existing.resultHistory, standaloneAkEntry)) {
+          standaloneResultHistoryAdditions.push(standaloneAkEntry);
+        }
+      }
+      if (isStandaloneVerifiedResult) {
+        const standaloneResEntry = buildResultHistoryEntry({
+          type: 'result',
+          date: String(existing.resultDate || existing.resultPublishedAt || ''),
+          url: standaloneResultCheck.url,
+          sourceUrl: String(existing.updateEvidence?.sourceUrl || existing.officialNotificationUrl || existing.detailsLink || standaloneResultCheck.url),
+          fetchedAt: existing.updateEvidence?.fetchedAt || existing.firstDetectedAt || now.toISOString(),
+          proposalId: existing.id,
+          approvedBy: adminActor,
+          approvedAt: now,
+          summary: `Official result approved and published by Admin (${adminActor})`
+        });
+        if (!hasDuplicateResultHistoryEntry(existing.resultHistory, standaloneResEntry)) {
+          standaloneResultHistoryAdditions.push(standaloneResEntry);
+        }
+      }
 
       // H-229-1: Atomic standalone approval filter enforcing strict pending allowlist + optimistic state guards
       const standaloneGuards = buildAtomicStateGuards(existing);
@@ -3040,6 +4546,31 @@ export function registerNotificationAndIngestionRoutes(app, deps) {
         ]
       };
 
+      const standaloneEnrichedLifecycle = enrichNotificationWithDateStatus({
+        ...existing,
+        ingestionStatus: 'published',
+        status: resolvedStatus,
+        isVerified: canVerifyOnApprove,
+        ...(isStandaloneVerifiedResult ? {
+          resultUrl: standaloneResultCheck.url,
+          verifiedResultLink: standaloneResultCheck.url,
+          resultPublished: true,
+          resultVerified: true,
+          lifecycleStatus: NOTIFICATION_LIFECYCLE_STATUS.RESULT_PUBLISHED
+        } : {
+          verifiedResultLink: '',
+          resultPublished: false,
+          resultVerified: false
+        })
+      }, getKolkataToday(now));
+
+      const standalonePushOps = {
+        revisionHistory: { $each: [revEntry], $slice: -20 },
+        ...(standaloneResultHistoryAdditions.length > 0
+          ? { resultHistory: { $each: standaloneResultHistoryAdditions, $slice: -20 } }
+          : {})
+      };
+
       const notif = await Notification.findOneAndUpdate(
         atomicApproveFilter,
         {
@@ -3047,6 +4578,22 @@ export function registerNotificationAndIngestionRoutes(app, deps) {
             ingestionStatus: 'published',
             approvalQueueState: 'APPROVED',
             status: resolvedStatus,
+            lifecycleStatus: isStandaloneVerifiedResult
+              ? NOTIFICATION_LIFECYCLE_STATUS.RESULT_PUBLISHED
+              : (existing.lifecycleStatus || standaloneEnrichedLifecycle.lifecycleStatus),
+            examLifecycleStatus: standaloneEnrichedLifecycle.examLifecycleStatus,
+            resultPending: isStandaloneVerifiedResult ? false : Boolean(standaloneEnrichedLifecycle.resultPending),
+            ...(isStandaloneVerifiedResult ? {
+              resultUrl: standaloneResultCheck.url,
+              verifiedResultLink: standaloneResultCheck.url,
+              resultPublished: true,
+              resultVerified: true,
+              isArchived: false
+            } : {
+              verifiedResultLink: '',
+              resultPublished: false,
+              resultVerified: false
+            }),
             isVerified: canVerifyOnApprove,
             sourceIntegrityVerified,
             applicationDatesVerified,
@@ -3054,6 +4601,7 @@ export function registerNotificationAndIngestionRoutes(app, deps) {
             needsOfficialSource: !verification.hasOfficialEvidence,
             evidenceClassification: resolvedClassification,
             evidenceVerifiedAt: canVerifyOnApprove ? now : null,
+            lastVerifiedAt: canVerifyOnApprove ? now : (existing.lastVerifiedAt || null),
             verifiedBy: canVerifyOnApprove ? adminActor : '',
             autoPublished: false,
             quarantineReason: '',
@@ -3061,7 +4609,7 @@ export function registerNotificationAndIngestionRoutes(app, deps) {
             updatedAt: now
           },
           $inc: { revisionCount: 1 },
-          $push: { revisionHistory: { $each: [revEntry], $slice: -20 } }
+          $push: standalonePushOps
         },
         { new: true }
       );
@@ -3098,7 +4646,18 @@ export function registerNotificationAndIngestionRoutes(app, deps) {
       const existing = await Notification.findOne({ id: req.params.id }).lean();
       if (!existing) {
         if (req.query?.purge === 'true') {
-          await Notification.deleteMany({ id: req.params.id });
+          // M-2143-1: Close permanent-delete bypass on reject?purge=true — require trusted QA ID or explicit confirmation
+          if (!isTrustedQaCleanupTarget(req.params.id, null) && !hasExplicitPermanentDeleteApproval(req)) {
+            return res.status(400).json({
+              success: false,
+              error: 'EXPLICIT_DELETE_APPROVAL_REQUIRED',
+              message: 'Permanent purge requires explicit approval (confirmPermanentDelete=true or x-confirm-permanent-delete: true).'
+            });
+          }
+          await Notification.deleteMany({
+            id: req.params.id,
+            ingestionStatus: { $nin: ['merging_corrigendum', 'merged_corrigendum'] }
+          });
           return res.json({
             success: true,
             purged: true,
@@ -3161,10 +4720,35 @@ export function registerNotificationAndIngestionRoutes(app, deps) {
       }
 
       if (req.query?.purge === 'true') {
-        await Notification.deleteMany({
+        // M-2143-1: Enforce identical permanent-delete approval & trusted QA identity guards on reject?purge=true
+        if (!isTrustedQaCleanupTarget(req.params.id, existing) && !hasExplicitPermanentDeleteApproval(req)) {
+          return res.status(400).json({
+            success: false,
+            error: 'EXPLICIT_DELETE_APPROVAL_REQUIRED',
+            message: 'Permanent purge of real recruitment notifications requires explicit approval (confirmPermanentDelete=true or x-confirm-permanent-delete: true). Omit ?purge=true to store rejection memory safely.'
+          });
+        }
+        const purgeRes = await Notification.deleteMany({
           id: req.params.id,
           ingestionStatus: { $nin: ['merging_corrigendum', 'merged_corrigendum'] }
         });
+        if ((purgeRes?.deletedCount ?? 0) === 0) {
+          const latest = await Notification.findOne({ id: req.params.id }).lean();
+          if (latest?.ingestionStatus === 'merging_corrigendum') {
+            return res.status(409).json({
+              success: false,
+              error: 'CONCURRENT_CORRIGENDUM_APPROVAL',
+              message: 'This update proposal is currently being merged and cannot be purged.'
+            });
+          }
+          if (latest?.ingestionStatus === 'merged_corrigendum') {
+            return res.status(400).json({
+              success: false,
+              error: 'CORRIGENDUM_ALREADY_MERGED',
+              message: 'This corrigendum proposal has already been merged and cannot be purged.'
+            });
+          }
+        }
         return res.json({
           success: true,
           purged: true,
@@ -3503,11 +5087,13 @@ export function registerNotificationAndIngestionRoutes(app, deps) {
 
       const enabledCards = mergedSourceHealth.filter((c) => c.enabled);
       const successfulSourcesCount = enabledCards.filter((c) => c.lastStatus === 'ok').length;
+      const liveVerifiedSourcesCount = enabledCards.filter((c) => c.liveVerified === true).length;
       const neverRunSourcesCount = enabledCards.filter((c) => c.lastStatus === 'never_run').length;
       const failedOrTimeoutSourcesCount = enabledCards.filter((c) => c.lastStatus !== 'ok' && c.lastStatus !== 'never_run').length;
       const disabledSourcesCount = mergedSourceHealth.filter((c) => !c.enabled).length;
       const district38Cards = mergedSourceHealth.filter((c) => c.coverageTier === 'tn_district_38');
       const district38VerifiedHealthyCount = district38Cards.filter((c) => c.lastStatus === 'ok').length;
+      const district38LiveVerifiedCount = district38Cards.filter((c) => c.liveVerified === true).length;
       const duplicateRecordsDetected = latestRuns.length > 0
         ? latestRuns.reduce((sum, r) => sum + Number(r?.duplicatesSkipped || 0), 0)
         : mergedSourceHealth.reduce((sum, s) => sum + Number(s?.lastDuplicatesSkipped || 0), 0);
@@ -3547,6 +5133,8 @@ export function registerNotificationAndIngestionRoutes(app, deps) {
             'manual_approve',
             'admin_corrigendum_approved',
             'manual_reject',
+            'manual_archive',
+            'manual_restore',
             'quarantine_remediated_to_pending_review',
             'admin_evidence_update'
           ]);
@@ -3578,6 +5166,71 @@ export function registerNotificationAndIngestionRoutes(app, deps) {
         String(env.DISABLE_MASTER_FEED_AUTO_SYNC || '').trim().toLowerCase() === 'true' ||
         String(env.ENABLE_MASTER_FEED_AUTO_SYNC || '').trim().toLowerCase() !== 'true';
 
+      let lifecycleCounts = {
+        openApplications: 0,
+        upcomingExams: 0,
+        resultsAwaited: 0,
+        resultsPublished: 0,
+        closedArchived: 0,
+        postponed: 0,
+        cancelled: 0
+      };
+      let adminFilterCounts = {
+        activeApplications: 0,
+        closedApplications: 0,
+        upcomingExams: 0,
+        completedExams: 0,
+        resultsPending: 0,
+        resultsPublished: 0,
+        archived: 0,
+        pendingApproval: pendingCount
+      };
+      let resultMonitoring = { totalResultAwaited: 0, uniqueSourceKeys: [], targets: [] };
+      try {
+        if (typeof Notification.find === 'function') {
+          const todayIst = getKolkataToday();
+          const publishedFilter = {
+            $or: [
+              { ingestionStatus: 'published' },
+              { ingestionStatus: { $exists: false } },
+              { ingestionStatus: null },
+              { ingestionStatus: '' }
+            ]
+          };
+          const [pubForLifecycle, monitoringPlan] = await Promise.all([
+            Notification.find(publishedFilter).maxTimeMS(4000).lean(),
+            getResultMonitoringTargets(Notification, { today: todayIst })
+          ]);
+          for (const doc of deduplicateNotificationsById(pubForLifecycle || [])) {
+            const enr = enrichNotificationWithDateStatus(doc, todayIst);
+            if (enr.isActiveApplication) adminFilterCounts.activeApplications++;
+            if (enr.appStatus.isExpired || enr.lifecycleStatus === NOTIFICATION_LIFECYCLE_STATUS.APPLICATION_CLOSED) adminFilterCounts.closedApplications++;
+            if (enr.lifecycleStatus === NOTIFICATION_LIFECYCLE_STATUS.EXAM_SCHEDULED || enr.examStatus.isUpcoming || enr.examStatus.isToday) adminFilterCounts.upcomingExams++;
+            if (enr.examLifecycleStatus === 'EXAM_COMPLETED' || enr.examStatus.isCompleted) adminFilterCounts.completedExams++;
+            if (enr.resultPending === true || enr.lifecycleStatus === NOTIFICATION_LIFECYCLE_STATUS.EXAM_COMPLETED_RESULT_AWAITED) {
+              adminFilterCounts.resultsPending++;
+            }
+            if (enr.lifecycleStatus === NOTIFICATION_LIFECYCLE_STATUS.RESULT_PUBLISHED || enr.isResultPublished) adminFilterCounts.resultsPublished++;
+            if (enr.isArchived === true || (enr.isArchived !== false && (enr.isApplicationArchived || enr.lifecycleStatus === NOTIFICATION_LIFECYCLE_STATUS.APPLICATION_CLOSED || enr.lifecycleStatus === NOTIFICATION_LIFECYCLE_STATUS.CANCELLED))) adminFilterCounts.archived++;
+
+            if (enr.lifecycleStatus === NOTIFICATION_LIFECYCLE_STATUS.APPLICATION_OPEN && enr.isActiveApplication) lifecycleCounts.openApplications++;
+            else if (enr.lifecycleStatus === NOTIFICATION_LIFECYCLE_STATUS.EXAM_SCHEDULED) lifecycleCounts.upcomingExams++;
+            else if (enr.lifecycleStatus === NOTIFICATION_LIFECYCLE_STATUS.EXAM_COMPLETED_RESULT_AWAITED) lifecycleCounts.resultsAwaited++;
+            else if (enr.lifecycleStatus === NOTIFICATION_LIFECYCLE_STATUS.RESULT_PUBLISHED) lifecycleCounts.resultsPublished++;
+            else if (enr.lifecycleStatus === NOTIFICATION_LIFECYCLE_STATUS.POSTPONED) lifecycleCounts.postponed++;
+            else if (enr.lifecycleStatus === NOTIFICATION_LIFECYCLE_STATUS.CANCELLED) lifecycleCounts.cancelled++;
+            else lifecycleCounts.closedArchived++;
+          }
+          resultMonitoring = {
+            totalResultAwaited: monitoringPlan.totalResultAwaited,
+            uniqueSourceKeys: monitoringPlan.uniqueSourceKeys,
+            targets: (monitoringPlan.targets || []).slice(0, 50)
+          };
+        }
+      } catch (_) {
+        // Keep safe defaults
+      }
+
       res.json({
         status: 'ok',
         safetyFlags: {
@@ -3601,14 +5254,19 @@ export function registerNotificationAndIngestionRoutes(app, deps) {
           nationalStateEnabledCount: OFFICIAL_EXAM_SOURCES.filter((s) => s.enabled).length,
           district38SourcesCount: TN_38_DISTRICT_SOURCES.length,
           district38VerifiedHealthyCount,
+          district38LiveVerifiedCount,
           successfulSources: successfulSourcesCount,
+          liveVerifiedSources: liveVerifiedSourcesCount,
           failedOrTimeoutSources: failedOrTimeoutSourcesCount,
           neverRunSources: neverRunSourcesCount,
           newlyDetectedNotifications: pendingNewCount,
           updatedNotificationsAwaitingApproval: pendingUpdateProposalCount,
           pendingAdminApprovals: pendingCount,
           duplicateRecordsDetected,
-          missingEvidenceCount: reviewNeededPublishedCount + quarantinedCount + pendingMissingEvidenceCount
+          missingEvidenceCount: reviewNeededPublishedCount + quarantinedCount + pendingMissingEvidenceCount,
+          lifecycleCounts,
+          adminFilterCounts,
+          resultMonitoring
         },
         duplicateReport,
         recentApprovalHistory,

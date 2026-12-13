@@ -33,9 +33,32 @@ export const NOTIFICATION_UI_LABELS = {
     filterClosingSoon: '⏰ விரைவில் முடியும் விண்ணப்பங்கள் (Closing Soon)',
     filterLatestVerified: '✅ சமீபத்திய சரிபார்க்கப்பட்டவை (Latest Verified)',
     filterAppClosed: '🔴 விண்ணப்ப காலம் முடிந்தது (Application Closed)',
+    filterClosedArchived: '📦 விண்ணப்பம் முடிந்தது / காப்பகம் (Closed / Archived)',
     filterExamCompleted: '🔴 தேர்வு முடிந்தது (Exam Completed)',
+    filterResultsAwaited: '⏳ தேர்வு முடிந்தது — முடிவு எதிர்பார்க்கப்படுகிறது (Results Awaited)',
+    filterResultsPublished: '🏆 முடிவு வெளியிடப்பட்டது (Results Published)',
+    filterPostponed: '⏸️ ஒத்திவைக்கப்பட்ட தேர்வுகள் (Postponed)',
     filterArchived: '📦 பழைய / முடிந்த அறிவிப்புகள் (Archived)',
     filterUpdates: '📢 முடிவுகள் / நுழைவுச் சீட்டு (Results & Updates)',
+    admitCardDateLabel: '🎫 நுழைவுச் சீட்டு தேதி (Admit Card):',
+    resultDateLabel: '🏆 முடிவு வெளியான தேதி (Result Date):',
+    resultUrlLabel: '🏆 அதிகாரப்பூர்வ முடிவு பார்க்க (Official Result) ↗',
+    lastVerifiedLabel: 'கடைசியாகச் சரிபார்க்கப்பட்டது:',
+    modalAdmitCardDate: 'நுழைவுச் சீட்டு தேதி (Admit Card Date — விருப்பம்):',
+    modalResultDate: 'முடிவு வெளியான தேதி (Result Date — விருப்பம்):',
+    modalResultUrl: 'அதிகாரப்பூர்வ முடிவு URL (Official Result URL — விருப்பம்):',
+    modalLifecycleOverride: 'தேர்வு நிலை (Lifecycle Override):',
+    pendingNewTabLabel: '📥 புதிய அறிவிப்புகள் ஒப்புதல் (New Pending)',
+    pendingDateCorrectionsTabLabel: '🗓️ தேதி திருத்தம் / புதுப்பிப்பு ஒப்புதல் (Date Corrections & Updates)',
+    lifecycleLabels: {
+      APPLICATION_OPEN: '🟢 விண்ணப்பம் திறந்துள்ளது (Application Open)',
+      APPLICATION_CLOSED: '📦 விண்ணப்பம் முடிந்தது / காப்பகம் (Application Closed)',
+      EXAM_SCHEDULED: '📅 தேர்வு திட்டமிடப்பட்டுள்ளது (Exam Scheduled)',
+      EXAM_COMPLETED_RESULT_AWAITED: '⏳ தேர்வு முடிந்தது — முடிவு எதிர்பார்க்கப்படுகிறது (Result Awaited)',
+      RESULT_PUBLISHED: '🏆 முடிவு வெளியிடப்பட்டது (Result Published)',
+      CANCELLED: '⛔ தேர்வு ரத்து செய்யப்பட்டது (Cancelled)',
+      POSTPONED: '⏸️ தேர்வு ஒத்திவைக்கப்பட்டது (Postponed)'
+    },
     interviewDateLabel: 'நேர்காணல் தேதி (Interview Date):',
     dvDateLabel: 'சான்றிதழ் சரிபார்ப்பு (Doc Verification):',
     prelimsLabel: 'முதல்நிலைத் தேர்வு (Prelims):',
@@ -187,9 +210,32 @@ export const NOTIFICATION_UI_LABELS = {
     filterClosingSoon: '⏰ Applications Closing Soon',
     filterLatestVerified: '✅ Latest Verified Notifications',
     filterAppClosed: '🔴 Application Closed',
+    filterClosedArchived: '📦 Application Closed / Archived',
     filterExamCompleted: '🔴 Exam Completed',
+    filterResultsAwaited: '⏳ Completed Exams — Results Awaited',
+    filterResultsPublished: '🏆 Results Published',
+    filterPostponed: '⏸️ Postponed Exams',
     filterArchived: '📦 Archived / Completed',
     filterUpdates: '📢 Results & Updates',
+    admitCardDateLabel: '🎫 Admit Card Date:',
+    resultDateLabel: '🏆 Result Published Date:',
+    resultUrlLabel: '🏆 View Official Result ↗',
+    lastVerifiedLabel: 'Last Verified:',
+    modalAdmitCardDate: 'Admit Card Date (DD-MM-YYYY, optional):',
+    modalResultDate: 'Result Publication Date (DD-MM-YYYY, optional):',
+    modalResultUrl: 'Official Result URL (optional):',
+    modalLifecycleOverride: 'Lifecycle Status Override:',
+    pendingNewTabLabel: '📥 New Notifications Pending Approval',
+    pendingDateCorrectionsTabLabel: '🗓️ Date Corrections & Updates Pending Approval',
+    lifecycleLabels: {
+      APPLICATION_OPEN: '🟢 Application Open',
+      APPLICATION_CLOSED: '📦 Application Closed',
+      EXAM_SCHEDULED: '📅 Exam Scheduled',
+      EXAM_COMPLETED_RESULT_AWAITED: '⏳ Exam Completed — Result Awaited',
+      RESULT_PUBLISHED: '🏆 Result Published',
+      CANCELLED: '⛔ Cancelled',
+      POSTPONED: '⏸️ Postponed'
+    },
     interviewDateLabel: 'Interview Date:',
     dvDateLabel: 'Doc Verification Date:',
     prelimsLabel: 'Preliminary Exam (Prelims):',
@@ -364,6 +410,57 @@ export const DATE_STATUS = {
   NEEDS_REVIEW: 'NEEDS_REVIEW',
   INVALID: 'INVALID'
 };
+
+export const NOTIFICATION_LIFECYCLE_STATUS = Object.freeze({
+  APPLICATION_OPEN: 'APPLICATION_OPEN',
+  APPLICATION_CLOSED: 'APPLICATION_CLOSED',
+  EXAM_SCHEDULED: 'EXAM_SCHEDULED',
+  EXAM_COMPLETED_RESULT_AWAITED: 'EXAM_COMPLETED_RESULT_AWAITED',
+  RESULT_PUBLISHED: 'RESULT_PUBLISHED',
+  CANCELLED: 'CANCELLED',
+  POSTPONED: 'POSTPONED'
+});
+
+export const RECRUITMENT_AUDIT_STATUS = Object.freeze({
+  APPLICATION_OPEN: 'APPLICATION_OPEN',
+  UPCOMING_EXAM: 'UPCOMING_EXAM',
+  EXAM_COMPLETED_RESULT_AWAITED: 'EXAM_COMPLETED_RESULT_AWAITED',
+  RESULT_PUBLISHED: 'RESULT_PUBLISHED',
+  APPLICATION_CLOSED: 'APPLICATION_CLOSED',
+  EXPIRED: 'EXPIRED',
+  ARCHIVED: 'ARCHIVED'
+});
+
+export const VALID_LIFECYCLE_STATUS_SET = new Set(Object.values(NOTIFICATION_LIFECYCLE_STATUS));
+
+export const NOTIFICATION_LIFECYCLE_STYLE_MAP = Object.freeze({
+  APPLICATION_OPEN: { color: '#15803d', bg: '#dcfce7', border: '#86efac' },
+  APPLICATION_CLOSED: { color: '#475569', bg: '#f1f5f9', border: '#cbd5e1' },
+  EXAM_SCHEDULED: { color: '#0369a1', bg: '#e0f2fe', border: '#7dd3fc' },
+  EXAM_COMPLETED_RESULT_AWAITED: { color: '#9a3412', bg: '#ffedd5', border: '#fdba74' },
+  RESULT_PUBLISHED: { color: '#166534', bg: '#dcfce7', border: '#4ade80' },
+  CANCELLED: { color: '#991b1b', bg: '#fef2f2', border: '#fca5a5' },
+  POSTPONED: { color: '#92400e', bg: '#fef3c7', border: '#fcd34d' }
+});
+
+export function formatIstTimestamp(instantInput, lang = 'en') {
+  if (!instantInput) return '';
+  const d = instantInput instanceof Date ? instantInput : new Date(instantInput);
+  if (isNaN(d.getTime())) return '';
+  try {
+    return `${new Intl.DateTimeFormat(lang === 'ta' ? 'en-IN' : 'en-IN', {
+      timeZone: 'Asia/Kolkata',
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: true
+    }).format(d)} IST`;
+  } catch {
+    return getKolkataToday(d).displayDate;
+  }
+}
 
 export const RECRUITMENT_STAGES = {
   APPLICATION_NOT_STARTED: 'APPLICATION_NOT_STARTED',
@@ -678,12 +775,13 @@ export function isKnownDescriptiveDateText(rawStr) {
 }
 
 /**
- * Evaluates whether a raw date/schedule string indicates a future month or ongoing pending stage
+ * Evaluates whether a raw date/schedule string indicates a verified future month/year stage
  * (e.g. "December 2026", "Online Computer Based Test December 2026", "November / December 2026",
- * "March 2027", "Interview based on GATE Score", "Interview November 2026", "Walk-in Interview").
+ * "March 2027", "Interview December 2026").
  *
- * Prevents premature archival of active recruitment notifications where application has closed
- * but exams, interviews, or selection stages remain scheduled or pending in the current/future cycle.
+ * L-2143-2: Undated descriptive interview phrases (e.g. "Interview based on GATE Score",
+ * "Walk-in Interview") without a verified future date or future month/year are NEVER treated
+ * as proof of a future stage.
  *
  * @param {string} rawText
  * @param {Object} [rawTodayObj=getKolkataToday()]
@@ -734,8 +832,9 @@ export function hasFutureMonthOrPendingStage(rawText, rawTodayObj = getKolkataTo
         return monthTokensFound.some((m) => m >= currentMonth);
       }
 
-      // Current year mentioned without an explicit past month token (e.g. "CBT in 2026")
-      if (!/(jan|feb|mar|apr|may|jun|jul|aug|sep|oct)\b/i.test(lower)) {
+      // L-2143-2: Never treat undated interview descriptions mentioning only the current cycle year
+      // (e.g. "Interview based on GATE 2026 Score") as a verified future stage without a future month/date.
+      if (!isInterviewOnlySchedule(lower) && !/(jan|feb|mar|apr|may|jun|jul|aug|sep|oct)\b/i.test(lower)) {
         return true;
       }
     }
@@ -743,11 +842,7 @@ export function hasFutureMonthOrPendingStage(rawText, rawTodayObj = getKolkataTo
     if (hasPastOnly) return false;
   }
 
-  // 2. Pending selection/interview stages without explicit year (Rule 5)
-  if (isInterviewOrScheduleText(lower) && !isUnannouncedDateText(lower)) {
-    return true;
-  }
-
+  // L-2143-2: Do not treat undated interview or descriptive text without a future year/month/date as upcoming
   return false;
 }
 
@@ -2184,6 +2279,201 @@ export function createAdminSyncSession({
 }
 
 /**
+ * M-2143-4: Maps public UI filter views to the exact backend GET /api/notifications?status=... query.
+ * - Default active recruitment feed ('all', 'active_app', 'upcoming_exams', 'postponed') ALWAYS requests 'active_public'
+ *   so current open recruitments & upcoming exams are never mixed with RESULT_PUBLISHED or closed/archived notices.
+ * - Dedicated Results Published view requests 'results_published'.
+ * - Dedicated Results Awaited view requests 'results_awaited'.
+ */
+export function resolvePublicNotificationsApiStatus(statusFilter = 'all') {
+  const norm = String(statusFilter || 'all').trim().toLowerCase();
+  if (norm === 'results_published') return 'results_published';
+  if (norm === 'results_awaited' || norm === 'results_pending') return 'results_awaited';
+  if (norm === 'exam_completed') return 'exam_completed';
+  if (norm === 'closed_applications' || norm === 'app_closed') return 'closed_applications';
+  if (norm === 'updates') return 'updates';
+  return 'active_public';
+}
+
+const PUBLIC_DISALLOWED_INGESTION_STATUSES = new Set([
+  'pending_review',
+  'update_review_pending',
+  'merging_corrigendum',
+  'merged_corrigendum',
+  'quarantined',
+  'rejected',
+  'archived',
+  'draft'
+]);
+
+const PUBLIC_DISALLOWED_RECORD_STATUSES = new Set([
+  'draft',
+  'rejected',
+  'quarantined',
+  'archived',
+  'cancelled'
+]);
+
+/**
+ * M-2143-4 & M-2147-1: Defense-in-depth public visibility predicate.
+ * Pending approval, rejected, quarantined, archived, cancelled (including restored CANCELLED),
+ * and unverified records MUST NEVER become public under ANY public status filter.
+ * Default active recruitment feed ('all' / 'active_public') MUST ONLY expose active opportunities
+ * (open recruitments & upcoming exams) and never mix RESULT_PUBLISHED into the active feed.
+ * Dedicated 'updates' view preserves RESULT_PUBLISHED, EXAM_COMPLETED_RESULT_AWAITED, completed exams,
+ * admit cards, and answer keys without applying active_public filtering.
+ */
+export function isNotificationEligibleForPublicView(
+  item,
+  { statusFilter = 'all', today = getKolkataToday(), lang = 'en' } = {}
+) {
+  if (!item || typeof item !== 'object') return false;
+  if (item.published === false || item.isPublished === false) return false;
+  if (item.isVerified === false) return false;
+  if (item.isQuarantined === true || item.quarantined === true || Boolean(String(item.quarantineReason || '').trim())) return false;
+  if (item.isArchived === true) return false;
+  if (item.isCancelled === true || item.examCancelled === true) return false;
+
+  const rawLifecycleUpper = String(item.lifecycleStatus || '').trim().toUpperCase();
+  if (
+    rawLifecycleUpper === NOTIFICATION_LIFECYCLE_STATUS.CANCELLED ||
+    rawLifecycleUpper === RECRUITMENT_AUDIT_STATUS.ARCHIVED
+  ) {
+    return false;
+  }
+
+  const ingStatus = String(item.ingestionStatus || '').trim().toLowerCase();
+  if (ingStatus && PUBLIC_DISALLOWED_INGESTION_STATUSES.has(ingStatus)) return false;
+
+  const recStatus = String(item.status || '').trim().toLowerCase();
+  if (recStatus && PUBLIC_DISALLOWED_RECORD_STATUSES.has(recStatus)) return false;
+
+  const enr = (typeof item.isActivePublicOpportunity === 'boolean' && item.resultStatus && item.appStatus)
+    ? item
+    : enrichNotificationWithDateStatus(item, today, { lang });
+  if (!enr) return false;
+  if (
+    enr.isArchived === true ||
+    enr.isCancelled === true ||
+    enr.lifecycleStatus === NOTIFICATION_LIFECYCLE_STATUS.CANCELLED
+  ) {
+    return false;
+  }
+
+  const normFilter = String(statusFilter || 'all').trim().toLowerCase();
+  if (normFilter === 'archived' || normFilter === 'cancelled') return false;
+  if (normFilter === 'all' || normFilter === 'active_public') {
+    return enr.isActivePublicOpportunity === true && enr.resultStatus?.isPublished !== true;
+  }
+  if (normFilter === 'results_published') {
+    return enr.resultStatus?.isPublished === true;
+  }
+  if (normFilter === 'results_awaited' || normFilter === 'results_pending') {
+    return enr.resultPending === true || enr.lifecycleStatus === NOTIFICATION_LIFECYCLE_STATUS.EXAM_COMPLETED_RESULT_AWAITED;
+  }
+  if (normFilter === 'updates') {
+    const updateText = `${enr.service || ''} ${enr.importantDetails || ''}`.toLowerCase();
+    return Boolean(
+      enr.resultStatus?.isPublished ||
+      enr.lifecycleStatus === NOTIFICATION_LIFECYCLE_STATUS.EXAM_COMPLETED_RESULT_AWAITED ||
+      enr.examStatus?.isCompleted ||
+      enr.admitCardDate ||
+      enr.admitCardUrl ||
+      enr.answerKeyDate ||
+      enr.answerKeyUrl ||
+      updateText.includes('result') ||
+      updateText.includes('admit') ||
+      updateText.includes('hall ticket') ||
+      updateText.includes('answer key')
+    );
+  }
+  return true;
+}
+
+/**
+ * M-2143-4: Applies a public notifications API response under the unified 'published' generation
+ * channel. Handles empty arrays and API errors safely without ever falling back to unverified seeds.
+ */
+export function applyPublicNotificationsPollResponse({
+  session,
+  res,
+  statusFilter = 'all',
+  lang = 'ta',
+  today = getKolkataToday(),
+  setNotifications,
+  setNotificationsFetchError,
+  setIsLoadingNotifications
+}) {
+  if (!session || !session.canApplyPublished(res?._generation)) {
+    return { applied: false };
+  }
+  if (res?.ok && Array.isArray(res.notifications)) {
+    const deduped = deduplicateNotificationsById(res.notifications);
+    const safePublic = deduped.filter((item) =>
+      isNotificationEligibleForPublicView(item, { statusFilter, today, lang })
+    );
+    setNotifications(safePublic);
+    if (typeof setNotificationsFetchError === 'function') {
+      setNotificationsFetchError(null);
+    }
+  } else {
+    setNotifications([]);
+    if (typeof setNotificationsFetchError === 'function') {
+      const formatted = formatAdminMutationError(res, lang);
+      const fallback = normalizeLanguage(lang) === 'en'
+        ? 'Unable to load official notifications right now. Please try again.'
+        : 'அதிகாரப்பூர்வ அறிவிப்புகளை இப்போது ஏற்ற முடியவில்லை. மீண்டும் முயற்சிக்கவும்.';
+      setNotificationsFetchError(formatted?.title || fallback);
+    }
+  }
+  if (typeof setIsLoadingNotifications === 'function') {
+    setIsLoadingNotifications(false);
+  }
+  return { applied: true, ok: Boolean(res?.ok) };
+}
+
+/**
+ * M-2143-4: Executes a manual public refresh against the exact public API status ('active_public'
+ * for active recruitments, 'results_published' for results view, etc.) with race & error protection.
+ */
+export async function executePublicNotificationsRefresh({
+  session,
+  statusFilter = 'all',
+  fetchNotificationsResult,
+  lang = 'ta',
+  today = getKolkataToday(),
+  setNotifications,
+  setNotificationsFetchError,
+  setIsLoadingNotifications,
+  setSyncMessage,
+  successMessage = '',
+  errorMessage = ''
+}) {
+  if (!session || session.isDisposed()) return { applied: false };
+  const apiStatus = resolvePublicNotificationsApiStatus(statusFilter);
+  const reqVersion = session.beginPublishedRequest();
+  if (typeof setIsLoadingNotifications === 'function') setIsLoadingNotifications(true);
+  if (typeof setNotificationsFetchError === 'function') setNotificationsFetchError(null);
+
+  const res = await fetchNotificationsResult(apiStatus);
+  const outcome = applyPublicNotificationsPollResponse({
+    session,
+    res: { ...(res || { ok: false }), _generation: reqVersion },
+    statusFilter: apiStatus,
+    lang,
+    today,
+    setNotifications,
+    setNotificationsFetchError,
+    setIsLoadingNotifications
+  });
+  if (outcome.applied && typeof setSyncMessage === 'function') {
+    if (outcome.ok && successMessage) setSyncMessage(successMessage);
+    else if (!outcome.ok && errorMessage) setSyncMessage(errorMessage);
+  }
+  return { ...outcome, apiStatus, res };
+}
+
+/**
  * M-222: Applies a background published poll result ONLY when the session is still mounted
  * and the poll's generation matches the latest published generation. Preserves existing valid
  * notifications on transient/malformed fetch errors (M-201).
@@ -2681,7 +2971,20 @@ export function formatDisplayDate(dateInput, fallbackOrOptions) {
 
   const str = String(dateInput).trim();
   const lower = str.toLowerCase();
-  if (!str || lower === 'announced soon' || lower === 'soon' || lower.includes('அறிவிக்கப்படவில்லை')) {
+  if (
+    !str ||
+    lower === 'announced soon' ||
+    lower === 'soon' ||
+    lower === 'to be announced' ||
+    lower === 'tba' ||
+    lower === 'tbd' ||
+    lower === 'not_announced' ||
+    lower === 'not announced' ||
+    lower === 'date not announced' ||
+    lower === 'to be notified' ||
+    lower === 'notified soon' ||
+    lower.includes('அறிவிக்கப்படவில்லை')
+  ) {
     return fallback;
   }
 
@@ -3716,6 +4019,26 @@ export function isNotificationActive(notif, rawTodayObj = getKolkataToday(), opt
   if (!notif) return false;
   const todayObj = resolveTodayObject(rawTodayObj);
 
+  const rawLifecycle = String(notif.lifecycleStatus || '').trim().toUpperCase();
+  const rawStatus = String(notif.status || '').trim().toLowerCase();
+
+  // Cancelled or explicitly archived closed notices are never active public opportunities
+  if (
+    notif.isArchived === true ||
+    rawLifecycle === 'ARCHIVED' ||
+    rawLifecycle === NOTIFICATION_LIFECYCLE_STATUS.CANCELLED ||
+    rawStatus === 'cancelled' ||
+    notif.isCancelled === true ||
+    notif.examCancelled === true
+  ) {
+    return false;
+  }
+
+  // Postponed examinations remain visible to applicants until rescheduled or cancelled
+  if (rawLifecycle === NOTIFICATION_LIFECYCLE_STATUS.POSTPONED || rawStatus === 'postponed' || notif.examPostponed === true) {
+    return true;
+  }
+
   const openInput = notif.openingDate || notif.applicationStartDate || '';
   const closeInput = notif.closingDate || notif.applicationEndDate || notif.applicationLastDate || '';
   const appStatus = calculateApplicationStatus(openInput, closeInput, todayObj, {
@@ -3730,7 +4053,7 @@ export function isNotificationActive(notif, rawTodayObj = getKolkataToday(), opt
     return true;
   }
 
-  // Rule 2: Future / today exam (supports multi-stage: prelims or mains)
+  // Rule 2: Future / today exam (supports multi-stage: prelims or mains) or upcoming admit card
   const examStages = extractExamStages(notif.examDate, notif);
   if (examStages.prelimsRaw) {
     const prelimsStatus = calculateExamStatus(examStages.prelimsRaw, todayObj);
@@ -3741,11 +4064,16 @@ export function isNotificationActive(notif, rawTodayObj = getKolkataToday(), opt
     if (mainsStatus.isUpcoming || mainsStatus.isToday) return true;
   }
   const examDateInput = notif.examDate || '';
+  let mainExamStatus = null;
   if (examDateInput) {
-    const examStatus = calculateExamStatus(examDateInput, todayObj);
-    if (examStatus.isUpcoming || examStatus.isToday) {
+    mainExamStatus = calculateExamStatus(examDateInput, todayObj);
+    if (mainExamStatus.isUpcoming || mainExamStatus.isToday) {
       return true;
     }
+  }
+  const admitCardParsed = parseDateDetailed(notif.admitCardDate || '');
+  if (admitCardParsed.valid && admitCardParsed.components && admitCardParsed.components.epochDays >= todayObj.epochDays) {
+    return true;
   }
 
   // Rule 3: Future / today interview or walk-in (only if applicable)
@@ -3773,6 +4101,34 @@ export function isNotificationActive(notif, rawTodayObj = getKolkataToday(), opt
     if (selStatus.isUpcoming || selStatus.isToday) {
       return true;
     }
+  }
+
+  // Rule 5: Completed examination with NO officially verified result yet remains active & visible
+  // as EXAM_COMPLETED_RESULT_AWAITED (never removed merely because exam date passed), while still
+  // preventing unflagged legacy multi-year-old records (>180 days past exam) from leaking into the active feed.
+  const resultStatus = calculateResultStatus(notif, todayObj);
+  if (resultStatus.isPublished && notif.isArchived !== true) {
+    return true;
+  }
+  const RESULT_AWAITED_PUBLIC_WINDOW_DAYS = 180;
+  const isWithinResultAwaitedWindow = (rawDateStr, examSt) => {
+    if (!examSt?.isCompleted) return false;
+    if (rawLifecycle === NOTIFICATION_LIFECYCLE_STATUS.EXAM_COMPLETED_RESULT_AWAITED) return true;
+    const parsedRange = parseAllDatesDetailed(rawDateStr || '');
+    const completedComp = parsedRange?.endDate || parsedRange?.startDate || null;
+    if (completedComp && typeof completedComp.epochDays === 'number') {
+      const daysPast = todayObj.epochDays - completedComp.epochDays;
+      return daysPast >= 0 && daysPast <= RESULT_AWAITED_PUBLIC_WINDOW_DAYS;
+    }
+    return false;
+  };
+  const hasActiveCompletedExamAwaitingResult = Boolean(
+    isWithinResultAwaitedWindow(examDateInput, mainExamStatus) ||
+    (examStages.prelimsRaw && isWithinResultAwaitedWindow(examStages.prelimsRaw, calculateExamStatus(examStages.prelimsRaw, todayObj))) ||
+    (examStages.mainsRaw && isWithinResultAwaitedWindow(examStages.mainsRaw, calculateExamStatus(examStages.mainsRaw, todayObj)))
+  );
+  if (hasActiveCompletedExamAwaitingResult && !resultStatus.isPublished && notif.isArchived !== true) {
+    return true;
   }
 
   return false;
@@ -4142,10 +4498,41 @@ export function calculateResultStatus(notif = {}, rawTodayObj = getKolkataToday(
   const resultDateInput = notif.resultDate || notif.resultPublishedAt || '';
   const resDateDetail = parseDateDetailed(resultDateInput);
   const resDateComp = resDateDetail.valid ? resDateDetail.components : null;
-  const resultLinkCandidate = notif.verifiedResultLink || notif.resultLink || '';
-  const hasSafeResultLink = isSafeHttpUrl(resultLinkCandidate);
+  const resultLinkCandidate = String(notif.verifiedResultLink || notif.resultUrl || notif.resultLink || '').trim();
+  // M-2143-3: Enforce HTTPS-only verified non-generic result URLs (strictly reject cleartext http:// URLs)
+  const hasUnsafeOrNonHttpsResultLink = Boolean(
+    resultLinkCandidate && (
+      !isSafeHttpsUrl(resultLinkCandidate) ||
+      isGenericRootHomepage(resultLinkCandidate) ||
+      isGenericNoticeListingUrl(resultLinkCandidate)
+    )
+  );
+  const hasSafeResultLink = Boolean(resultLinkCandidate && !hasUnsafeOrNonHttpsResultLink);
+  const examRangeForResult = parseAllDatesDetailed(notif.examDate || '');
+  const isResultBeforeExam = Boolean(
+    resDateComp &&
+    examRangeForResult.startDate &&
+    resDateComp.epochDays < examRangeForResult.startDate.epochDays
+  );
 
-  if (resDateDetail.kind === 'invalid_calendar') {
+  if (hasUnsafeOrNonHttpsResultLink) {
+    return {
+      code: 'NOT_PUBLISHED',
+      status: 'NOT_PUBLISHED',
+      label: isEn ? '⏳ Result Not Published' : '⏳ முடிவு வெளியிடப்படவில்லை (Result Not Published)',
+      shortLabel: isEn ? 'Result Not Published' : 'வெளியிடப்படவில்லை',
+      displayDate: resDateComp ? resDateComp.displayDate : '',
+      resultLink: '',
+      isPublished: false,
+      isInvalidDate: false,
+      isInvalidUrl: true,
+      tagColor: '#64748b',
+      tagBg: '#f8fafc',
+      tagBorder: '#e2e8f0'
+    };
+  }
+
+  if (resDateDetail.kind === 'invalid_calendar' || isResultBeforeExam) {
     return {
       code: 'NOT_PUBLISHED',
       status: 'NOT_PUBLISHED',
@@ -4180,23 +4567,48 @@ export function calculateResultStatus(notif = {}, rawTodayObj = getKolkataToday(
     };
   }
 
-  const isExplicitPublished = (
+  // L-2145-1: Fail closed unless a non-empty, verified HTTPS non-generic result URL is present.
+  // Legacy/corrupted records with resultPublished: true or lifecycleStatus: 'RESULT_PUBLISHED' and
+  // empty/null/missing/HTTP/invalid resultUrl MUST NOT be treated as verified published results.
+  const nonPublishedIngestionStatuses = [
+    'quarantined',
+    'rejected',
+    'pending_review',
+    'update_review_pending',
+    'merging_corrigendum',
+    'merged_corrigendum',
+    'archived',
+    'draft'
+  ];
+  const isPublishedIngestionState = !nonPublishedIngestionStatuses.includes(notif.ingestionStatus);
+
+  const isExplicitPublished = Boolean(
+    hasSafeResultLink &&
     (
       notif.resultStatus === 'PUBLISHED' ||
       notif.resultStatus?.status === 'PUBLISHED' ||
       notif.resultStatusCode === 'PUBLISHED' ||
+      notif.lifecycleStatus === NOTIFICATION_LIFECYCLE_STATUS.RESULT_PUBLISHED ||
       notif.resultPublished === true ||
       notif.isResultPublished === true
     ) &&
     notif.resultVerified !== false &&
-    notif.isVerified !== false
+    notif.isVerified !== false &&
+    isPublishedIngestionState
   );
-  const isVerifiedResultNotice = (
+  const isVerifiedResultNotice = Boolean(
+    hasSafeResultLink &&
     notif.noticeType === 'result_key' &&
     notif.isVerified === true &&
-    !['quarantined', 'rejected', 'pending_review'].includes(notif.ingestionStatus)
+    notif.resultVerified !== false &&
+    isPublishedIngestionState
   );
-  const isVerifiedLinkPublished = Boolean(hasSafeResultLink && notif.resultVerified === true && notif.isVerified !== false);
+  const isVerifiedLinkPublished = Boolean(
+    hasSafeResultLink &&
+    notif.resultVerified === true &&
+    notif.isVerified !== false &&
+    isPublishedIngestionState
+  );
 
   const isPublished = Boolean(isExplicitPublished || isVerifiedResultNotice || isVerifiedLinkPublished);
 
@@ -4371,6 +4783,102 @@ export function evaluateNotificationDateConsistency(notif = {}, appStatus = {}, 
     requiresCtaBlock = true;
   }
 
+  // Admit card date validation (IST): invalid calendar, before opening, or after exam date
+  const admitCardDetail = parseDateDetailed(notif.admitCardDate || '');
+  if (admitCardDetail.kind === 'invalid_calendar') {
+    issues.push('INVALID_ADMIT_CARD_DATE');
+    warnings.push(
+      isEn
+        ? '⚠️ Invalid admit card date format detected — Admin Review Required.'
+        : '⚠️ தவறான நுழைவுச் சீட்டு தேதி கண்டறியப்பட்டது — Admin சரிபார்ப்பு தேவை.'
+    );
+  } else if (admitCardDetail.valid && admitCardDetail.components) {
+    if (openComp && admitCardDetail.components.epochDays < openComp.epochDays) {
+      issues.push('ADMIT_CARD_BEFORE_OPENING');
+      warnings.push(
+        isEn
+          ? `⚠️ Admit card date (${admitCardDetail.components.displayDate}) is before application opening date (${openComp.displayDate}).`
+          : `⚠️ நுழைவுச் சீட்டு தேதி (${admitCardDetail.components.displayDate}) விண்ணப்ப தொடக்க தேதிக்கு முன் உள்ளது.`
+      );
+    }
+    if (examRange.startDate && admitCardDetail.components.epochDays > examRange.startDate.epochDays) {
+      issues.push('ADMIT_CARD_AFTER_EXAM');
+      warnings.push(
+        isEn
+          ? `⚠️ Admit card date (${admitCardDetail.components.displayDate}) is after exam date (${examRange.startDate.displayDate}).`
+          : `⚠️ நுழைவுச் சீட்டு தேதி (${admitCardDetail.components.displayDate}) தேர்வு தேதிக்குப் பிறகு உள்ளது.`
+      );
+    }
+  }
+
+  // L-2143-1: Answer key date validation (IST): invalid calendar, future date, or before exam/opening date
+  const answerKeyRaw = String(notif.answerKeyDate || '').trim();
+  const answerKeyDetail = parseDateDetailed(answerKeyRaw);
+  if (answerKeyRaw && (answerKeyDetail.kind === 'invalid_calendar' || (!answerKeyDetail.valid && answerKeyDetail.kind !== 'not_announced'))) {
+    issues.push('INVALID_ANSWER_KEY_DATE');
+    warnings.push(
+      isEn
+        ? '⚠️ Invalid answer key date format detected — Admin Review Required.'
+        : '⚠️ தவறான விடைக்குறிப்பு தேதி கண்டறியப்பட்டது — Admin சரிபார்ப்பு தேவை.'
+    );
+  } else if (answerKeyDetail.valid && answerKeyDetail.components) {
+    if (answerKeyDetail.components.epochDays > todayObj.epochDays) {
+      issues.push('FUTURE_ANSWER_KEY_DATE');
+      warnings.push(
+        isEn
+          ? `⚠️ Answer key date (${answerKeyDetail.components.displayDate}) cannot be in the future (IST).`
+          : `⚠️ விடைக்குறிப்பு தேதி (${answerKeyDetail.components.displayDate}) எதிர்காலத்தில் இருக்க முடியாது.`
+      );
+    }
+    if (examRange.startDate && answerKeyDetail.components.epochDays < examRange.startDate.epochDays) {
+      issues.push('ANSWER_KEY_BEFORE_EXAM');
+      warnings.push(
+        isEn
+          ? `⚠️ Answer key date (${answerKeyDetail.components.displayDate}) cannot be earlier than exam date (${examRange.startDate.displayDate}).`
+          : `⚠️ விடைக்குறிப்பு தேதி (${answerKeyDetail.components.displayDate}) தேர்வு தேதிக்கு (${examRange.startDate.displayDate}) முன் இருக்க முடியாது.`
+      );
+    }
+    if (openComp && answerKeyDetail.components.epochDays < openComp.epochDays) {
+      issues.push('ANSWER_KEY_BEFORE_OPENING');
+      warnings.push(
+        isEn
+          ? `⚠️ Answer key date (${answerKeyDetail.components.displayDate}) cannot be earlier than opening date (${openComp.displayDate}).`
+          : `⚠️ விடைக்குறிப்பு தேதி (${answerKeyDetail.components.displayDate}) தொடக்க தேதிக்கு முன் இருக்க முடியாது.`
+      );
+    }
+  }
+
+  // Result publication date validation (IST): invalid calendar, future result date, or before exam/opening date
+  const resultDateDetail = parseDateDetailed(notif.resultDate || notif.resultPublishedAt || '');
+  if (resultDateDetail.kind === 'invalid_calendar') {
+    if (!issues.includes('INVALID_DATE_VALUE')) issues.push('INVALID_RESULT_DATE');
+  } else if (resultDateDetail.valid && resultDateDetail.components) {
+    if (resultDateDetail.components.epochDays > todayObj.epochDays && (notif.resultPublished === true || notif.lifecycleStatus === NOTIFICATION_LIFECYCLE_STATUS.RESULT_PUBLISHED)) {
+      issues.push('FUTURE_RESULT_DATE');
+      warnings.push(
+        isEn
+          ? `⚠️ Result publication date (${resultDateDetail.components.displayDate}) is in the future (IST).`
+          : `⚠️ முடிவு வெளியான தேதி (${resultDateDetail.components.displayDate}) எதிர்காலத்தில் உள்ளது.`
+      );
+    }
+    if (examRange.startDate && resultDateDetail.components.epochDays < examRange.startDate.epochDays) {
+      issues.push('RESULT_BEFORE_EXAM');
+      warnings.push(
+        isEn
+          ? `⚠️ Result date (${resultDateDetail.components.displayDate}) cannot be earlier than exam date (${examRange.startDate.displayDate}).`
+          : `⚠️ முடிவு தேதி (${resultDateDetail.components.displayDate}) தேர்வு தேதிக்கு (${examRange.startDate.displayDate}) முன் இருக்க முடியாது.`
+      );
+    }
+    if (openComp && resultDateDetail.components.epochDays < openComp.epochDays) {
+      issues.push('RESULT_BEFORE_OPENING');
+      warnings.push(
+        isEn
+          ? `⚠️ Result date (${resultDateDetail.components.displayDate}) cannot be earlier than opening date (${openComp.displayDate}).`
+          : `⚠️ முடிவு தேதி (${resultDateDetail.components.displayDate}) தொடக்க தேதிக்கு முன் இருக்க முடியாது.`
+      );
+    }
+  }
+
   const hasVerifiedCombinationOverride = notif.dateCombinationVerified === true && !appStatus.isInvalid && !appStatus.hasMissingDeadline && !appStatus.hasInvalidRange;
   const finalCtaBlock = requiresCtaBlock && !hasVerifiedCombinationOverride;
   const needsAdminReview = issues.length > 0 && !hasVerifiedCombinationOverride;
@@ -4451,12 +4959,387 @@ export function validateNotificationDateForm(openingDateStr, closingDateStr, exa
     );
   }
 
+  // Validate optional admitCardDate & resultDate in IST when provided in Admin form
+  if (options.admitCardDate) {
+    const admitDetail = parseDateDetailed(options.admitCardDate);
+    if (admitDetail.kind === 'invalid_calendar') {
+      errors.push(
+        isEn
+          ? '❌ Invalid admit card date format. Please enter a valid date.'
+          : '❌ நுழைவுச் சீட்டு தேதி வடிவம் தவறானது.'
+      );
+    } else if (admitDetail.valid && admitDetail.components) {
+      if (start && admitDetail.components.epochDays < start.epochDays) {
+        errors.push(
+          isEn
+            ? `❌ Admit card date (${admitDetail.components.displayDate}) cannot be before opening date (${start.displayDate}).`
+            : `❌ நுழைவுச் சீட்டு தேதி (${admitDetail.components.displayDate}) தொடக்க தேதிக்கு முன் இருக்க முடியாது.`
+        );
+      }
+      if (exam && admitDetail.components.epochDays > exam.epochDays) {
+        errors.push(
+          isEn
+            ? `❌ Admit card date (${admitDetail.components.displayDate}) cannot be after exam date (${exam.displayDate}).`
+            : `❌ நுழைவுச் சீட்டு தேதி (${admitDetail.components.displayDate}) தேர்வு தேதிக்குப் பிறகு இருக்க முடியாது.`
+        );
+      }
+    }
+  }
+
+  if (options.answerKeyDate) {
+    const akDetail = parseDateDetailed(options.answerKeyDate);
+    if (akDetail.kind === 'invalid_calendar' || (!akDetail.valid && akDetail.kind !== 'not_announced')) {
+      errors.push(
+        isEn
+          ? '❌ Invalid answer key date format. Please enter a valid date.'
+          : '❌ விடைக்குறிப்பு தேதி வடிவம் தவறானது.'
+      );
+    } else if (akDetail.valid && akDetail.components) {
+      if (akDetail.components.epochDays > today.epochDays) {
+        errors.push(
+          isEn
+            ? `❌ Answer key date (${akDetail.components.displayDate}) cannot be in the future (IST).`
+            : `❌ விடைக்குறிப்பு தேதி (${akDetail.components.displayDate}) எதிர்காலத்தில் இருக்க முடியாது.`
+        );
+      }
+      if (exam && akDetail.components.epochDays < exam.epochDays) {
+        errors.push(
+          isEn
+            ? `❌ Answer key date (${akDetail.components.displayDate}) cannot be before exam date (${exam.displayDate}).`
+            : `❌ விடைக்குறிப்பு தேதி (${akDetail.components.displayDate}) தேர்வு தேதிக்கு (${exam.displayDate}) முன் இருக்க முடியாது.`
+        );
+      }
+      if (start && akDetail.components.epochDays < start.epochDays) {
+        errors.push(
+          isEn
+            ? `❌ Answer key date (${akDetail.components.displayDate}) cannot be before opening date (${start.displayDate}).`
+            : `❌ விடைக்குறிப்பு தேதி (${akDetail.components.displayDate}) தொடக்க தேதிக்கு முன் இருக்க முடியாது.`
+        );
+      }
+    }
+  }
+
+  if (options.resultDate) {
+    const resDetail = parseDateDetailed(options.resultDate);
+    if (resDetail.kind === 'invalid_calendar') {
+      errors.push(
+        isEn
+          ? '❌ Invalid result publication date format. Please enter a valid date.'
+          : '❌ முடிவு வெளியான தேதி வடிவம் தவறானது.'
+      );
+    } else if (resDetail.valid && resDetail.components) {
+      if (resDetail.components.epochDays > today.epochDays) {
+        errors.push(
+          isEn
+            ? `❌ Result publication date (${resDetail.components.displayDate}) cannot be in the future (IST).`
+            : `❌ முடிவு வெளியான தேதி (${resDetail.components.displayDate}) எதிர்காலத்தில் இருக்க முடியாது.`
+        );
+      }
+      if (exam && resDetail.components.epochDays < exam.epochDays) {
+        errors.push(
+          isEn
+            ? `❌ Result date (${resDetail.components.displayDate}) cannot be before exam date (${exam.displayDate}).`
+            : `❌ முடிவு தேதி (${resDetail.components.displayDate}) தேர்வு தேதிக்கு (${exam.displayDate}) முன் இருக்க முடியாது.`
+        );
+      }
+      if (start && resDetail.components.epochDays < start.epochDays) {
+        errors.push(
+          isEn
+            ? `❌ Result date (${resDetail.components.displayDate}) cannot be before opening date (${start.displayDate}).`
+            : `❌ முடிவு தேதி (${resDetail.components.displayDate}) தொடக்க தேதிக்கு முன் இருக்க முடியாது.`
+        );
+      }
+    }
+  }
+
   return {
     isValid: errors.length === 0,
     errors,
     warnings,
     appStatus,
     examStatus
+  };
+}
+
+/**
+ * Deterministic canonical 7-status notification lifecycle resolver (IST).
+ * Statuses: APPLICATION_OPEN | APPLICATION_CLOSED | EXAM_SCHEDULED |
+ *           EXAM_COMPLETED_RESULT_AWAITED | RESULT_PUBLISHED | CANCELLED | POSTPONED
+ *
+ * Strictly preserves finished examinations without verified results as
+ * EXAM_COMPLETED_RESULT_AWAITED (never removes or invents results).
+ */
+export function resolveNotificationLifecycleStatus(
+  notif = {},
+  appStatus = {},
+  examStatus = {},
+  resultStatus = {},
+  rawTodayObj = getKolkataToday(),
+  options = {}
+) {
+  const todayObj = resolveTodayObject(rawTodayObj);
+  const lang = normalizeLanguage(options.lang ?? notif?.lang);
+  const ui = getNotificationUiLabels(lang);
+  const labels = ui.lifecycleLabels || NOTIFICATION_UI_LABELS.en.lifecycleLabels;
+
+  const rawLifecycle = String(notif?.lifecycleStatus || '').trim().toUpperCase();
+  const rawStatus = String(notif?.status || '').trim().toLowerCase();
+
+  let status = NOTIFICATION_LIFECYCLE_STATUS.APPLICATION_CLOSED;
+
+  // 1. Explicit verified Cancellation takes top precedence (L-2149-1: recognize raw isCancelled:true consistently)
+  if (
+    rawLifecycle === NOTIFICATION_LIFECYCLE_STATUS.CANCELLED ||
+    rawStatus === 'cancelled' ||
+    notif?.isCancelled === true ||
+    notif?.examCancelled === true
+  ) {
+    status = NOTIFICATION_LIFECYCLE_STATUS.CANCELLED;
+  } else if (resultStatus?.isPublished === true) {
+    // 2. Verified official result published (never invented)
+    status = NOTIFICATION_LIFECYCLE_STATUS.RESULT_PUBLISHED;
+  } else if (rawLifecycle === NOTIFICATION_LIFECYCLE_STATUS.POSTPONED || rawStatus === 'postponed' || notif?.examPostponed === true) {
+    // 3. Official exam postponement
+    status = NOTIFICATION_LIFECYCLE_STATUS.POSTPONED;
+  } else if (appStatus?.isOpen === true && !appStatus?.isExpired) {
+    // 4. Active application window (including verified deadline extensions)
+    status = NOTIFICATION_LIFECYCLE_STATUS.APPLICATION_OPEN;
+  } else {
+    const examStages = extractExamStages(notif?.examDate, notif);
+    const prelimsSt = examStages.prelimsRaw ? calculateExamStatus(examStages.prelimsRaw, todayObj, { lang }) : null;
+    const mainsSt = examStages.mainsRaw ? calculateExamStatus(examStages.mainsRaw, todayObj, { lang }) : null;
+    const admitCardParsed = parseDateDetailed(notif?.admitCardDate || '');
+    const hasUpcomingAdmitCard = Boolean(
+      admitCardParsed.valid && admitCardParsed.components && admitCardParsed.components.epochDays >= todayObj.epochDays
+    );
+    const hasUpcomingExam = Boolean(
+      examStatus?.isUpcoming ||
+      examStatus?.isToday ||
+      prelimsSt?.isUpcoming ||
+      prelimsSt?.isToday ||
+      mainsSt?.isUpcoming ||
+      mainsSt?.isToday ||
+      hasUpcomingAdmitCard
+    );
+    const hasCompletedExam = Boolean(
+      examStatus?.isCompleted ||
+      prelimsSt?.isCompleted ||
+      mainsSt?.isCompleted
+    );
+
+    if (hasUpcomingExam) {
+      status = NOTIFICATION_LIFECYCLE_STATUS.EXAM_SCHEDULED;
+    } else if (hasCompletedExam) {
+      // Finished exam without officially verified result MUST stay EXAM_COMPLETED_RESULT_AWAITED
+      status = NOTIFICATION_LIFECYCLE_STATUS.EXAM_COMPLETED_RESULT_AWAITED;
+    } else if (appStatus?.isExpired || appStatus?.status === 'CLOSED' || rawStatus === 'closed' || rawStatus === 'expired' || notif?.isArchived === true) {
+      status = NOTIFICATION_LIFECYCLE_STATUS.APPLICATION_CLOSED;
+    } else if (appStatus?.status === 'NOT_STARTED') {
+      status = NOTIFICATION_LIFECYCLE_STATUS.EXAM_SCHEDULED;
+    } else {
+      status = NOTIFICATION_LIFECYCLE_STATUS.APPLICATION_CLOSED;
+    }
+  }
+
+  const style = NOTIFICATION_LIFECYCLE_STYLE_MAP[status] || NOTIFICATION_LIFECYCLE_STYLE_MAP.APPLICATION_CLOSED;
+  return {
+    status,
+    code: status,
+    label: labels[status] || status,
+    color: style.color,
+    bg: style.bg,
+    border: style.border
+  };
+}
+
+/**
+ * Classifies any notification into the 7 canonical Step 2.142 recruitment audit categories (IST):
+ * APPLICATION_OPEN | UPCOMING_EXAM | EXAM_COMPLETED_RESULT_AWAITED | RESULT_PUBLISHED |
+ * APPLICATION_CLOSED | EXPIRED | ARCHIVED
+ */
+export function classifyRecruitmentAuditStatus(notif = {}, rawTodayObj = getKolkataToday(), options = {}) {
+  const todayObj = resolveTodayObject(rawTodayObj);
+  const lang = normalizeLanguage(options.lang ?? notif?.lang);
+  const rawLifecycle = String(notif?.lifecycleStatus || '').trim().toUpperCase();
+  const rawStatus = String(notif?.status || '').trim().toLowerCase();
+
+  if (notif?.isArchived === true || rawLifecycle === RECRUITMENT_AUDIT_STATUS.ARCHIVED) {
+    return RECRUITMENT_AUDIT_STATUS.ARCHIVED;
+  }
+
+  const openInput = notif?.openingDate || notif?.applicationStartDate || '';
+  const closeInput = notif?.closingDate || notif?.applicationEndDate || notif?.applicationLastDate || '';
+  const appStatus = options.appStatus || calculateApplicationStatus(openInput, closeInput, todayObj, {
+    extendedClosingDate: notif?.extendedClosingDate || notif?.extendedLastDate || notif?.revisedClosingDate || '',
+    isExtensionVerified: notif?.isExtensionVerified,
+    extensionVerified: notif?.extensionVerified,
+    corrigendumVerified: notif?.corrigendumVerified,
+    lang
+  });
+  const examStatus = options.examStatus || calculateExamStatus(notif?.examDate, todayObj, { lang });
+  const resultStatus = options.resultStatus || calculateResultStatus(notif, todayObj, { lang });
+
+  if (
+    rawLifecycle === NOTIFICATION_LIFECYCLE_STATUS.CANCELLED ||
+    rawStatus === 'cancelled' ||
+    notif?.isCancelled === true ||
+    notif?.examCancelled === true
+  ) {
+    return RECRUITMENT_AUDIT_STATUS.EXPIRED;
+  }
+
+  // L-2145-1: Only classify as RESULT_PUBLISHED when calculateResultStatus() confirms a verified HTTPS result URL.
+  if (resultStatus?.isPublished === true) {
+    return RECRUITMENT_AUDIT_STATUS.RESULT_PUBLISHED;
+  }
+
+  const examStages = extractExamStages(notif?.examDate, notif);
+  const prelimsSt = examStages.prelimsRaw ? calculateExamStatus(examStages.prelimsRaw, todayObj, { lang }) : null;
+  const mainsSt = examStages.mainsRaw ? calculateExamStatus(examStages.mainsRaw, todayObj, { lang }) : null;
+  const admitParsed = parseDateDetailed(notif?.admitCardDate || '');
+  const hasUpcomingAdmitCard = Boolean(
+    admitParsed.valid && admitParsed.components && admitParsed.components.epochDays >= todayObj.epochDays
+  );
+  const hasUpcomingExam = Boolean(
+    examStatus?.isUpcoming ||
+    examStatus?.isToday ||
+    prelimsSt?.isUpcoming ||
+    prelimsSt?.isToday ||
+    mainsSt?.isUpcoming ||
+    mainsSt?.isToday ||
+    hasUpcomingAdmitCard ||
+    rawLifecycle === NOTIFICATION_LIFECYCLE_STATUS.POSTPONED
+  );
+  const hasCompletedExam = Boolean(
+    examStatus?.isCompleted ||
+    prelimsSt?.isCompleted ||
+    mainsSt?.isCompleted
+  );
+
+  // If the exam itself is already completed (and no later stage is upcoming), classify as RESULT_AWAITED or EXPIRED
+  // even when legacy/corrupted closingDate still appears open.
+  if (hasCompletedExam && !hasUpcomingExam) {
+    const RESULT_AWAITED_WINDOW_DAYS = 180;
+    const examParsed = parseAllDatesDetailed(notif?.examDate || '');
+    const completedComp = examParsed?.endDate || examParsed?.startDate || null;
+    const daysPastExam = completedComp && typeof completedComp.epochDays === 'number'
+      ? (todayObj.epochDays - completedComp.epochDays)
+      : 0;
+    if (
+      rawLifecycle === NOTIFICATION_LIFECYCLE_STATUS.EXAM_COMPLETED_RESULT_AWAITED ||
+      (daysPastExam >= 0 && daysPastExam <= RESULT_AWAITED_WINDOW_DAYS)
+    ) {
+      return RECRUITMENT_AUDIT_STATUS.EXAM_COMPLETED_RESULT_AWAITED;
+    }
+    return RECRUITMENT_AUDIT_STATUS.EXPIRED;
+  }
+
+  if (appStatus?.isOpen === true && !appStatus?.isExpired) {
+    return RECRUITMENT_AUDIT_STATUS.APPLICATION_OPEN;
+  }
+
+  if (hasUpcomingExam) {
+    return RECRUITMENT_AUDIT_STATUS.UPCOMING_EXAM;
+  }
+
+  if (rawStatus === 'expired' || notif?.isExpired === true) {
+    const closeParsed = parseDateDetailed(
+      notif?.extendedClosingDate || notif?.revisedClosingDate || closeInput
+    );
+    const daysPastClose = closeParsed.valid && closeParsed.components
+      ? (todayObj.epochDays - closeParsed.components.epochDays)
+      : 0;
+    if (daysPastClose > 180) {
+      return RECRUITMENT_AUDIT_STATUS.EXPIRED;
+    }
+    return RECRUITMENT_AUDIT_STATUS.APPLICATION_CLOSED;
+  }
+
+  if (appStatus?.isExpired || appStatus?.status === 'CLOSED' || rawStatus === 'closed') {
+    if (typeof appStatus?.daysPassed === 'number' && appStatus.daysPassed > 180) {
+      return RECRUITMENT_AUDIT_STATUS.EXPIRED;
+    }
+    return RECRUITMENT_AUDIT_STATUS.APPLICATION_CLOSED;
+  }
+
+  return RECRUITMENT_AUDIT_STATUS.EXPIRED;
+}
+
+/**
+ * Performs a strictly read-only lifecycle audit over a collection of notifications,
+ * returning exact counts across all 7 RECRUITMENT_AUDIT_STATUS categories, date anomalies,
+ * and active RESULT_AWAITED records requiring continued official-source monitoring.
+ */
+export function auditNotificationsLifecycle(list = [], rawTodayObj = getKolkataToday(), options = {}) {
+  const todayObj = resolveTodayObject(rawTodayObj);
+  const lang = normalizeLanguage(options.lang || 'en');
+  const counts = {
+    APPLICATION_OPEN: 0,
+    UPCOMING_EXAM: 0,
+    EXAM_COMPLETED_RESULT_AWAITED: 0,
+    RESULT_PUBLISHED: 0,
+    APPLICATION_CLOSED: 0,
+    EXPIRED: 0,
+    ARCHIVED: 0
+  };
+  const records = [];
+  const dateAnomalies = [];
+  const resultAwaitedTargets = [];
+
+  for (const item of (Array.isArray(list) ? list : [])) {
+    if (!item) continue;
+    const enriched = enrichNotificationWithDateStatus(item, todayObj, { lang });
+    const auditStatus = enriched.auditClassification || classifyRecruitmentAuditStatus(item, todayObj, { lang });
+    if (Object.prototype.hasOwnProperty.call(counts, auditStatus)) {
+      counts[auditStatus] += 1;
+    }
+    const summaryRow = {
+      id: item.id || '',
+      service: item.service || '',
+      organization: item.organization || '',
+      sourceKey: item.sourceKey || '',
+      ingestionStatus: item.ingestionStatus || 'published',
+      auditStatus,
+      lifecycleStatus: enriched.lifecycleStatus,
+      examLifecycleStatus: enriched.examLifecycleStatus,
+      resultPending: enriched.resultPending,
+      isArchived: Boolean(item.isArchived),
+      openingDate: item.openingDate || '',
+      closingDate: item.extendedClosingDate || item.closingDate || '',
+      examDate: item.examDate || '',
+      resultDate: item.resultDate || ''
+    };
+    records.push(summaryRow);
+
+    if (Array.isArray(enriched.dateConsistency?.issues) && enriched.dateConsistency.issues.length > 0) {
+      dateAnomalies.push({
+        id: item.id || '',
+        service: item.service || '',
+        issues: enriched.dateConsistency.issues
+      });
+    }
+    if (auditStatus === RECRUITMENT_AUDIT_STATUS.EXAM_COMPLETED_RESULT_AWAITED) {
+      resultAwaitedTargets.push({
+        id: item.id || '',
+        service: item.service || '',
+        organization: item.organization || '',
+        sourceKey: item.sourceKey || '',
+        examDate: item.examDate || '',
+        officialUrl: item.officialNotificationUrl || item.detailsLink || item.sourceUrl || '',
+        resultAwaitedStatus: 'RESULT_AWAITED'
+      });
+    }
+  }
+
+  return {
+    auditedAtIst: todayObj.displayDate,
+    totalAudited: records.length,
+    counts,
+    dateAnomaliesCount: dateAnomalies.length,
+    dateAnomalies,
+    resultAwaitedCount: resultAwaitedTargets.length,
+    resultAwaitedTargets,
+    records
   };
 }
 
@@ -4501,6 +5384,10 @@ export function enrichNotificationWithDateStatus(notif, todayObj = getKolkataTod
   const formattedClosingDate = formatDisplayDate(effectiveClosingRaw, { lang });
   const formattedOriginalClosingDate = formatDisplayDate(notif.originalClosingDate || closeInput, { lang });
   const formattedExamDate = formatDisplayDate(notif.examDate, { lang });
+  const formattedAdmitCardDate = formatDisplayDate(notif.admitCardDate, { lang });
+  const formattedResultDate = formatDisplayDate(notif.resultDate || notif.resultPublishedAt, { lang });
+  const lastVerifiedAt = notif.lastVerifiedAt || notif.evidenceVerifiedAt || notif.updatedAt || null;
+  const formattedLastVerifiedAt = formatIstTimestamp(lastVerifiedAt, lang);
   const formattedInterviewDate = formatDisplayDate(notif.interviewDate || notif.walkInDate, { lang });
   const formattedDvDate = formatDisplayDate(notif.documentVerificationDate || notif.dvDate || notif.selectionDate || notif.counsellingDate, { lang });
   const formattedNotificationDate = formatDisplayDate(notif.notificationDate || openInput, { lang });
@@ -4520,9 +5407,15 @@ export function enrichNotificationWithDateStatus(notif, todayObj = getKolkataTod
     notif.published !== false &&
     notif.isPublished !== false &&
     notif.status !== 'draft' &&
+    notif.status !== 'rejected' &&
+    notif.status !== 'archived' &&
     notif.ingestionStatus !== 'pending_review' &&
-    notif.ingestionStatus !== 'rejected' &&
-    notif.status !== 'rejected'
+    notif.ingestionStatus !== 'update_review_pending' &&
+    notif.ingestionStatus !== 'merging_corrigendum' &&
+    notif.ingestionStatus !== 'merged_corrigendum' &&
+    notif.ingestionStatus !== 'archived' &&
+    notif.ingestionStatus !== 'draft' &&
+    notif.ingestionStatus !== 'rejected'
   );
   const isGenericNoticeUrl = Boolean(notif.detailsLink && isGenericNoticeListingUrl(notif.detailsLink));
   const isGenericApplyUrl = Boolean(notif.applyLink && !applyUrlPolicy.valid);
@@ -4558,10 +5451,60 @@ export function enrichNotificationWithDateStatus(notif, todayObj = getKolkataTod
     !dateConsistency.issues.includes('CLOSING_BEFORE_OPENING')
   );
 
+  const lifecycleMeta = resolveNotificationLifecycleStatus(notif, appStatus, examStatus, resultStatus, todayObj, { lang });
+  const lifecycleStatus = lifecycleMeta.status;
+  const isCancelled = Boolean(
+    lifecycleStatus === NOTIFICATION_LIFECYCLE_STATUS.CANCELLED ||
+    notif?.isCancelled === true ||
+    notif?.examCancelled === true
+  );
+  const isPostponed = lifecycleStatus === NOTIFICATION_LIFECYCLE_STATUS.POSTPONED;
+  const isExamResultAwaited = lifecycleStatus === NOTIFICATION_LIFECYCLE_STATUS.EXAM_COMPLETED_RESULT_AWAITED;
+  const examLifecycleStatus = isCancelled
+    ? 'EXAM_CANCELLED'
+    : (isPostponed
+      ? 'EXAM_POSTPONED'
+      : (examStatus.isCompleted || isExamResultAwaited || resultStatus.isPublished
+        ? 'EXAM_COMPLETED'
+        : (examStatus.isUpcoming || examStatus.isToday
+          ? 'EXAM_UPCOMING'
+          : 'EXAM_DATE_NOT_ANNOUNCED')));
+  const resultPending = Boolean(
+    !isCancelled &&
+    (examLifecycleStatus === 'EXAM_COMPLETED' || isExamResultAwaited) &&
+    !resultStatus.isPublished
+  );
+  const auditClassification = classifyRecruitmentAuditStatus(notif, todayObj, {
+    lang,
+    appStatus,
+    examStatus,
+    resultStatus
+  });
+  const isActivePublicOpportunity = Boolean(
+    !isCancelled &&
+    notif.isArchived !== true &&
+    !isQuarantined &&
+    isPublished &&
+    notif.isVerified !== false &&
+    resultStatus.isPublished !== true &&
+    (
+      auditClassification === RECRUITMENT_AUDIT_STATUS.APPLICATION_OPEN ||
+      auditClassification === RECRUITMENT_AUDIT_STATUS.UPCOMING_EXAM ||
+      lifecycleStatus === NOTIFICATION_LIFECYCLE_STATUS.POSTPONED
+    )
+  );
+  const isApplicationArchived = Boolean(
+    notif.isArchived === true ||
+    (notif.isArchived !== false && (lifecycleStatus === NOTIFICATION_LIFECYCLE_STATUS.APPLICATION_CLOSED || isCancelled))
+  );
+
   // Unified Active Application & Apply CTA eligibility predicate (single source of truth)
   const isActiveApplication = Boolean(
     appStatus.isOpen === true &&
     appStatus.isExpired !== true &&
+    !isCancelled &&
+    !isPostponed &&
+    notif.isArchived !== true &&
     !isQuarantined &&
     isPublished &&
     notif.isVerified !== false &&
@@ -4678,9 +5621,26 @@ export function enrichNotificationWithDateStatus(notif, todayObj = getKolkataTod
     formattedClosingDate,
     formattedOriginalClosingDate,
     formattedExamDate,
+    formattedAdmitCardDate,
+    formattedResultDate,
+    lastVerifiedAt,
+    formattedLastVerifiedAt,
     formattedInterviewDate,
     formattedDvDate,
     formattedNotificationDate,
+    // Canonical 7-Status Notification Lifecycle, 7-Category Audit Classification & Explicit Exam Lifecycle
+    lifecycleStatus,
+    lifecycleMeta,
+    auditClassification,
+    examLifecycleStatus,
+    resultPending,
+    resultAwaitedStatus: resultPending ? 'RESULT_AWAITED' : '',
+    isActivePublicOpportunity,
+    isExamResultAwaited,
+    isApplicationArchived,
+    isPostponed,
+    isCancelled,
+    verifiedResultUrl: resultStatus.isPublished ? resultStatus.resultLink : '',
     // Stage-based Timeline and Milestones
     stageTimeline,
     stages: stageTimeline.examStages,
@@ -4895,4 +5855,150 @@ export function resolveNotificationAdminStatus(notif = {}, options = {}) {
     verifiedBy: String(n.verifiedBy || '').trim() || null,
     verifiedAt: n.evidenceVerifiedAt || null
   };
+}
+
+/**
+ * M-2143-2: Pure shared filter & smart-sort engine used by NotificationTables.jsx.
+ * - ALWAYS hides explicitly archived records from the default 'all' listing (both autoHideExpired true/false).
+ * - Preserves every explicitly selected Admin lifecycle/status filter even when it returns 0 items.
+ * - Never resurrects explicitly archived items during the default-view autoHideExpired fallback.
+ */
+export function filterNotificationsForView(
+  enrichedList = [],
+  {
+    activeCategory = 'all',
+    statusFilter = 'all',
+    autoHideExpired = false,
+    query = '',
+    isPublic = false,
+    normalizeCategory = (cat) => String(cat || 'all').trim().toLowerCase()
+  } = {}
+) {
+  const safeList = Array.isArray(enrichedList) ? enrichedList : [];
+  const trimmedQuery = String(query || '').trim();
+  const lowerQuery = trimmedQuery.toLowerCase();
+
+  const isExplicitlyArchivedItem = (item) => Boolean(
+    item?.isArchived === true ||
+    String(item?.lifecycleStatus || '').trim().toUpperCase() === RECRUITMENT_AUDIT_STATUS.ARCHIVED ||
+    String(item?.status || '').trim().toLowerCase() === 'archived'
+  );
+
+  const isArchivedFilterMatch = (item) => Boolean(
+    isExplicitlyArchivedItem(item) ||
+    (
+      item?.isArchived !== false &&
+      (
+        item?.isApplicationArchived ||
+        item?.lifecycleStatus === 'APPLICATION_CLOSED' ||
+        item?.lifecycleStatus === 'CANCELLED'
+      )
+    )
+  );
+
+  let list = safeList.filter((item) => {
+    if (!item) return false;
+
+    // M-2143-4: Strict public view isolation (excludes pending, rejected, quarantined, archived, unverified;
+    // keeps active recruitment feed free of RESULT_PUBLISHED while keeping Results Published accessible via results_published).
+    if (isPublic && !isNotificationEligibleForPublicView(item, { statusFilter })) {
+      return false;
+    }
+
+    // Category filter
+    if (activeCategory !== 'all') {
+      const itemNorm = normalizeCategory(item.category);
+      if (itemNorm !== activeCategory) return false;
+    }
+
+    // M-2143-2: Default 'all' listing ALWAYS hides explicitly archived records;
+    // when autoHideExpired is active, also hide APPLICATION_CLOSED & CANCELLED items
+    // while keeping EXAM_COMPLETED_RESULT_AWAITED, RESULT_PUBLISHED, and POSTPONED visible.
+    if (statusFilter === 'all') {
+      if (isExplicitlyArchivedItem(item)) return false;
+      if (
+        autoHideExpired &&
+        (item.lifecycleStatus === 'APPLICATION_CLOSED' || item.lifecycleStatus === 'CANCELLED')
+      ) {
+        return false;
+      }
+    }
+
+    // Status filter (preserves all Admin lifecycle filters & verification buckets strictly)
+    if ((statusFilter === 'active_app' || statusFilter === 'active_jobs') && !item.isActiveApplication) return false;
+    if (statusFilter === 'closed_applications' && !item.appStatus?.isExpired && item.lifecycleStatus !== 'APPLICATION_CLOSED') return false;
+    if (statusFilter === 'verified_only' && !item.adminVerificationStatus?.isVerifiedPublished) return false;
+    if (statusFilter === 'review_needed' && !item.adminVerificationStatus?.needsPublishedReview) return false;
+    if (statusFilter === 'upcoming_exams' && item.lifecycleStatus !== 'EXAM_SCHEDULED' && !item.examStatus?.isUpcoming && !item.examStatus?.isToday) return false;
+    if (statusFilter === 'exam_completed' && item.examLifecycleStatus !== 'EXAM_COMPLETED' && !item.examStatus?.isCompleted) return false;
+    if ((statusFilter === 'results_awaited' || statusFilter === 'results_pending') && item.resultPending !== true && item.lifecycleStatus !== 'EXAM_COMPLETED_RESULT_AWAITED') return false;
+    if (statusFilter === 'results_published' && item.lifecycleStatus !== 'RESULT_PUBLISHED' && !item.isResultPublished) return false;
+    if (statusFilter === 'postponed' && item.lifecycleStatus !== 'POSTPONED') return false;
+    if (statusFilter === 'archived' && !isArchivedFilterMatch(item)) return false;
+    if (
+      statusFilter === 'app_closed' &&
+      item.lifecycleStatus !== 'APPLICATION_CLOSED' &&
+      item.lifecycleStatus !== 'CANCELLED' &&
+      !item.isApplicationArchived &&
+      !item.adminVerificationStatus?.isClosed &&
+      !item.appStatus?.isExpired
+    ) {
+      return false;
+    }
+    if (statusFilter === 'updates') {
+      const hasUpdateKeywords = `${item.service || ''} ${item.importantDetails || ''}`.toLowerCase();
+      const isUpdate = Boolean(
+        item.resultStatus?.isPublished ||
+        item.lifecycleStatus === 'EXAM_COMPLETED_RESULT_AWAITED' ||
+        (!isPublic && item.lifecycleStatus === 'RESULT_PUBLISHED') ||
+        item.admitCardDate ||
+        item.admitCardUrl ||
+        item.answerKeyDate ||
+        item.answerKeyUrl ||
+        hasUpdateKeywords.includes('result') ||
+        hasUpdateKeywords.includes('admit') ||
+        hasUpdateKeywords.includes('hall ticket') ||
+        hasUpdateKeywords.includes('answer key') ||
+        item.examStatus?.isCompleted
+      );
+      if (!isUpdate) return false;
+    }
+
+    // Search query filter
+    if (trimmedQuery) {
+      const matchText = `${item.service || ''} ${item.organization || ''} ${item.postName || ''} ${item.qualification || ''} ${item.importantDetails || ''} ${item.category || ''} ${item.formattedExamDate || ''} ${item.formattedClosingDate || ''}`.toLowerCase();
+      if (!matchText.includes(lowerQuery)) return false;
+    }
+
+    return true;
+  });
+
+  // M-2143-2: Fallback ONLY applies to the default 'all' view when autoHideExpired hid all non-archived items.
+  // NEVER override an explicitly selected lifecycle/status filter and NEVER resurface explicitly archived or disallowed public records!
+  if (list.length === 0 && !trimmedQuery && autoHideExpired && statusFilter === 'all') {
+    list = safeList.filter((item) => {
+      if (!item || isExplicitlyArchivedItem(item)) return false;
+      if (isPublic && !isNotificationEligibleForPublicView(item, { statusFilter })) return false;
+      if (activeCategory !== 'all') {
+        return normalizeCategory(item.category) === activeCategory;
+      }
+      return true;
+    });
+  }
+
+  return [...list].sort((a, b) => {
+    if (Boolean(a.appStatus?.isOpen) && Boolean(b.appStatus?.isOpen)) {
+      return (a.appStatus?.daysRemaining || 999) - (b.appStatus?.daysRemaining || 999);
+    }
+    if (Boolean(a.appStatus?.isOpen) !== Boolean(b.appStatus?.isOpen)) {
+      return a.appStatus?.isOpen ? -1 : 1;
+    }
+    if (Boolean(a.examStatus?.isUpcoming) && Boolean(b.examStatus?.isUpcoming)) {
+      return (a.examStatus?.daysRemaining || 999) - (b.examStatus?.daysRemaining || 999);
+    }
+    if (Boolean(a.examStatus?.isUpcoming) !== Boolean(b.examStatus?.isUpcoming)) {
+      return a.examStatus?.isUpcoming ? -1 : 1;
+    }
+    return (b.updatedAt ? new Date(b.updatedAt) : 0) - (a.updatedAt ? new Date(a.updatedAt) : 0);
+  });
 }

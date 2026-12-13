@@ -1068,31 +1068,40 @@ export const saveNotificationMongo = async (notifData) => {
   return normalized;
 };
 
-export const deleteNotificationMongo = async (id) => {
+export const deleteNotificationMongo = async (id, options = {}) => {
   if (!id) return false;
-  const res = await fetchJson(`${API_BASE_URL}/notifications/${id}`, {
-    method: 'DELETE'
+  // M-2143-1: Fail-closed for legacy delete callers — only attach explicit permanent-delete header when caller opts in
+  const headers = options?.confirmPermanentDelete === true
+    ? { 'x-confirm-permanent-delete': 'true' }
+    : {};
+  const res = await fetchJson(`${API_BASE_URL}/notifications/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+    headers
   });
-  try { window.dispatchEvent(new CustomEvent('akesevai-data-changed', { detail: { type: 'notification', id } })); } catch (e) {}
+  if (res?.success) {
+    try { window.dispatchEvent(new CustomEvent('akesevai-data-changed', { detail: { type: 'notification', id } })); } catch (e) {}
+  }
   return Boolean(res?.success);
 };
 
 export const subscribeNotificationsMongo = (callback, intervalMs = 300000, options = {}) => {
   let isMounted = true;
   let pollSeq = 0;
+  const category = options?.category || 'all';
+  const status = options?.status || 'all';
   const poll = async () => {
     if (!isMounted) return;
     const mySeq = ++pollSeq;
     const startedAt = Date.now();
     const pollGeneration = typeof options?.onPollStart === 'function' ? options.onPollStart() : mySeq;
     if (options?.detailed === true) {
-      const result = await fetchNotificationsResultMongo('all', 'all', options);
+      const result = await fetchNotificationsResultMongo(category, status, options);
       if (callback && isMounted && mySeq === pollSeq) {
         callback({ ...result, _startedAt: startedAt, _generation: pollGeneration });
       }
       return;
     }
-    const data = await fetchNotificationsMongo('all', 'all', options);
+    const data = await fetchNotificationsMongo(category, status, options);
     if (data && callback && isMounted && mySeq === pollSeq) callback(data);
   };
   poll();
@@ -1227,7 +1236,7 @@ export const approveNotificationResultMongo = async (id) => {
   return normalized;
 };
 
-export const deleteNotificationResultMongo = async (id) => {
+export const archiveNotificationResultMongo = async (id, options = {}) => {
   if (!id) {
     return {
       success: false,
@@ -1240,8 +1249,65 @@ export const deleteNotificationResultMongo = async (id) => {
       networkError: false
     };
   }
+  const result = await fetchApiResult(`${API_BASE_URL}/notifications/${encodeURIComponent(id)}/archive`, {
+    method: 'POST',
+    body: JSON.stringify({
+      reason: options?.reason || 'ADMIN_ARCHIVED',
+      ...(options?.forceArchive === true ? { forceArchive: true } : {})
+    })
+  }, { timeoutMs: 20000, retries: 0 });
+  const normalized = normalizeAdminMutationResult(result, 'Failed to archive notification.');
+  if (normalized.success) {
+    try { window.dispatchEvent(new CustomEvent('akesevai-data-changed', { detail: { type: 'notification', id, action: 'archive' } })); } catch (e) {}
+  }
+  return normalized;
+};
+
+export const restoreNotificationResultMongo = async (id, options = {}) => {
+  if (!id) {
+    return {
+      success: false,
+      status: 400,
+      code: 'MISSING_ID',
+      error: 'MISSING_ID',
+      message: 'Notification ID is required.',
+      reasons: [],
+      authExpired: false,
+      networkError: false
+    };
+  }
+  const result = await fetchApiResult(`${API_BASE_URL}/notifications/${encodeURIComponent(id)}/restore`, {
+    method: 'POST',
+    body: JSON.stringify({
+      reason: options?.reason || 'ADMIN_RESTORED_FROM_ARCHIVE'
+    })
+  }, { timeoutMs: 20000, retries: 0 });
+  const normalized = normalizeAdminMutationResult(result, 'Failed to restore notification.');
+  if (normalized.success) {
+    try { window.dispatchEvent(new CustomEvent('akesevai-data-changed', { detail: { type: 'notification', id, action: 'restore' } })); } catch (e) {}
+  }
+  return normalized;
+};
+
+export const deleteNotificationResultMongo = async (id, options = {}) => {
+  if (!id) {
+    return {
+      success: false,
+      status: 400,
+      code: 'MISSING_ID',
+      error: 'MISSING_ID',
+      message: 'Notification ID is required.',
+      reasons: [],
+      authExpired: false,
+      networkError: false
+    };
+  }
+  const headers = options?.confirmPermanentDelete === false
+    ? {}
+    : { 'x-confirm-permanent-delete': 'true' };
   const result = await fetchApiResult(`${API_BASE_URL}/notifications/${encodeURIComponent(id)}`, {
-    method: 'DELETE'
+    method: 'DELETE',
+    headers
   }, { timeoutMs: 20000, retries: 0 });
   const normalized = normalizeAdminMutationResult(result, 'Failed to delete notification.');
   if (normalized.success) {

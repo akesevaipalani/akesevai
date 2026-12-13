@@ -32,6 +32,8 @@ import {
   saveNotificationMongo,
   deleteNotificationMongo,
   deleteNotificationResultMongo,
+  archiveNotificationResultMongo,
+  restoreNotificationResultMongo,
   syncBankingNotificationsMongo,
   subscribeNotificationsMongo,
   fetchPendingNotificationsMongo,
@@ -124,12 +126,20 @@ export const saveNotificationCloud = async (notifData) => {
   return await saveNotificationMongo(notifData);
 };
 
-export const deleteNotificationCloud = async (notifId) => {
-  return await deleteNotificationMongo(notifId);
+export const deleteNotificationCloud = async (notifId, options = {}) => {
+  return await deleteNotificationMongo(notifId, options);
 };
 
-export const deleteNotificationResultCloud = async (notifId) => {
-  return await deleteNotificationResultMongo(notifId);
+export const deleteNotificationResultCloud = async (notifId, options = {}) => {
+  return await deleteNotificationResultMongo(notifId, options);
+};
+
+export const archiveNotificationResultCloud = async (notifId, options = {}) => {
+  return await archiveNotificationResultMongo(notifId, options);
+};
+
+export const restoreNotificationResultCloud = async (notifId, options = {}) => {
+  return await restoreNotificationResultMongo(notifId, options);
 };
 
 export const syncBankingNotificationsCloud = async () => {

@@ -3,6 +3,7 @@ import {
   enrichNotificationWithDateStatus,
   getKolkataToday,
   getNotificationUiLabels,
+  isSafeHttpsUrl,
   normalizeLanguage,
   resolveSafeNotificationCardLink
 } from '../utils/notificationDateHelper';
@@ -44,8 +45,9 @@ export default function NotificationCard({ notification, lang }) {
       data-app-status={enriched.applicationStatus}
       data-exam-status={enriched.examStatusCode}
       data-result-status={enriched.resultStatusCode}
+      data-lifecycle-status={enriched.lifecycleStatus}
     >
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px', flexWrap: 'wrap', marginBottom: '8px' }}>
         {Icon ? (
           <span className="notification-icon"><Icon size={20} /></span>
         ) : (
@@ -57,12 +59,12 @@ export default function NotificationCard({ notification, lang }) {
             fontWeight: 800,
             padding: '3px 8px',
             borderRadius: '12px',
-            background: appStatus.tagBg,
-            color: appStatus.tagColor,
-            border: `1px solid ${appStatus.tagBorder}`
+            background: enriched.lifecycleMeta?.bg || appStatus.tagBg,
+            color: enriched.lifecycleMeta?.color || appStatus.tagColor,
+            border: `1px solid ${enriched.lifecycleMeta?.border || appStatus.tagBorder}`
           }}
         >
-          {appStatus.label}
+          {enriched.lifecycleMeta?.label || appStatus.label}
         </span>
       </div>
 
@@ -77,14 +79,29 @@ export default function NotificationCard({ notification, lang }) {
               {ui.cardClosingPrefix} {formattedClosingDate} ({appStatus.countdown})
             </div>
           )}
+          {notification.admitCardDate && (
+            <div style={{ color: '#0369a1', fontWeight: 700 }}>
+              {ui.admitCardDateLabel} {enriched.formattedAdmitCardDate || notification.admitCardDate}
+            </div>
+          )}
           {notification.examDate && (
             <div style={{ color: examStatus.tagColor, fontWeight: 700 }}>
               {ui.cardExamPrefix} {formattedExamDate} ({examStatus.countdown})
             </div>
           )}
-          <div style={{ color: resultStatus.tagColor, fontWeight: 700 }}>
-            {ui.cardResultPrefix} {resultStatus.label}
+          <div style={{ color: resultStatus.tagColor, fontWeight: 700, display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+            <span>{ui.cardResultPrefix} {resultStatus.label}{enriched.isResultPublished && enriched.formattedResultDate ? ` (${enriched.formattedResultDate})` : ''}</span>
+            {enriched.isResultPublished && enriched.verifiedResultUrl && isSafeHttpsUrl(enriched.verifiedResultUrl) && (
+              <a href={enriched.verifiedResultUrl} target="_blank" rel="noopener noreferrer" style={{ color: '#15803d', textDecoration: 'underline' }}>
+                {ui.viewResultLink}
+              </a>
+            )}
           </div>
+          {enriched.formattedLastVerifiedAt && (
+            <div style={{ color: '#64748b', fontSize: '10.5px', fontWeight: 600 }}>
+              {ui.lastVerifiedLabel} {enriched.formattedLastVerifiedAt}
+            </div>
+          )}
         </div>
       )}
 
