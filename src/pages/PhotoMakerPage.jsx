@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { jsPDF } from 'jspdf';
+import { printElement } from '../utils/printHelper';
 import {
   Camera, Download, Printer, Crop, Sparkles, SlidersHorizontal,
   RefreshCw, Trash2, Check, Copy, ExternalLink, Image as ImageIcon,
@@ -648,10 +649,35 @@ export default function PhotoMakerPage({ notify, lang = 'ta' }) {
   </body>
 </html>`;
 
-    const blob = new Blob([printHtml], { type: 'text/html;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const win = window.open(url, '_blank');
-    if (!win) window.location.href = url;
+    let blobUrl = null;
+    try {
+      const blob = new Blob([printHtml], { type: 'text/html;charset=utf-8' });
+      blobUrl = URL.createObjectURL(blob);
+      const win = window.open(blobUrl, '_blank');
+      if (!win) {
+        URL.revokeObjectURL(blobUrl);
+        blobUrl = null;
+        // Fallback to printElement on canvas (copies root canvas pixels cleanly)
+        printElement(canvas, {
+          title: `AkEsevai_Passport_Sheet_${paper}`,
+          pageSize: isMaxi ? 'auto' : 'a4',
+          orientation: isMaxi ? 'landscape' : 'portrait',
+          singlePage: true
+        });
+      } else {
+        setTimeout(() => {
+          if (blobUrl) URL.revokeObjectURL(blobUrl);
+        }, 60000);
+      }
+    } catch (err) {
+      if (blobUrl) URL.revokeObjectURL(blobUrl);
+      printElement(canvas, {
+        title: `AkEsevai_Passport_Sheet_${paper}`,
+        pageSize: isMaxi ? 'auto' : 'a4',
+        orientation: isMaxi ? 'landscape' : 'portrait',
+        singlePage: true
+      });
+    }
   };
 
   // --- Signature Editor Logic ---

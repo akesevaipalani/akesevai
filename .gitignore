@@ -52,6 +52,7 @@ qa_*.cjs
 scripts/
 real_browser_downloads/
 test_downloads/
+test_output/
 
 # Vercel deployment & build artifacts
 .vercel/

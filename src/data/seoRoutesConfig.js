@@ -272,6 +272,15 @@ export const PAGE_SEO_MAP = {
     canonical: `${BASE_URL}/spiral-binding`,
     schemaType: 'palani-local'
   },
+  'palani-esevai-services': {
+    title: 'Palani e-Sevai Centre | Walk-In Digital Services & Tools | AK E-SEVAI Mill Road',
+    description:
+      'Walk-in e-Sevai, Xerox, Tamil/English typing, lamination, PAN & certificate assistance at AK E-SEVAI, Mill Road, Palani (624601). Live token system & WhatsApp +91 93423 18844.',
+    keywords: 'palani esevai centre, பழனி இ சேவை மையம், esevai maiyam palani, online services palani, mill road esevai, xerox palani, typing palani, akesevai palani',
+    canonical: `${BASE_URL}/palani-esevai-services`,
+    schemaType: 'palani-local',
+    breadcrumbLabel: 'Palani e-Sevai Services'
+  },
   ...SEO03_PAGE_SEO_MAP,
   ...CITY_PAGE_SEO
 };

@@ -626,11 +626,17 @@ export default function AdminSevaiSmartDesk({ notify, changeAdminPassword, initi
   };
 
   const handlePrintReceipt = () => {
-    printElement('admin-receipt-print-area');
+    printElement('admin-receipt-print-area', {
+      title: `AkEsevai_Receipt_${receipt?.ackNo || 'Receipt'}`,
+      pageSize: 'a4'
+    });
   };
 
   const handlePrintTokenSlipModal = () => {
-    printElement('admin-token-modal-print-area');
+    printElement('admin-token-modal-print-area', {
+      title: `AkEsevai_Token_Slip_${selectedTokenForView?.tokenNo || selectedTokenForView?.tokenId || 'Slip'}`,
+      pageSize: 'a4'
+    });
   };
 
   const handleSendWhatsAppAck = () => {
@@ -1064,6 +1070,81 @@ export default function AdminSevaiSmartDesk({ notify, changeAdminPassword, initi
       <AdminAutoFillProfileDrawer />
 
       {/* ========================================================================= */}
+      {/* APPLICATION ACKNOWLEDGEMENT RECEIPT MODAL & PRINT VIEW */}
+      {/* ========================================================================= */}
+      {receipt && (
+        <div style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.8)', backdropFilter: 'blur(6px)', display: 'grid', placeItems: 'center', zIndex: 99999, padding: '16px' }}>
+          <div style={{ background: 'white', borderRadius: '20px', padding: '26px', maxWidth: '520px', width: '100%', border: '2px solid #16a34a', boxShadow: '0 20px 50px rgba(0,0,0,0.3)' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', borderBottom: '1px solid #e2e8f0', paddingBottom: '10px' }}>
+              <strong style={{ fontSize: '16px', color: '#166534', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                <CheckCircle2 size={18} color="#16a34a" /> 📜 AK E-SEVAI தனியார் சேவை மைய விண்ணப்ப உதவி ரசீது
+              </strong>
+              <button onClick={() => setReceipt(null)} style={{ background: '#f1f5f9', border: 'none', borderRadius: '50%', width: 30, height: 30, cursor: 'pointer', fontWeight: 900 }}>✕</button>
+            </div>
+
+            {/* PRINTABLE RECEIPT CARD AREA */}
+            <div id="admin-receipt-print-area" data-print-id="admin-receipt-print-area" className="admin-receipt-card printable-card" style={{ background: '#ffffff', border: '2px solid #16a34a', borderRadius: '14px', padding: '20px', boxShadow: '0 8px 20px rgba(22,163,74,0.1)' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1.5px solid #16a34a', paddingBottom: '10px', marginBottom: '14px' }}>
+                <div>
+                  <strong style={{ fontSize: '15px', color: '#022c7a', display: 'block' }}>AkEsevai Digital Service Centre</strong>
+                  <small style={{ fontSize: '10px', color: '#16a34a', fontWeight: 800 }}>PRIVATE SERVICE CENTRE • APPLICATION ASSISTANCE RECEIPT</small>
+                  <div style={{ fontSize: '10.5px', color: '#64748b', marginTop: '2px' }}>Mill Road, Sanmugapuram, Palani - 624601 • 📞 93423 18844</div>
+                </div>
+                <div style={{ textAlign: 'right' }}>
+                  <span style={{ background: '#dcfce7', color: '#15803d', padding: '4px 10px', borderRadius: '10px', fontSize: '12px', fontWeight: 900, display: 'inline-block' }}>
+                    {receipt.ackNo}
+                  </span>
+                </div>
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px', fontSize: '12.5px', marginBottom: '16px' }}>
+                <div><small style={{ color: '#64748b' }}>விண்ணப்பதாரர் பெயர்:</small><br /><strong>{receipt.applicantName}</strong></div>
+                <div><small style={{ color: '#64748b' }}>மொபைல் எண்:</small><br /><strong>+91 {receipt.phone}</strong></div>
+                <div style={{ gridColumn: '1 / -1' }}><small style={{ color: '#64748b' }}>சேவை:</small><br /><strong style={{ color: '#022c7a' }}>{receipt.service}</strong></div>
+                <div><small style={{ color: '#64748b' }}>கட்டணம்:</small><br /><strong style={{ color: '#16a34a' }}>{receipt.fee} (Paid)</strong></div>
+                <div><small style={{ color: '#64748b' }}>தேதி & நேரம்:</small><br /><strong>{receipt.date} ({receipt.time})</strong></div>
+                <div style={{ gridColumn: '1 / -1' }}><small style={{ color: '#64748b' }}>நிலை:</small><br /><strong style={{ color: '#15803d' }}>✅ {receipt.status}</strong></div>
+              </div>
+
+              {/* Scannable QR Code & Verification Seal */}
+              <div style={{ borderTop: '1px dashed #cbd5e1', paddingTop: '12px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <div style={{ fontSize: '10.5px', color: '#64748b', lineHeight: 1.5 }}>
+                  <strong>AkEsevai Centre, Palani</strong><br />
+                  Counter Desk: Operator Verified<br />
+                  Issued: {receipt.date} {receipt.time}
+                </div>
+                <div style={{ border: '2px solid #16a34a', borderRadius: '8px', padding: '6px 12px', color: '#16a34a', fontSize: '11px', fontWeight: 900, textAlign: 'center' }}>
+                  AK E-SEVAI CENTRE<br />
+                  <span style={{ fontSize: '9px', fontWeight: 700 }}>PRIVATE APPLICATION ASSISTANCE</span>
+                </div>
+              </div>
+              <div style={{ marginTop: '10px', fontSize: '9.5px', color: '#64748b', textAlign: 'center', borderTop: '1px solid #f1f5f9', paddingTop: '6px' }}>
+                Private Service Centre Slip — Official government acknowledgement and certificates are issued solely by TNeGA / the competent government authority.
+              </div>
+            </div>
+
+            {/* Modal Actions */}
+            <div data-no-print="true" className="no-print print-hide" style={{ display: 'flex', gap: '10px', marginTop: '18px', justifyContent: 'flex-end', flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                onClick={handlePrintReceipt}
+                style={{ background: '#16a34a', color: 'white', border: 'none', padding: '10px 18px', borderRadius: '10px', fontSize: '13px', fontWeight: 800, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '6px', boxShadow: '0 4px 12px rgba(22,163,74,0.3)' }}
+              >
+                <Printer size={16} /> 🖨️ ரசீதை அச்சிடு / Download PDF
+              </button>
+              <button
+                type="button"
+                onClick={handleSendWhatsAppAck}
+                style={{ background: '#25D366', color: 'white', border: 'none', padding: '10px 18px', borderRadius: '10px', fontSize: '13px', fontWeight: 800, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '6px', boxShadow: '0 4px 12px rgba(37,211,102,0.3)' }}
+              >
+                <MessageCircle size={16} /> WhatsApp ரசீது
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================================= */}
       {/* FULL TOKEN SLIP VIEW & PRINT MODAL */}
       {/* ========================================================================= */}
       {selectedTokenForView && (
@@ -1078,7 +1159,7 @@ export default function AdminSevaiSmartDesk({ notify, changeAdminPassword, initi
             </div>
 
             {/* PRINTABLE TOKEN CARD AREA */}
-            <div id="admin-token-modal-print-area" style={{ background: '#f8fafc', border: '2px solid #0052cc', borderRadius: '16px', padding: '20px', textAlign: 'center' }}>
+            <div id="admin-token-modal-print-area" data-print-id="admin-token-modal-print-area" className="official-pass-card printable-card" style={{ background: '#f8fafc', border: '2px solid #0052cc', borderRadius: '16px', padding: '20px', textAlign: 'center' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1.5px solid #0052cc', paddingBottom: '10px', marginBottom: '14px' }}>
                 <div style={{ textAlign: 'left' }}>
                   <strong style={{ fontSize: '15px', color: '#022c7a', display: 'block' }}>AkEsevai Digital Portal</strong>
@@ -1111,7 +1192,7 @@ export default function AdminSevaiSmartDesk({ notify, changeAdminPassword, initi
             </div>
 
             {/* Modal Actions */}
-            <div style={{ display: 'flex', gap: '10px', marginTop: '18px', justifyContent: 'flex-end', flexWrap: 'wrap' }}>
+            <div data-no-print="true" className="no-print print-hide" style={{ display: 'flex', gap: '10px', marginTop: '18px', justifyContent: 'flex-end', flexWrap: 'wrap' }}>
               <button
                 onClick={handlePrintTokenSlipModal}
                 style={{ background: '#0052cc', color: 'white', border: 'none', padding: '10px 18px', borderRadius: '10px', fontSize: '13px', fontWeight: 800, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '6px', boxShadow: '0 4px 12px rgba(0,82,204,0.3)' }}

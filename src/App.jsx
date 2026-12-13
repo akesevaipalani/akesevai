@@ -110,6 +110,10 @@ const SmartRationCardPage = lazy(() => import('./pages/SmartRationCardPage'));
 const PattaChittaPage = lazy(() => import('./pages/PattaChittaPage'));
 const AadhaarGuidancePage = lazy(() => import('./pages/AadhaarGuidancePage'));
 const EsevaiApplicationAssistancePage = lazy(() => import('./pages/EsevaiApplicationAssistancePage'));
+const LegalHeirCertificatePage = lazy(() => import('./pages/LegalHeirCertificatePage'));
+const FirstGraduateCertificatePage = lazy(() => import('./pages/FirstGraduateCertificatePage'));
+const NativityCertificatePage = lazy(() => import('./pages/NativityCertificatePage'));
+const PalaniEsevaiServicesPage = lazy(() => import('./pages/PalaniEsevaiServicesPage'));
 const NotificationTables = lazy(() => import('./components/NotificationTables'));
 const AdminSevaiSmartDesk = lazy(() => import('./components/AdminSevaiSmartDesk'));
 const FirstTimeLoginModal = lazy(() => import('./components/FirstTimeLoginModal'));
@@ -1744,6 +1748,10 @@ function App() {
             {page === 'patta-chitta' && <PattaChittaPage navigate={navigate} lang={lang} />}
             {page === 'aadhaar-guidance' && <AadhaarGuidancePage navigate={navigate} lang={lang} />}
             {page === 'esevai-application-assistance' && <EsevaiApplicationAssistancePage navigate={navigate} lang={lang} />}
+            {page === 'legal-heir-certificate' && <LegalHeirCertificatePage navigate={navigate} lang={lang} />}
+            {page === 'first-graduate-certificate' && <FirstGraduateCertificatePage navigate={navigate} lang={lang} />}
+            {page === 'nativity-certificate' && <NativityCertificatePage navigate={navigate} lang={lang} />}
+            {page === 'palani-esevai-services' && <PalaniEsevaiServicesPage navigate={navigate} lang={lang} />}
             {page === 'weblink' && <WeblinkPage notify={notify} lang={lang} />}
             {page === 'photo-maker' && <PhotoMakerPage notify={notify} lang={lang} />}
             {page === 'forms' && (adminLoggedIn ? <FormsPage notify={notify} lang={lang} /> : <PrivatePageGate navigate={navigate} />)}

@@ -440,6 +440,29 @@ Mill Road, Sanmugapuram, Palani - 624601
     (currentToken.paymentStatus === 'PENDING_VERIFICATION' || String(currentToken.status || '').includes('PENDING') || currentToken.utr)
   );
 
+  // Strict Priority Token Print & PDF Handler — delegates to race-safe isolated printElement
+  const handlePrintTokenPass = () => {
+    if (!currentToken) return;
+    const tokenNo = currentToken.tokenNo || currentToken.id || 'Pass';
+    printElement('token-print-area', {
+      title: `AkEsevai_Appointment_Pass_${tokenNo}`,
+      pageSize: 'a4',
+      orientation: 'portrait',
+      singlePage: true
+    });
+  };
+
+  const handlePrintPendingReceipt = () => {
+    if (!currentToken) return;
+    const utr = currentToken.utr || 'Receipt';
+    printElement('token-pending-card', {
+      title: `AkEsevai_Payment_Pending_${utr}`,
+      pageSize: 'a4',
+      orientation: 'portrait',
+      singlePage: true
+    });
+  };
+
   return (
     <div className="token-generator-wrapper">
       <div className="clock-banner-card">
@@ -568,7 +591,7 @@ Mill Road, Sanmugapuram, Palani - 624601
         <div className="token-display-card">
           {/* CASE 1: VERIFIED TOKEN SLIP WITH QR CODE */}
           {isVerified && (
-            <div id="token-verified-pass-card" className="official-pass-card" style={{
+            <div id="token-print-area" data-print-id="token-print-area" className="official-pass-card appointment-pass-container priority-token-print" style={{
               background: '#ffffff',
               borderRadius: '16px',
               border: '2.5px solid #022c7a',
@@ -692,10 +715,30 @@ Mill Road, Sanmugapuram, Palani - 624601
                     SCAN AT COUNTER FOR EXPRESS CHECK-IN
                   </small>
                 </div>
+
+                {/* IMPORTANT INSTRUCTIONS / GUIDELINES */}
+                <div className="token-instructions-box" style={{
+                  marginTop: '14px',
+                  background: '#f8fafc',
+                  border: '1px solid #cbd5e1',
+                  borderRadius: '10px',
+                  padding: '12px 16px',
+                  textAlign: 'left'
+                }}>
+                  <strong style={{ fontSize: '11.5px', color: '#022c7a', display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '6px' }}>
+                    <ShieldCheck size={14} color="#0052cc" /> 📌 முக்கிய வழிகாட்டுதல்கள் (Important Instructions):
+                  </strong>
+                  <ul style={{ margin: 0, paddingLeft: '18px', fontSize: '11px', color: '#475569', lineHeight: 1.6 }}>
+                    <li>முன்பதிவு செய்யப்பட்ட நேரத்திற்கு 10 நிமிடங்களுக்கு முன் அசல் ஆவணங்களுடன் வரவும்.</li>
+                    <li>கவுண்டரில் இந்த டோக்கன் சீட்டு அல்லது WhatsApp ரசீதை காண்பிக்கவும் (Express Counter Check-in).</li>
+                    <li>ஆவணங்கள்: ஆதார் அட்டை, ரேஷன் அட்டை, பாஸ்போர்ட் அளவு புகைப்படம் மற்றும் முந்தைய சான்றிதழ்கள்.</li>
+                    <li>உதவிக்கு: 📞 <strong>93423 18844</strong> • AkEsevai Centre, Mill Road, Palani - 624601.</li>
+                  </ul>
+                </div>
               </div>
 
               {/* ACTION BUTTONS FOOTER */}
-              <div data-no-print="true" style={{
+              <div data-no-print="true" className="token-action-footer no-print print-hide" style={{
                 background: '#f1f5f9',
                 padding: '14px 20px',
                 display: 'flex',
@@ -705,7 +748,7 @@ Mill Road, Sanmugapuram, Palani - 624601
               }}>
                 <button
                   type="button"
-                  onClick={() => printElement('token-print-area')}
+                  onClick={handlePrintTokenPass}
                   style={{
                     flex: 1,
                     minWidth: '140px',
@@ -775,7 +818,7 @@ Mill Road, Sanmugapuram, Palani - 624601
 
           {/* CASE 2: PAYMENT PENDING VERIFICATION (NO TOKEN NUMBER GENERATED YET) */}
           {isPending && (
-            <div id="token-pending-card" style={{
+            <div id="token-pending-card" data-print-id="token-pending-card" className="printable-card priority-token-print" style={{
               background: '#fffbeb',
               border: '2px solid #f59e0b',
               borderRadius: '16px',
@@ -807,7 +850,26 @@ Mill Road, Sanmugapuram, Palani - 624601
                 </div>
               </div>
 
-              <div style={{ display: 'flex', gap: '10px', justifyContent: 'center', flexWrap: 'wrap' }}>
+              <div data-no-print="true" className="no-print print-hide" style={{ display: 'flex', gap: '10px', justifyContent: 'center', flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  onClick={handlePrintPendingReceipt}
+                  style={{
+                    background: '#d97706',
+                    color: 'white',
+                    border: 'none',
+                    padding: '10px 18px',
+                    borderRadius: '8px',
+                    fontSize: '12px',
+                    fontWeight: 800,
+                    cursor: 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '6px'
+                  }}
+                >
+                  <Printer size={14} /> ரசீதை அச்சிடு (Print Receipt)
+                </button>
                 <button
                   type="button"
                   onClick={async () => {
