@@ -25,6 +25,11 @@ import {
   registerCustomerCloud,
   setCustomerPasswordCloud
 } from '../utils/dataService';
+import {
+  evaluateOtpSendResult,
+  resolveOtpStepAfterSend,
+  extractVerifiedOtpToken
+} from '../utils/otpFlowHelper';
 
 export default function OtpGate({ onVerified, notify, onClose }) {
   // Mode: 'login' | 'register' | 'forgot_password' | 'migrate_password'
@@ -141,8 +146,12 @@ export default function OtpGate({ onVerified, notify, onClose }) {
           notify('🔑 உங்கள் கணக்கிற்கு கடவுச்சொல் அமைக்கப்படவில்லை. SMS OTP மூலம் புதிய கடவுச்சொல் அமைக்கவும்.');
         }
         setMode('migrate_password');
-        setStep(2);
-        await triggerSendOtp(cleanPhone, 'reset_password');
+        setStep(1);
+        const otpResult = await triggerSendOtp(cleanPhone, 'reset_password');
+        if (resolveOtpStepAfterSend(1, otpResult) === 2) {
+          setOtpInput('');
+          setStep(2);
+        }
         return;
       }
 
@@ -156,33 +165,42 @@ export default function OtpGate({ onVerified, notify, onClose }) {
     }
   };
 
-  // --- 2. TRIGGER REAL SMS OTP VIA SERVER ---
-  const triggerSendOtp = async (cleanDigits, purpose = 'auth') => {
-    if (isSendingOtpRef.current) return;
+  // --- 2. TRIGGER REAL SMS OTP VIA SERVER (FAIL-CLOSED ON UNCONFIGURED / FAILED DISPATCH) ---
+  const triggerSendOtp = async (cleanDigits, purpose = 'register') => {
+    if (isSendingOtpRef.current) {
+      return { ok: false, errorCode: 'IN_FLIGHT', message: '', resendCooldown: 0 };
+    }
     isSendingOtpRef.current = true;
     setSendingOtp(true);
     setErrorMessage('');
     try {
       const res = await sendOtpCloud(cleanDigits, purpose);
-      if (res && res.success) {
-        setResendCountdown(res.resendCooldown || 30);
+      const evaluation = evaluateOtpSendResult(res);
+      if (evaluation.ok) {
+        setResendCountdown(evaluation.resendCooldown);
         setAttemptsRemaining(3);
-        if (res.deliveryStatus && res.deliveryStatus.dispatched === false) {
-          const warnMsg = res.deliveryStatus.error ? `SMS அனுப்ப முடியவில்லை: ${res.deliveryStatus.error}` : 'SMS Gateway not dispatched.';
-          if (typeof notify === 'function') notify(`⚠️ ${warnMsg}`);
-        } else {
-          if (typeof notify === 'function') {
-            notify(`📱 SMS OTP +91 ${cleanDigits.slice(0, 5)}***** எண்ணிற்கு அனுப்பப்பட்டது!`);
-          }
+        setErrorMessage('');
+        if (typeof notify === 'function') {
+          notify(`📱 SMS OTP +91 ${cleanDigits.slice(0, 5)}***** எண்ணிற்கு அனுப்பப்பட்டது!`);
         }
       } else {
-        const msg = res?.message || 'OTP அனுப்புவதில் பிழை ஏற்பட்டது. தயவுசெய்து மீண்டும் முயற்சிக்கவும்.';
-        if (typeof notify === 'function') notify(`⚠️ ${msg}`);
-        setErrorMessage(msg);
+        if (evaluation.resendCooldown > 0) {
+          setResendCountdown(evaluation.resendCooldown);
+        }
+        setErrorMessage(evaluation.message);
+        setIsError(true);
+        setTimeout(() => setIsError(false), 1200);
+        if (typeof notify === 'function') notify(`⚠️ ${evaluation.message}`);
       }
+      return evaluation;
     } catch (err) {
       console.warn('OTP Dispatch Error:', err);
-      if (typeof notify === 'function') notify('⚠️ OTP அனுப்புவதில் பிழை ஏற்பட்டது. தயவுசெய்து மீண்டும் முயற்சிக்கவும்.');
+      const fallback = evaluateOtpSendResult({ success: false, error: 'NETWORK_ERROR' });
+      setErrorMessage(fallback.message);
+      setIsError(true);
+      setTimeout(() => setIsError(false), 1200);
+      if (typeof notify === 'function') notify(`⚠️ ${fallback.message}`);
+      return fallback;
     } finally {
       setSendingOtp(false);
       isSendingOtpRef.current = false;
@@ -204,10 +222,13 @@ export default function OtpGate({ onVerified, notify, onClose }) {
 
     setOtpInput('');
     setErrorMessage('');
-    setStep(2);
 
     const purpose = mode === 'register' ? 'register' : 'reset_password';
-    await triggerSendOtp(cleanDigits, purpose);
+    const sendResult = await triggerSendOtp(cleanDigits, purpose);
+    const nextStep = resolveOtpStepAfterSend(1, sendResult);
+    if (nextStep === 2) {
+      setStep(2);
+    }
   };
 
   // --- 4. VERIFY OTP STEP ---
@@ -244,14 +265,17 @@ export default function OtpGate({ onVerified, notify, onClose }) {
         return;
       }
 
-      setVerifiedToken(verifyRes.verifiedToken || verifyRes.customerToken || 'verified');
-
-      if (verifyRes.customerToken) {
-        try {
-          sessionStorage.setItem('akesevai-customer-token', verifyRes.customerToken);
-          localStorage.setItem('akesevai-customer-token', verifyRes.customerToken);
-        } catch (e) {}
+      const strictVerifiedToken = extractVerifiedOtpToken(verifyRes);
+      if (!strictVerifiedToken) {
+        const missingTokMsg = 'OTP சரிபார்ப்பு டோக்கன் பெறப்படவில்லை. தயவுசெய்து புதிய OTP கோரவும். (Verification token missing. Please request a new OTP.)';
+        if (typeof notify === 'function') notify(`❌ ${missingTokMsg}`);
+        setErrorMessage(missingTokMsg);
+        setIsError(true);
+        setTimeout(() => setIsError(false), 1200);
+        return;
       }
+
+      setVerifiedToken(strictVerifiedToken);
 
       if (typeof notify === 'function') {
         notify('✅ OTP வெற்றிகரமாக சரிபார்க்கப்பட்டது!');
@@ -665,8 +689,26 @@ export default function OtpGate({ onVerified, notify, onClose }) {
                 </label>
 
                 {errorMessage && (
-                  <div style={{ marginBottom: '12px', fontSize: '11.5px', color: '#dc2626', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '4px' }}>
-                    <AlertTriangle size={14} /> {errorMessage}
+                  <div
+                    id="otp-step1-error-msg"
+                    role="alert"
+                    style={{
+                      marginBottom: '12px',
+                      padding: '10px 12px',
+                      borderRadius: '8px',
+                      background: '#fef2f2',
+                      border: '1px solid #fca5a5',
+                      fontSize: '12px',
+                      color: '#b91c1c',
+                      fontWeight: 700,
+                      display: 'flex',
+                      alignItems: 'flex-start',
+                      gap: '6px',
+                      lineHeight: 1.45
+                    }}
+                  >
+                    <AlertTriangle size={15} style={{ flexShrink: 0, marginTop: '2px' }} />
+                    <span>{errorMessage}</span>
                   </div>
                 )}
 

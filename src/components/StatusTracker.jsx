@@ -9,6 +9,7 @@ import {
   sendOtpCloud,
   verifyOtpCloud
 } from '../utils/dataService';
+import { evaluateOtpSendResult } from '../utils/otpFlowHelper';
 
 export default function StatusTracker({ initialQuery = '', lang = 'ta' }) {
   const [query, setQuery] = useState(initialQuery);
@@ -83,21 +84,44 @@ export default function StatusTracker({ initialQuery = '', lang = 'ta' }) {
     return stageInfoMap[num] || stageInfoMap[1];
   };
 
-  const sendTrackingOtp = async (targetPhone) => {
+  const sendTrackingOtp = async (targetPhone, { isResend = false } = {}) => {
     setOtpLoading(true);
     setOtpError('');
     try {
       const res = await sendOtpCloud(targetPhone, 'track');
-      if (res && res.success) {
+      const evaluation = evaluateOtpSendResult(res);
+      if (evaluation.ok) {
+        setOtpPhone(targetPhone);
         setOtpSent(true);
-        setResendCooldown(res.resendCooldown || 60);
+        setShowOtpPrompt(true);
+        setResendCooldown(evaluation.resendCooldown || 30);
+        setErrorMsg('');
       } else {
-        setOtpError(res?.message || (lang === 'ta' ? 'OTP அனுப்புவதில் பிழை ஏற்பட்டது. தயவுசெய்து மீண்டும் முயற்சிக்கவும்.' : 'Failed to send OTP. Please try again.'));
+        setOtpSent(false);
+        if (evaluation.resendCooldown > 0) {
+          setResendCooldown(evaluation.resendCooldown);
+        }
+        if (isResend) {
+          setOtpError(evaluation.message);
+        } else {
+          setShowOtpPrompt(false);
+          setErrorMsg(evaluation.message);
+        }
       }
+      setOtpLoading(false);
+      return evaluation;
     } catch (err) {
-      setOtpError(lang === 'ta' ? 'OTP சேவை இணைப்பில் பிழை. தயவுசெய்து சிறிது நேரம் கழித்து முயற்சிக்கவும்.' : 'OTP service connection error. Please try again.');
+      const fallback = evaluateOtpSendResult({ success: false, error: 'NETWORK_ERROR' });
+      setOtpSent(false);
+      if (isResend) {
+        setOtpError(fallback.message);
+      } else {
+        setShowOtpPrompt(false);
+        setErrorMsg(fallback.message);
+      }
+      setOtpLoading(false);
+      return fallback;
     }
-    setOtpLoading(false);
   };
 
   const handleVerifyTrackingOtp = async (e) => {
@@ -111,8 +135,8 @@ export default function StatusTracker({ initialQuery = '', lang = 'ta' }) {
     setOtpError('');
     try {
       const verifyRes = await verifyOtpCloud(otpPhone, otpInput.trim(), 'track');
-      if (verifyRes && verifyRes.success) {
-        const token = verifyRes.trackingToken || verifyRes.customerToken;
+      if (verifyRes && verifyRes.success && verifyRes.trackingToken) {
+        const token = verifyRes.trackingToken;
         setTrackingToken(token);
         setShowOtpPrompt(false);
 
@@ -264,17 +288,15 @@ export default function StatusTracker({ initialQuery = '', lang = 'ta' }) {
         setIsLoading(false);
       }
 
-      // 3. Trigger Inline OTP flow
+      // 3. Request tracking OTP first — open verification prompt ONLY if SMS delivery succeeded
       setOtpPhone(cleanPhone);
       setOtpInput('');
       setOtpError('');
-      setShowOtpPrompt(true);
       setSearchedApps([]);
       setSearchedTokens([]);
       setErrorMsg('');
 
-      // Auto-send OTP for tracking
-      sendTrackingOtp(cleanPhone);
+      await sendTrackingOtp(cleanPhone, { isResend: false });
     }
   };
 
@@ -396,7 +418,7 @@ export default function StatusTracker({ initialQuery = '', lang = 'ta' }) {
 
             <button
               type="button"
-              onClick={() => sendTrackingOtp(otpPhone)}
+              onClick={() => sendTrackingOtp(otpPhone, { isResend: true })}
               disabled={resendCooldown > 0 || otpLoading}
               style={{
                 background: 'none',
@@ -453,7 +475,7 @@ export default function StatusTracker({ initialQuery = '', lang = 'ta' }) {
               <div style={{ background: 'white', border: '1px solid #fecaca', borderRadius: '8px', padding: '12px', marginTop: '10px', fontSize: '13px', color: '#450a0a' }}>
                 <strong>💡 தீர்வு வழிகாட்டி (Solution Guide):</strong>
                 <ul style={{ margin: '6px 0 0', paddingLeft: '20px', lineHeight: '1.6' }}>
-                  <li>10 இலக்க மொபைல் எண் சரியாக உள்ளதா என சரிபார்க்கவும் (எ.கா: 9600871898).</li>
+                  <li>10 இலக்க மொபைல் எண் சரியாக உள்ளதா என சரிபார்க்கவும் (எ.கா: 9876543210).</li>
                   <li>ஒப்புதல் சீட்டில் உள்ள அப்ளிகேஷன் எண்ணை சரியாக உள்ளிடவும் (எ.கா: AK-71956367).</li>
                   <li>அட்மின் மையத்தை நேரடியாக தொடர்புகொள்ள: 📞 93423 18844</li>
                 </ul>

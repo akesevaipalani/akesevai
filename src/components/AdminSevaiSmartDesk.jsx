@@ -258,22 +258,12 @@ export default function AdminSevaiSmartDesk({ notify, changeAdminPassword, initi
         return keys.some((k) => k && deletedTokens.has(k));
       };
 
+      // Use authoritative server Token collection (latestCloudTokens) ONLY for Priority Tokens;
+      // never elevate unverified client-supplied Customer.lastToken or localStorage tokens as officially verified.
       if (Array.isArray(latestCloudTokens)) {
         latestCloudTokens.forEach((t) => {
           const key = String(t.tokenNo || t.tokenId || t.id || '');
           if (key && !isTokenDeleted(t)) allTokensMap.set(key, t);
-        });
-      }
-
-      if (filteredProfiles && typeof filteredProfiles === 'object') {
-        Object.values(filteredProfiles).forEach((cust) => {
-          if (cust && cust.lastToken && !isTokenDeleted(cust.lastToken)) {
-            const t = cust.lastToken;
-            const key = String(t.tokenNo || t.tokenId || t.id || '');
-            if (key && !allTokensMap.has(key)) {
-              allTokensMap.set(key, t);
-            }
-          }
         });
       }
 

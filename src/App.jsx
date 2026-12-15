@@ -48,6 +48,13 @@ import {
   verifyAdminSessionApi,
   hasCustomerAuthToken
 } from './utils/mongoService';
+import {
+  STAGING_PAYMENT_WARNING_EN,
+  STAGING_PAYMENT_WARNING_TA,
+  PAYMENT_DISABLED_NOTICE_EN,
+  PAYMENT_DISABLED_NOTICE_TA,
+  resolvePaymentEnvironmentState
+} from './utils/paymentSafety';
 import { saveDocBinary, getDocBinary, deleteDocBinary, getAllDocBinaries } from './utils/idbDocStore';
 import AdvertisementBannerSection from './components/AdvertisementBannerSection';
 import ServiceCard from './components/ServiceCard';
@@ -2610,19 +2617,19 @@ const getServiceVisual = (group, title = '') => {
     const [closedNoticeText, setClosedNoticeText] = useState('மையம் தற்போது மூடப்பட்டுள்ளது');
     const [openTimeText, setOpenTimeText] = useState('Mon–Sat 10:00 AM');
     const [serviceOfDay, setServiceOfDay] = useState('auto');
-    const [upiId, setUpiId] = useState('alakesh.kumar7-1@okicici');
+    const [liveQueueMeta, setLiveQueueMeta] = useState(null);
     const [msg, setMsg] = useState('');
 
     useEffect(() => {
       const unsubQueue = subscribeLiveQueue((parsed) => {
         if (parsed && Object.keys(parsed).length > 0) {
+          setLiveQueueMeta(parsed);
           if (parsed.status) setIsCenterOpen(parsed.status);
           if (parsed.queueCount !== undefined) setQueueCount(parsed.queueCount);
           if (parsed.waitTime !== undefined) setWaitTime(parsed.waitTime);
           if (parsed.statusText) setStatusText(parsed.statusText);
           if (parsed.closedNotice) setClosedNoticeText(parsed.closedNotice);
           if (parsed.openTime) setOpenTimeText(parsed.openTime);
-          if (parsed.upiId) setUpiId(parsed.upiId);
         }
       });
 
@@ -2638,25 +2645,17 @@ const getServiceVisual = (group, title = '') => {
       };
     }, []);
 
+    const paymentEnv = resolvePaymentEnvironmentState({ liveQueueSettings: liveQueueMeta });
+
     const handleSave = async (e) => {
       e.preventDefault();
-      const cleanUpi = String(upiId || '').trim();
-      if (cleanUpi) {
-        const upiRegex = /^[a-zA-Z0-9.\-_]{2,256}@[a-zA-Z0-9]{2,64}$/;
-        if (!upiRegex.test(cleanUpi)) {
-          setMsg('⚠️ சரியான UPI ID வடிவத்தை உள்ளிடவும் (e.g. username@okaxis, name@okhdfcbank, mobile@upi)!');
-          setTimeout(() => setMsg(''), 4000);
-          return;
-        }
-      }
       const data = {
         status: isCenterOpen,
         queueCount,
         waitTime,
         statusText,
         closedNotice: closedNoticeText,
-        openTime: openTimeText,
-        upiId: cleanUpi
+        openTime: openTimeText
       };
       await saveLiveQueueCloud(data);
 
@@ -2834,17 +2833,27 @@ const getServiceVisual = (group, title = '') => {
             </select>
           </label>
 
-          {/* 5. UPI PAYMENT ID */}
-          <label style={{ fontSize: '13px', fontWeight: 700, color: '#334155' }}>
-            💳 5. கட்டணம் செலுத்தும் UPI ID (GPay / PhonePe / Paytm):
-            <input
-              type="text"
-              value={upiId}
-              onChange={(e) => setUpiId(e.target.value)}
-              placeholder="e.g. alakesh.kumar7-1@okicici"
-              style={{ width: '100%', border: '1px solid #cbd5e1', borderRadius: '8px', padding: '10px', marginTop: '4px', fontSize: '13px', fontWeight: 700 }}
-            />
-          </label>
+          {/* 5. ONLINE PAYMENT POLICY STATUS (OPTION A) */}
+          <div style={{ fontSize: '13px', fontWeight: 700, color: '#334155' }}>
+            💳 5. ஆன்லைன் UPI கட்டண நிலை (Online Payment Policy):
+            <div
+              role="status"
+              style={{
+                background: paymentEnv.isStaging ? '#fef2f2' : '#fffbeb',
+                border: paymentEnv.isStaging ? '1.5px solid #dc2626' : '1.5px solid #f59e0b',
+                borderRadius: '8px',
+                padding: '10px',
+                marginTop: '4px',
+                fontSize: '12px',
+                fontWeight: 800,
+                color: paymentEnv.isStaging ? '#991b1b' : '#92400e'
+              }}
+            >
+              ⚠️ {paymentEnv.isStaging
+                ? `${STAGING_PAYMENT_WARNING_EN} (${STAGING_PAYMENT_WARNING_TA})`
+                : `${PAYMENT_DISABLED_NOTICE_TA} (${PAYMENT_DISABLED_NOTICE_EN})`}
+            </div>
+          </div>
 
           <button
             type="submit"
@@ -3453,9 +3462,9 @@ const getServiceVisual = (group, title = '') => {
 
     const deletedTokensSet = new Set(JSON.parse(localStorage.getItem('akesevai-deleted-tokens') || '[]'));
 
+    // Authoritative server Token collection ONLY — never treat customer-supplied Customer.lastToken as an officially verified token
     const combinedTokensList = [
-      ...(tokenBookings || []),
-      ...Object.values(customerRecords || {}).map(c => c.lastToken).filter(Boolean)
+      ...(tokenBookings || [])
     ].filter(t => {
       if (!t) return false;
       const tNo = String(t.tokenNo || t.tokenId || t.id || '').trim();
@@ -6060,14 +6069,7 @@ const getServiceVisual = (group, title = '') => {
           <div className="tab-content" style={{ background: 'transparent', border: 'none', padding: 0, marginTop: '20px' }}>
             <Suspense fallback={<PageLoadingFallback lang={lang} />}>
               <TokenPass
-                defaultToken={(() => {
-                  const lt = customer.lastToken;
-                  if (!lt) return null;
-                  const todayStr = new Date().toISOString().split('T')[0];
-                  const isToday = lt.date === todayStr;
-                  const isVerified = (lt.paymentStatus === 'VERIFIED' || String(lt.status || '').includes('VERIFIED')) && Boolean(lt.tokenNo);
-                  return isToday && isVerified ? lt : null;
-                })()}
+                defaultToken={null}
                 initialName={customer.profile?.name || ''}
                 initialPhone={customer.phone || ''}
                 onTokenSaved={(tok) => {

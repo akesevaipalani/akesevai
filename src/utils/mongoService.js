@@ -1,3 +1,5 @@
+import { canLookupTokensByPhone } from './paymentSafety.js';
+
 const PRODUCTION_HOSTNAMES = new Set(['www.akesevai.com', 'akesevai.com']);
 const LOCAL_DEV_HOSTNAMES = new Set(['localhost', '127.0.0.1', '[::1]']);
 const FORBIDDEN_PREVIEW_BACKEND_HOST = 'akesevai.onrender.com';
@@ -489,25 +491,59 @@ function sanitizeDocMetaForCustomer(docItem) {
   return meta;
 }
 
+const CUSTOMER_SAFE_PROFILE_KEYS = [
+  'name',
+  'dob',
+  'aadhaarNo',
+  'aadhar',
+  'email',
+  'address',
+  'district',
+  'taluk',
+  'pincode',
+  'gender',
+  'fatherName',
+  'guardianName',
+  'alternatePhone',
+  'complete'
+];
+
 export const saveCustomerProfileMongo = async (phone, customerData) => {
   const cleanPhone = cleanDigits(phone);
   if (!cleanPhone) return null;
+
+  const authHeaders = getAuthHeaders();
+  const isAdminCaller = Boolean(authHeaders['x-admin-token']);
+  const rawProfile = customerData?.profile && typeof customerData.profile === 'object'
+    ? customerData.profile
+    : (customerData && typeof customerData === 'object' ? customerData : {});
+
+  const safeProfile = isAdminCaller
+    ? rawProfile
+    : CUSTOMER_SAFE_PROFILE_KEYS.reduce((acc, key) => {
+        if (rawProfile[key] !== undefined) acc[key] = rawProfile[key];
+        return acc;
+      }, {});
 
   const payload = {
     phone: cleanPhone,
     name: customerData?.profile?.name || customerData?.name || 'Customer',
     dob: customerData?.profile?.dob ?? customerData?.dob,
     aadhaarNo: customerData?.profile?.aadhaarNo ?? customerData?.aadhaarNo,
-    profile: customerData?.profile || customerData || {},
-    applications: Array.isArray(customerData?.applications) ? customerData.applications : undefined,
+    profile: safeProfile,
     documents: Array.isArray(customerData?.documents)
       ? customerData.documents.map(sanitizeDocMetaForCustomer).filter(Boolean)
       : undefined,
-    lastToken: customerData?.lastToken || undefined,
     allowClearDocuments: customerData?.allowClearDocuments === true,
     explicitDocumentsReplace: customerData?.explicitDocumentsReplace === true,
     deletedDocIds: Array.isArray(customerData?.deletedDocIds) ? customerData.deletedDocIds : undefined
   };
+
+  // Only Admin sessions may submit embedded applications[] or lastToken via POST /api/customers
+  if (isAdminCaller) {
+    if (Array.isArray(customerData?.applications)) payload.applications = customerData.applications;
+    if (customerData?.lastToken !== undefined) payload.lastToken = customerData.lastToken;
+  }
 
   const result = await fetchApiResult(`${API_BASE_URL}/customers`, {
     method: 'POST',
@@ -774,6 +810,10 @@ export const fetchAllTokensMongo = async () => {
 export const fetchTokensByPhoneMongo = async (phone, date = '') => {
   const cleanPhone = String(phone || '').replace(/\D/g, '').slice(-10);
   if (!cleanPhone || cleanPhone.length !== 10) return [];
+  // Do not fire protected /api/tokens/by-phone/:phone requests when unauthenticated or mismatched
+  if (!canLookupTokensByPhone({ phone: cleanPhone, authHeaders: getAuthHeaders() })) {
+    return [];
+  }
   try {
     const url = `${API_BASE_URL}/tokens/by-phone/${encodeURIComponent(cleanPhone)}${date ? `?date=${encodeURIComponent(date)}` : ''}`;
     const res = await fetchJson(url);

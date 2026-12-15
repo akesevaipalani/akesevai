@@ -2,6 +2,17 @@ import React, { useState, useEffect, useRef } from 'react';
 import { Ticket, Printer, MessageCircle, Sparkles, CheckCircle2, ShieldCheck, QrCode, ArrowRight, Smartphone, Copy, ExternalLink, Award, FileText, Check, Download, Trash2, Clock3, AlertCircle, RefreshCw, X, Zap } from 'lucide-react';
 import { saveApplicationRecord } from '../utils/statusStore';
 import { requestTokenBookingCloud, checkDuplicateUtrCloud, subscribeTokens, deleteTokenBookingCloud, fetchTokensByPhoneCloud, subscribeLiveQueue } from '../utils/dataService';
+import { getAuthHeaders } from '../utils/mongoService';
+import {
+  STAGING_PAYMENT_WARNING_EN,
+  STAGING_PAYMENT_WARNING_TA,
+  STAGING_PAYMENT_SUBTEXT_TA,
+  STAGING_PAYMENT_SUBTEXT_EN,
+  PAYMENT_DISABLED_NOTICE_TA,
+  PAYMENT_DISABLED_NOTICE_EN,
+  resolvePaymentEnvironmentState,
+  canLookupTokensByPhone
+} from '../utils/paymentSafety';
 import { printElement } from '../utils/printHelper';
 import { APPOINTMENT_TIME_SLOTS } from '../config/businessHours';
 import { siteConfig } from '../config/siteConfig';
@@ -21,20 +32,22 @@ export default function TokenPass({ defaultToken = null, onTokenSaved, onTokenDe
   const [utrNumber, setUtrNumber] = useState('');
   const [paymentLoading, setPaymentLoading] = useState(false);
   const [paymentError, setPaymentError] = useState('');
-  const [copiedUpi, setCopiedUpi] = useState(false);
-  const [copiedPhone, setCopiedPhone] = useState(false);
-  const [activeUpiId, setActiveUpiId] = useState('alakesh.kumar7-1@okicici');
+  const [liveQueueSettings, setLiveQueueSettings] = useState(null);
 
   useEffect(() => {
     const unsubQueue = subscribeLiveQueue((cloudStatus) => {
-      if (cloudStatus && cloudStatus.upiId) {
-        setActiveUpiId(cloudStatus.upiId);
+      if (cloudStatus && typeof cloudStatus === 'object') {
+        setLiveQueueSettings(cloudStatus);
       }
     });
     return () => {
       if (typeof unsubQueue === 'function') unsubQueue();
     };
   }, []);
+
+  const paymentEnv = resolvePaymentEnvironmentState({ liveQueueSettings });
+  const activeUpiId = paymentEnv.activeUpiId;
+  const isPaymentDisabled = !paymentEnv.paymentEnabled || !paymentEnv.qrGenerationEnabled;
 
   useEffect(() => {
     const timer = setInterval(() => setTime(new Date()), 1000);
@@ -75,11 +88,13 @@ export default function TokenPass({ defaultToken = null, onTokenSaved, onTokenDe
   const dismissedTokenIdRef = useRef('');
 
   // Auto-restore today's token status (Pending / Verified / Rejected) on page refresh or phone entry
+  // ONLY when caller has valid authenticated credentials for this phone (or Admin)
   useEffect(() => {
     const rawPhone = formData.phone || initialPhone || '';
     const cleanPhone = String(rawPhone).replace(/\D/g, '').slice(-10);
     if (cleanPhone.length !== 10) return;
     if (generatedToken) return;
+    if (!canLookupTokensByPhone({ phone: cleanPhone, authHeaders: getAuthHeaders() })) return;
 
     const restoreActiveToken = async () => {
       try {
@@ -154,7 +169,7 @@ export default function TokenPass({ defaultToken = null, onTokenSaved, onTokenDe
             return;
           }
         }
-        if (targetPhone) {
+        if (targetPhone && canLookupTokensByPhone({ phone: targetPhone, authHeaders: getAuthHeaders() })) {
           const cloudTokens = await fetchTokensByPhoneCloud(targetPhone);
           if (Array.isArray(cloudTokens)) {
             const found = cloudTokens.find(t => (t.id && t.id === targetId) || (t.utr && targetUtr && t.utr === targetUtr));
@@ -201,9 +216,18 @@ export default function TokenPass({ defaultToken = null, onTokenSaved, onTokenDe
   const timeString = time.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true });
   const dateString = time.toLocaleDateString('en-IN', { weekday: 'long', day: '2-digit', month: 'long', year: 'numeric' });
 
-  // Step 1: Validate Form & Open Payment Modal
+  // Step 1: Validate Form & Open Payment Modal (fail-closed when Staging / payment disabled)
   const handleInitiateTokenPayment = (e) => {
     if (e) e.preventDefault();
+
+    if (isPaymentDisabled) {
+      setPaymentError(
+        paymentEnv.isStaging
+          ? `${STAGING_PAYMENT_WARNING_TA} (${STAGING_PAYMENT_WARNING_EN})`
+          : `${PAYMENT_DISABLED_NOTICE_TA} (${PAYMENT_DISABLED_NOTICE_EN})`
+      );
+      return;
+    }
 
     if (!formData.name.trim()) {
       alert('⚠️ தயவுசெய்து உங்கள் பெயரை உள்ளிடவும்!');
@@ -287,38 +311,30 @@ export default function TokenPass({ defaultToken = null, onTokenSaved, onTokenDe
     });
   };
 
-  // Temporary Diagnostic Mobile Payment: Google Pay / Standard UPI Launch WITHOUT 'am' parameter
+  // Mobile UPI Launch Guards (fail-closed: never initiate live UPI deep links in Staging or when disabled)
   const handleOpenGPay = () => {
-    const { isMobile } = getDeviceMobileContext();
-
-    // Diagnostic UPI URI: Omitted 'am' parameter to allow manual amount entry (e.g. ₹1 test)
-    const params = `pa=${activeUpiId}&pn=${encodeURIComponent('AkEsevai Palani')}&cu=INR&tn=${encodeURIComponent('AkEsevai Token Fee')}`;
-    const standardUpiUri = `upi://pay?${params}`;
-
-    console.log('🧪 [AkEsevai Diagnostic GPay Launch - Omitted am parameter]', {
-      activeUpiId,
-      standardUpiUri,
-      isMobile
-    });
-
-    if (isMobile) {
-      // Direct standard UPI launch - allows Android / iOS to trigger UPI app chooser or default GPay with editable amount
-      window.location.href = standardUpiUri;
-    } else {
-      alert('💻 நீங்கள் டெஸ்க்டாப்பில் உள்ளீர்கள்.\n\nதயவுசெய்து கீழே உள்ள QR Code-ஐ உங்கள் மொபைல் Google Pay அல்லது PhonePe மூலம் Scan செய்து கட்டணம் செலுத்துங்கள்.');
+    if (isPaymentDisabled || !paymentEnv.upiDeepLinkEnabled || !activeUpiId) {
+      showAndScrollPaymentError(
+        paymentEnv.isStaging
+          ? `${STAGING_PAYMENT_WARNING_TA} (${STAGING_PAYMENT_WARNING_EN})`
+          : `${PAYMENT_DISABLED_NOTICE_TA} (${PAYMENT_DISABLED_NOTICE_EN})`
+      );
+      return;
     }
+    // Live UPI deep link remains intentionally disabled until verified payment gateway integration is approved.
+    showAndScrollPaymentError(`${PAYMENT_DISABLED_NOTICE_TA} (${PAYMENT_DISABLED_NOTICE_EN})`);
   };
 
-  // Direct Mobile Payment: Generic UPI Chooser (PhonePe / Paytm / BHIM)
   const handleOpenOtherUpi = () => {
-    const { isMobile } = getDeviceMobileContext();
-    const params = `pa=${encodeURIComponent(activeUpiId)}&pn=${encodeURIComponent('AkEsevai Palani')}&am=50&cu=INR&tn=${encodeURIComponent('AkEsevai Token Fee')}`;
-
-    if (isMobile) {
-      window.location.href = `upi://pay?${params}`;
-    } else {
-      alert('💻 நீங்கள் டெஸ்க்டாப்பில் உள்ளீர்கள்.\n\nதயவுசெய்து கீழே உள்ள QR Code-ஐ உங்கள் மொபைல் UPI App மூலம் Scan செய்து கட்டணம் செலுத்துங்கள்.');
+    if (isPaymentDisabled || !paymentEnv.upiDeepLinkEnabled || !activeUpiId) {
+      showAndScrollPaymentError(
+        paymentEnv.isStaging
+          ? `${STAGING_PAYMENT_WARNING_TA} (${STAGING_PAYMENT_WARNING_EN})`
+          : `${PAYMENT_DISABLED_NOTICE_TA} (${PAYMENT_DISABLED_NOTICE_EN})`
+      );
+      return;
     }
+    showAndScrollPaymentError(`${PAYMENT_DISABLED_NOTICE_TA} (${PAYMENT_DISABLED_NOTICE_EN})`);
   };
 
   const showAndScrollPaymentError = (msg) => {
@@ -336,6 +352,14 @@ export default function TokenPass({ defaultToken = null, onTokenSaved, onTokenDe
   // Step 2: Customer Submits UTR for Verification (Status: PENDING_VERIFICATION)
   const handleConfirmPaymentAndGenerate = async () => {
     setPaymentError('');
+    if (isPaymentDisabled) {
+      showAndScrollPaymentError(
+        paymentEnv.isStaging
+          ? `${STAGING_PAYMENT_WARNING_TA} (${STAGING_PAYMENT_WARNING_EN})`
+          : `${PAYMENT_DISABLED_NOTICE_TA} (${PAYMENT_DISABLED_NOTICE_EN})`
+      );
+      return;
+    }
     const cleanUtr = String(utrNumber || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
 
     if (!cleanUtr) {
@@ -474,6 +498,33 @@ Mill Road, Sanmugapuram, Palani - 624601
         <p className="clock-subtext">AkEsevai Digital Service Centre • Palani Appointment & Queue Management (10:00 AM – 8:00 PM)</p>
       </div>
 
+      {paymentEnv.isStaging && (
+        <div
+          id="staging-payment-warning-banner"
+          role="alert"
+          style={{
+            background: '#fef2f2',
+            border: '2px solid #dc2626',
+            borderRadius: '14px',
+            padding: '14px 18px',
+            marginBottom: '18px',
+            color: '#991b1b',
+            textAlign: 'center',
+            boxShadow: '0 4px 14px rgba(220, 38, 38, 0.14)'
+          }}
+        >
+          <div style={{ fontSize: '14px', fontWeight: 900, letterSpacing: '0.3px', marginBottom: '4px' }}>
+            ⚠️ {STAGING_PAYMENT_WARNING_EN}
+          </div>
+          <div style={{ fontSize: '13px', fontWeight: 800, marginBottom: '4px' }}>
+            {STAGING_PAYMENT_WARNING_TA}
+          </div>
+          <div style={{ fontSize: '11.5px', fontWeight: 600, color: '#7f1d1d' }}>
+            {STAGING_PAYMENT_SUBTEXT_TA} ({STAGING_PAYMENT_SUBTEXT_EN})
+          </div>
+        </div>
+      )}
+
       <div className="token-layout-grid">
         {/* TOKEN BOOKING FORM */}
         <div className="token-form-card">
@@ -482,7 +533,9 @@ Mill Road, Sanmugapuram, Palani - 624601
           </div>
           <h3>முன்னுரிமை டோக்கன் பதிவு / Book Priority Token</h3>
           <p style={{ color: '#64748b', fontSize: '13px', margin: '4px 0 16px' }}>
-            ₹50 கட்டணம் செலுத்தி UTR எண்ணைப் பதிவிடவும். சரிபார்க்கப்பட்டதும் முன்னுரிமை டோக்கன் சீட்டு வழங்கப்படும்.
+            {isPaymentDisabled
+              ? 'ஆன்லைன் முன்னுரிமை டோக்கன் கட்டணம் தற்போது முடக்கப்பட்டுள்ளது. ஏற்கனவே சரிபார்க்கப்பட்ட டோக்கன் சீட்டுகளை இங்கே காணலாம். (Online priority token payment is currently unavailable. Existing verified token slips remain viewable here.)'
+              : '₹50 கட்டணம் செலுத்தி UTR எண்ணைப் பதிவிடவும். சரிபார்க்கப்பட்டதும் முன்னுரிமை டோக்கன் சீட்டு வழங்கப்படும்.'}
           </p>
 
           <form onSubmit={handleInitiateTokenPayment} className="token-form">
@@ -561,19 +614,43 @@ Mill Road, Sanmugapuram, Palani - 624601
               </label>
             </div>
 
+            {isPaymentDisabled && !paymentEnv.isStaging && (
+              <div
+                id="payment-disabled-notice-banner"
+                role="status"
+                style={{
+                  background: '#fffbeb',
+                  border: '1.5px solid #f59e0b',
+                  borderRadius: '10px',
+                  padding: '10px 12px',
+                  marginTop: '12px',
+                  fontSize: '12px',
+                  fontWeight: 700,
+                  color: '#92400e',
+                  lineHeight: 1.45
+                }}
+              >
+                ⚠️ {PAYMENT_DISABLED_NOTICE_TA} ({PAYMENT_DISABLED_NOTICE_EN})
+              </div>
+            )}
+
             <button
               id="token-submit-pay-btn"
               type="submit"
+              disabled={isPaymentDisabled}
               className="button button-primary"
               style={{
-                background: 'linear-gradient(135deg, #16a34a 0%, #059669 100%)',
+                background: isPaymentDisabled
+                  ? '#94a3b8'
+                  : 'linear-gradient(135deg, #16a34a 0%, #059669 100%)',
                 color: 'white',
                 padding: '14px',
                 borderRadius: '10px',
                 fontSize: '14px',
                 fontWeight: 900,
-                cursor: 'pointer',
-                boxShadow: '0 4px 14px rgba(22,163,74,0.4)',
+                cursor: isPaymentDisabled ? 'not-allowed' : 'pointer',
+                opacity: isPaymentDisabled ? 0.75 : 1,
+                boxShadow: isPaymentDisabled ? 'none' : '0 4px 14px rgba(22,163,74,0.4)',
                 marginTop: '14px',
                 width: '100%',
                 display: 'flex',
@@ -582,7 +659,12 @@ Mill Road, Sanmugapuram, Palani - 624601
                 gap: '8px'
               }}
             >
-              <Sparkles size={18} /> 🎫 டோக்கன் கட்டணம் செலுத்துக (₹50)
+              <Sparkles size={18} />{' '}
+              {paymentEnv.isStaging
+                ? '🚫 சோதனை தளம் — கட்டணம் முடக்கப்பட்டுள்ளது (Staging — Payments Disabled)'
+                : isPaymentDisabled
+                ? '🚫 ஆன்லைன் UPI கட்டணம் முடக்கப்பட்டுள்ளது (Online Payment Disabled)'
+                : '🎫 டோக்கன் கட்டணம் செலுத்துக (₹50)'}
             </button>
           </form>
         </div>
@@ -875,7 +957,10 @@ Mill Road, Sanmugapuram, Palani - 624601
                   onClick={async () => {
                     try {
                       const targetPhone = String(generatedToken?.phone || formData.phone || initialPhone || '').replace(/\D/g, '').slice(-10);
-                      const phoneTokens = targetPhone ? await fetchTokensByPhoneCloud(targetPhone) : [];
+                      const phoneTokens =
+                        targetPhone && canLookupTokensByPhone({ phone: targetPhone, authHeaders: getAuthHeaders() })
+                          ? await fetchTokensByPhoneCloud(targetPhone)
+                          : [];
                       const targetId = generatedToken?.id || generatedToken?.tokenNo;
                       const targetUtr = generatedToken?.utr;
                       if (Array.isArray(phoneTokens)) {
@@ -949,24 +1034,30 @@ Mill Road, Sanmugapuram, Palani - 624601
                 காரணம்: <strong>{currentToken.rejectionReason || 'தவறான UTR அல்லது கட்டணம் பெறப்படவில்லை.'}</strong>
               </p>
               <button
+                id="token-rejected-retry-btn"
                 type="button"
+                disabled={isPaymentDisabled}
                 onClick={() => {
+                  if (isPaymentDisabled) return;
                   dismissedTokenIdRef.current = String(currentToken?.id || currentToken?.utr || 'dismissed');
                   setGeneratedToken(null);
                   setShowPaymentModal(true);
                 }}
                 style={{
-                  background: '#dc2626',
+                  background: isPaymentDisabled ? '#94a3b8' : '#dc2626',
                   color: 'white',
                   border: 'none',
                   padding: '10px 20px',
                   borderRadius: '8px',
                   fontSize: '13px',
                   fontWeight: 800,
-                  cursor: 'pointer'
+                  cursor: isPaymentDisabled ? 'not-allowed' : 'pointer',
+                  opacity: isPaymentDisabled ? 0.75 : 1
                 }}
               >
-                🔄 சரியான UTR உடன் மீண்டும் முயற்சிக்கவும்
+                {isPaymentDisabled
+                  ? '🚫 ஆன்லைன் கட்டணம் முடக்கப்பட்டுள்ளது — மீண்டும் சமர்ப்பிக்க முடியாது (Online Payment Disabled)'
+                  : '🔄 சரியான UTR உடன் மீண்டும் முயற்சிக்கவும்'}
               </button>
             </div>
           )}
@@ -985,7 +1076,9 @@ Mill Road, Sanmugapuram, Palani - 624601
               </div>
               <h4 style={{ margin: '0 0 6px', fontSize: '16px', color: '#0f172a' }}>டோக்கன் சீட்டு தயார் நிலை</h4>
               <p style={{ margin: 0, fontSize: '13px', color: '#64748b' }}>
-                இடதுபுற படிவத்தில் உங்கள் விவரங்களை உள்ளிட்டு ₹50 கட்டணம் செலுத்துங்கள்.
+                {isPaymentDisabled
+                  ? 'ஆன்லைன் கட்டண சேவை தற்போது முடக்கப்பட்டுள்ளதால் புதிய ஆன்லைன் டோக்கன் பதிவு நிறுத்தப்பட்டுள்ளது. நேரடி சேவைகளுக்கு மையத்தை அணுகவும்.'
+                  : 'இடதுபுற படிவத்தில் உங்கள் விவரங்களை உள்ளிட்டு ₹50 கட்டணம் செலுத்துங்கள்.'}
               </p>
             </div>
           )}
@@ -1040,7 +1133,9 @@ Mill Road, Sanmugapuram, Palani - 624601
                 முன்னுரிமை டோக்கன் கட்டணம் (₹50)
               </h3>
               <p style={{ margin: '4px 0 0', fontSize: '12px', color: '#bfdbfe' }}>
-                Scan QR → Pay ₹50 → Enter UTR → Admin Verify & Token
+                {isPaymentDisabled
+                  ? 'Online Payment Disabled — Pending Verified Payment Gateway'
+                  : 'Scan QR → Pay ₹50 → Enter UTR → Admin Verify & Token'}
               </p>
             </div>
 
@@ -1062,216 +1157,31 @@ Mill Road, Sanmugapuram, Palani - 624601
                 </div>
               </div>
 
-              {/* ① SCAN & PAY ₹50 — PRIMARY */}
-              <div style={{
-                textAlign: 'center',
-                background: 'linear-gradient(180deg, #f0fdf4 0%, #ecfdf5 100%)',
-                border: '2px solid #86efac',
-                borderRadius: '16px',
-                padding: '16px 14px',
-                marginBottom: '14px',
-                boxShadow: '0 4px 12px rgba(22,163,74,0.08)'
-              }}>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px', marginBottom: '4px' }}>
-                  <QrCode size={18} color="#15803d" />
-                  <span style={{ fontSize: '13px', fontWeight: 900, color: '#15803d', letterSpacing: '0.3px', textTransform: 'uppercase' }}>
-                    ① SCAN & PAY ₹50 — PRIMARY
-                  </span>
+              {/* PAYMENT INITIATION & QR SECTION — DISABLED UNDER OPTION A ACROSS PRODUCTION & STAGING */}
+              <div
+                id="token-modal-payment-disabled"
+                role="alert"
+                style={{
+                  textAlign: 'center',
+                  background: paymentEnv.isStaging ? '#fef2f2' : '#fffbeb',
+                  border: paymentEnv.isStaging ? '2px solid #dc2626' : '2px solid #f59e0b',
+                  borderRadius: '16px',
+                  padding: '18px 14px',
+                  marginBottom: '14px',
+                  color: paymentEnv.isStaging ? '#991b1b' : '#92400e'
+                }}
+              >
+                <div style={{ fontSize: '13.5px', fontWeight: 900, marginBottom: '6px' }}>
+                  ⚠️ {paymentEnv.isStaging ? STAGING_PAYMENT_WARNING_EN : PAYMENT_DISABLED_NOTICE_EN}
                 </div>
-                <div style={{ fontSize: '11px', color: '#166534', fontWeight: 700, marginBottom: '10px' }}>
-                  GPay • PhonePe • Paytm • BHIM • Any UPI App
+                <div style={{ fontSize: '12.5px', fontWeight: 800, marginBottom: '6px' }}>
+                  {paymentEnv.isStaging ? STAGING_PAYMENT_WARNING_TA : PAYMENT_DISABLED_NOTICE_TA}
                 </div>
-
-                {/* Large Dynamic QR Container */}
-                <div style={{
-                  width: '180px',
-                  height: '180px',
-                  margin: '0 auto 10px',
-                  background: '#ffffff',
-                  padding: '10px',
-                  borderRadius: '14px',
-                  border: '2px solid #22c55e',
-                  boxShadow: '0 4px 14px rgba(0,0,0,0.1)'
-                }}>
-                  <img
-                    src={`https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=${encodeURIComponent(`upi://pay?pa=${activeUpiId}&pn=AkEsevai%20Palani&am=50&cu=INR&tn=AkEsevai%20Token%20Fee`)}`}
-                    alt="UPI QR Code"
-                    style={{ width: '100%', height: '100%', display: 'block', borderRadius: '6px' }}
-                  />
-                </div>
-
-                {/* UPI Details Pill */}
-                <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', background: '#dcfce7', padding: '5px 14px', borderRadius: '20px', border: '1px solid #86efac', marginBottom: '6px' }}>
-                  <span style={{ fontSize: '11.5px', color: '#166534', fontWeight: 800 }}>
-                    UPI: <code>{activeUpiId}</code> • Amount: <strong>₹50</strong>
-                  </span>
-                </div>
-
-                <p style={{ margin: '0', fontSize: '11px', color: '#166534', fontWeight: 600 }}>
-                  📱 மொபைல் கேமரா அல்லது UPI ஆப் மூலம் Scan செய்து ₹50 செலுத்தவும்.
+                <p style={{ margin: 0, fontSize: '11.5px', color: paymentEnv.isStaging ? '#7f1d1d' : '#78350f', fontWeight: 600 }}>
+                  {paymentEnv.isStaging
+                    ? `${STAGING_PAYMENT_SUBTEXT_TA} (${STAGING_PAYMENT_SUBTEXT_EN})`
+                    : 'QR code generation, UPI payment links, and online UTR submission are disabled until a verified payment gateway is integrated.'}
                 </p>
-              </div>
-
-              {/* FALLBACK PAYMENT OPTIONS */}
-              <div style={{
-                background: '#f8fafc',
-                border: '1.5px solid #e2e8f0',
-                borderRadius: '14px',
-                padding: '12px',
-                marginBottom: '14px'
-              }}>
-                <span style={{ fontSize: '11px', fontWeight: 800, color: '#475569', display: 'block', marginBottom: '8px' }}>
-                  🔄 அல்லது கீழ்கண்ட விவரங்களைப் பயன்படுத்தி செலுத்தவும் (Fallback Options):
-                </span>
-
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: '10px' }}>
-                  {/* ② GPay / UPI Mobile Number */}
-                  <div style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    background: '#ffffff',
-                    border: '1px solid #cbd5e1',
-                    borderRadius: '10px',
-                    padding: '8px 12px',
-                    flexWrap: 'wrap',
-                    gap: '8px'
-                  }}>
-                    <div style={{ textAlign: 'left' }}>
-                      <span style={{ fontSize: '10.5px', color: '#64748b', fontWeight: 700, display: 'block' }}>② GPay / UPI Mobile Number</span>
-                      <code style={{ fontSize: '14px', fontWeight: 900, color: '#0f172a', letterSpacing: '0.5px' }}>9600871898</code>
-                    </div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
-                      <button
-                        id="token-modal-copy-phone-btn"
-                        type="button"
-                        onClick={() => {
-                          safeCopyToClipboard('9600871898')
-                            .then(() => {
-                              setCopiedPhone(true);
-                              setTimeout(() => setCopiedPhone(false), 2000);
-                            })
-                            .catch(() => {
-                              alert('தயவுசெய்து 9600871898 என்ற எண்ணை நேரடியாக குறித்துக்கொள்ளவும்.');
-                            });
-                        }}
-                        style={{
-                          background: copiedPhone ? '#dcfce7' : '#eff6ff',
-                          color: copiedPhone ? '#166534' : '#1d4ed8',
-                          border: copiedPhone ? '1px solid #86efac' : '1px solid #bfdbfe',
-                          borderRadius: '6px',
-                          padding: '6px 10px',
-                          fontSize: '11px',
-                          fontWeight: 800,
-                          cursor: 'pointer',
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: '4px',
-                          transition: 'all 0.2s ease',
-                          minHeight: '34px'
-                        }}
-                      >
-                        {copiedPhone ? <><Check size={13} color="#16a34a" /> ✅ நகலெடுக்கப்பட்டது</> : <><Copy size={13} /> Copy Number</>}
-                      </button>
-
-                      <button
-                        id="token-modal-gpay-intent-btn"
-                        type="button"
-                        onClick={handleOpenGPay}
-                        style={{
-                          background: '#f0fdf4',
-                          color: '#15803d',
-                          border: '1px solid #86efac',
-                          borderRadius: '6px',
-                          padding: '6px 10px',
-                          fontSize: '11px',
-                          fontWeight: 800,
-                          cursor: 'pointer',
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: '4px',
-                          transition: 'all 0.2s ease',
-                          minHeight: '34px'
-                        }}
-                        title="Android-ல் Google Pay ஆப் திறக்க முயற்சிக்கவும் (Optional)"
-                      >
-                        🟢 Pay with GPay (Optional)
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* ③ UPI ID */}
-                  <div style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    background: '#ffffff',
-                    border: '1px solid #cbd5e1',
-                    borderRadius: '10px',
-                    padding: '8px 12px',
-                    flexWrap: 'wrap',
-                    gap: '8px'
-                  }}>
-                    <div style={{ textAlign: 'left' }}>
-                      <span style={{ fontSize: '10.5px', color: '#64748b', fontWeight: 700, display: 'block' }}>③ UPI ID</span>
-                      <code style={{ fontSize: '12px', fontWeight: 800, color: '#0f172a' }}>{activeUpiId}</code>
-                    </div>
-                    <button
-                      id="token-modal-copy-upi-btn"
-                      type="button"
-                      onClick={() => {
-                        safeCopyToClipboard(activeUpiId)
-                          .then(() => {
-                            setCopiedUpi(true);
-                            setTimeout(() => setCopiedUpi(false), 2000);
-                          })
-                          .catch(() => {
-                            alert(`தயவுசெய்து ${activeUpiId} என்ற UPI ID-ஐ நேரடியாக குறித்துக்கொள்ளவும்.`);
-                          });
-                      }}
-                      style={{
-                        background: copiedUpi ? '#dcfce7' : '#eff6ff',
-                        color: copiedUpi ? '#166534' : '#1d4ed8',
-                        border: copiedUpi ? '1px solid #86efac' : '1px solid #bfdbfe',
-                        borderRadius: '6px',
-                        padding: '6px 10px',
-                        fontSize: '11px',
-                        fontWeight: 800,
-                        cursor: 'pointer',
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: '4px',
-                        transition: 'all 0.2s ease',
-                        minHeight: '34px'
-                      }}
-                    >
-                      {copiedUpi ? <><Check size={13} color="#16a34a" /> ✅ நகலெடுக்கப்பட்டது</> : <><Copy size={13} /> Copy UPI ID</>}
-                    </button>
-                  </div>
-                </div>
-
-                {/* Subtle Mobile UPI Chooser Fallback */}
-                <div style={{ textAlign: 'center', marginTop: '8px' }}>
-                  <button
-                    id="token-modal-other-upi-btn"
-                    type="button"
-                    onClick={handleOpenOtherUpi}
-                    style={{
-                      background: 'none',
-                      border: 'none',
-                      color: '#0284c7',
-                      fontSize: '11px',
-                      fontWeight: 800,
-                      cursor: 'pointer',
-                      textDecoration: 'underline',
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '4px'
-                    }}
-                  >
-                    <Smartphone size={13} /> மொபைல் UPI App Chooser மூலம் செலுத்த வேண்டுமா?
-                  </button>
-                </div>
               </div>
 
               {/* UTR / Reference Input */}
@@ -1285,10 +1195,11 @@ Mill Road, Sanmugapuram, Palani - 624601
                   autoComplete="off"
                   type="text"
                   required
+                  disabled={isPaymentDisabled}
                   value={utrNumber}
                   onChange={(e) => setUtrNumber(e.target.value)}
-                  placeholder="எ.கா: 402839482910 (12-digit UTR)"
-                  style={{ width: '100%', padding: '10px 12px', border: paymentError ? '2px solid #ef4444' : '1.5px solid #cbd5e1', borderRadius: '8px', fontSize: '13px', fontWeight: 700, outline: 'none', boxSizing: 'border-box' }}
+                  placeholder="ஆன்லைன் கட்டணம் முடக்கப்பட்டுள்ளது (Online Payment Disabled)"
+                  style={{ width: '100%', padding: '10px 12px', border: paymentError ? '2px solid #ef4444' : '1.5px solid #cbd5e1', borderRadius: '8px', fontSize: '13px', fontWeight: 700, outline: 'none', boxSizing: 'border-box', background: isPaymentDisabled ? '#f1f5f9' : '#ffffff' }}
                 />
               </div>
 
@@ -1311,25 +1222,31 @@ Mill Road, Sanmugapuram, Palani - 624601
                 <button
                   id="token-modal-submit-btn"
                   type="button"
-                  disabled={paymentLoading}
+                  disabled={paymentLoading || isPaymentDisabled}
                   onClick={handleConfirmPaymentAndGenerate}
                   style={{
-                    background: 'linear-gradient(135deg, #16a34a 0%, #059669 100%)',
+                    background: isPaymentDisabled
+                      ? '#94a3b8'
+                      : 'linear-gradient(135deg, #16a34a 0%, #059669 100%)',
                     color: 'white',
                     border: 'none',
                     borderRadius: '10px',
                     padding: '12px',
                     fontSize: '13px',
                     fontWeight: 900,
-                    cursor: paymentLoading ? 'wait' : 'pointer',
-                    boxShadow: '0 4px 14px rgba(22,163,74,0.4)',
+                    cursor: isPaymentDisabled ? 'not-allowed' : (paymentLoading ? 'wait' : 'pointer'),
+                    boxShadow: isPaymentDisabled ? 'none' : '0 4px 14px rgba(22,163,74,0.4)',
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
                     gap: '6px'
                   }}
                 >
-                  {paymentLoading ? '⏳ சரிபார்க்கிறது...' : '✅ UTR சமர்ப்பிக்க (Submit for Verification)'}
+                  {isPaymentDisabled
+                    ? '🚫 கட்டணம் முடக்கப்பட்டுள்ளது (Disabled)'
+                    : paymentLoading
+                    ? '⏳ சரிபார்க்கிறது...'
+                    : '✅ UTR சமர்ப்பிக்க (Submit for Verification)'}
                 </button>
               </div>
             </div>

@@ -29,6 +29,8 @@ import {
   CleanupScheduleState
 } from './server/cleanup/expiredExamCleanupHelper.js';
 import {
+  PRODUCTION_DB_NAME,
+  STAGING_DB_NAME,
   extractMongoDatabaseName,
   maskMongoUri,
   resolveAppEnvironment,
@@ -44,6 +46,15 @@ import {
   resolveQueryRedirect,
   resolveRouteSeo
 } from './src/data/seoRoutesConfig.js';
+import {
+  ONLINE_PAYMENT_ENABLED,
+  ONLINE_PAYMENT_POLICY,
+  PAYMENT_DISABLED_NOTICE_EN,
+  PAYMENT_DISABLED_NOTICE_TA,
+  STAGING_PAYMENT_WARNING_EN,
+  STAGING_PAYMENT_WARNING_TA,
+  sanitizePublicLiveQueueSettings
+} from './src/utils/paymentSafety.js';
 
 if (dns.setDefaultResultOrder) {
   dns.setDefaultResultOrder('ipv4first');
@@ -508,17 +519,26 @@ const ingestionRunLogSchema = new mongoose.Schema({
   createdAt: { type: Date, default: Date.now, index: { expires: 2592000 } } // 30-day TTL on run logs ONLY
 }, { collection: 'ingestion_run_logs' });
 
-// 7. OTP Authentication Schema with 5-minute TTL auto-expiration
+// 7. OTP Authentication Schema with 5-minute TTL auto-expiration & single-use verified token binding
+// Note: phone carries unique: true to guarantee at most one active OTP/verification session per phone.
+// Hosted DB deployment note: ensure existing otpsessions contain no duplicate phone docs before index sync.
 const otpSchema = new mongoose.Schema({
-  phone: { type: String, required: true, index: true },
-  otpHash: { type: String, required: true },
-  purpose: { type: String, default: 'general' }, // 'register' | 'login' | 'reset_password'
+  phone: { type: String, required: true, unique: true, index: true },
+  otpHash: { type: String, default: '' },
+  otpConsumed: { type: Boolean, default: false },
+  purpose: { type: String, default: 'register' }, // 'register' | 'reset_password' | 'track'
   expiresAt: { type: Date, required: true, index: { expires: 0 } }, // MongoDB TTL Index: automatically purged when expired
   attempts: { type: Number, default: 0 },
   maxAttempts: { type: Number, default: 3 },
   lastSentAt: { type: Date, default: Date.now },
   createdAt: { type: Date, default: Date.now },
-  verifiedToken: { type: String, default: null }
+  verifiedToken: { type: String, default: null },
+  verifiedTokenHash: { type: String, default: null, index: true },
+  verifiedPurpose: { type: String, default: null },
+  verifiedAt: { type: Date, default: null },
+  verifiedExpiresAt: { type: Date, default: null },
+  verifiedConsumed: { type: Boolean, default: false },
+  consumedAt: { type: Date, default: null }
 });
 
 // 8. Responsive Advertisement Banners Schema
@@ -545,7 +565,7 @@ const centerSettingsSchema = new mongoose.Schema({
   openTime: { type: String, default: 'திங்கள் - சனி காலை 10:00 - இரவு 8:00' },
   statusText: { type: String, default: '🟢 மையம் திறந்துள்ளது (Open Now)' },
   closedNotice: { type: String, default: 'மையம் தற்போது மூடப்பட்டுள்ளது' },
-  upiId: { type: String, default: 'alakesh.kumar7-1@okicici' },
+  upiId: { type: String, default: '' },
   updatedAt: { type: Date, default: Date.now }
 }, { strict: false });
 
@@ -1861,6 +1881,26 @@ const OTP_SALT = process.env.OTP_SALT || (!isProd ? 'dev_only_local_otp_salt_ran
 const MAX_OTP_ATTEMPTS = 3;
 const RESEND_COOLDOWN_SECONDS = 30;
 const OTP_EXPIRY_MINUTES = 5;
+const VERIFIED_TOKEN_EXPIRY_MS = 10 * 60 * 1000; // 10 minutes to complete register / reset_password
+const ALLOWED_OTP_PURPOSES = new Set(['register', 'reset_password', 'track']);
+
+function normalizeOtpPurpose(rawPurpose) {
+  const normalized = String(rawPurpose || '').trim().toLowerCase();
+  if (!normalized) return 'register';
+  if (normalized === 'forgot_password' || normalized === 'migrate_password') return 'reset_password';
+  return ALLOWED_OTP_PURPOSES.has(normalized) ? normalized : null;
+}
+
+// Constant-time hex digest comparison with strict length & hex validation
+function timingSafeEqualHex(a, b) {
+  if (typeof a !== 'string' || typeof b !== 'string') return false;
+  if (a.length === 0 || a.length !== b.length || a.length % 2 !== 0) return false;
+  if (!/^[0-9a-f]+$/i.test(a) || !/^[0-9a-f]+$/i.test(b)) return false;
+  const bufA = Buffer.from(a, 'hex');
+  const bufB = Buffer.from(b, 'hex');
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
 
 // Hash OTP with SHA-256 and salt
 function hashOtp(phone, otp) {
@@ -1870,15 +1910,32 @@ function hashOtp(phone, otp) {
   return crypto.createHash('sha256').update(`${phone}:${otp}:${OTP_SALT}`).digest('hex');
 }
 
+// Hash single-use server-issued OTP verification token (never store or log plaintext verification tokens)
+function hashVerifiedOtpToken(tokenStr) {
+  const secret = OTP_SALT || process.env.CUSTOMER_AUTH_SECRET || (!isProd ? 'dev_only_local_otp_salt_random' : null);
+  if (!secret) {
+    throw new Error('OTP_SALT is required to hash verification tokens in production.');
+  }
+  return crypto.createHmac('sha256', secret).update(`otp_verified_v1:${String(tokenStr || '')}`).digest('hex');
+}
+
 // Generate a cryptographically secure 6-digit random OTP
 function generateSecureOtp() {
   return String(crypto.randomInt(100000, 1000000));
 }
 
-// Check if dev test OTP is allowed (STRICTLY DISABLED IN PRODUCTION)
-function isTestOtpAllowed() {
-  if (isProd) return false;
-  return process.env.ALLOW_TEST_OTP === 'true';
+// Check if dev test OTP is allowed (STRICTLY DISABLED IN PRODUCTION, STAGING, AND UNKNOWN/CONFLICTING ENVS)
+function isTestOtpAllowed(env = process.env) {
+  const safeEnv = env && typeof env === 'object' ? env : {};
+  if (String(safeEnv.NODE_ENV || '').trim().toLowerCase() === 'production') return false;
+  let resolvedEnv = 'unknown';
+  try {
+    resolvedEnv = resolveAppEnvironment(safeEnv);
+  } catch (_) {
+    return false;
+  }
+  if (resolvedEnv !== 'development' && resolvedEnv !== 'test') return false;
+  return String(safeEnv.ALLOW_TEST_OTP || '').trim().toLowerCase() === 'true';
 }
 
 // --- SERVER-SIDE SMS IN-FLIGHT MUTEX & DUPLICATE DISPATCH PROTECTION ---
@@ -2051,12 +2108,16 @@ async function dispatchSmsOtp(phone, otp, purpose = 'verification') {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ phone: cleanPhone, otp, message: smsMessage, purpose })
       });
-      const data = await res.json();
-      console.log(`📱 ✅ Real SMS OTP dispatched to Webhook for +91 ${cleanPhone}`);
+      if (!res.ok) {
+        console.warn(`⚠️ [SMS Webhook Warning]: Provider returned HTTP ${res.status}`);
+        return { success: false, provider: 'webhook', error: 'SMS_DISPATCH_FAILED' };
+      }
+      const data = await res.json().catch(() => ({}));
+      console.log(`📱 ✅ Real SMS OTP dispatched to Webhook for +91 ${maskPhoneForLog(cleanPhone)}`);
       return { success: true, provider: 'webhook', messageId: data.id || 'WEBHOOK_OK' };
     } catch (err) {
       console.error('❌ SMS Webhook Gateway Error:', err.message);
-      return { success: false, provider: 'webhook', error: err.message };
+      return { success: false, provider: 'webhook', error: 'SMS_DISPATCH_FAILED' };
     }
   }
 
@@ -2399,268 +2460,831 @@ async function resolveAuthContextAsync(req, AdminAuthModel = AdminAuth, adminTok
   return auth;
 }
 
-// --- OTP API ENDPOINTS ---
+// --- OTP & CUSTOMER VERIFICATION ROUTE HANDLERS (FAIL-CLOSED, PURPOSE-BOUND, SINGLE-USE) ---
+const SAFE_SMS_PROVIDER_NAMES = new Set(['fast2sms', '2factor', 'msg91', 'twilio', 'webhook', 'test_mock', 'none']);
 
-// 1. Send / Generate OTP (With Server-Side In-Flight Mutex & Duplicate Protection)
-app.post('/api/otp/send', otpSendLimiter, async (req, res) => {
-  try {
-    const { phone, purpose } = req.body;
-    const cleanPhone = cleanPhoneDigits(phone);
-    if (!cleanPhone || cleanPhone.length !== 10) {
-      return res.status(400).json({
-        success: false,
-        error: 'INVALID_PHONE',
-        message: 'தயவுசெய்து சரியான 10-இலக்க மொபைல் எண்ணை உள்ளிடவும். (Please enter a valid 10-digit mobile number)'
-      });
+function sanitizeSmsProviderName(rawProvider) {
+  const normalized = String(rawProvider || 'none').trim().toLowerCase();
+  return SAFE_SMS_PROVIDER_NAMES.has(normalized) ? normalized : 'provider';
+}
+
+function createOtpRouteHandlers({
+  OtpSessionModel = OtpSession,
+  CustomerModel = Customer,
+  dispatchSms = dispatchSmsOtp,
+  hashOtpFn = hashOtp,
+  hashVerifiedTokenFn = hashVerifiedOtpToken,
+  generateOtpFn = generateSecureOtp,
+  signCustomerTokenFn = signCustomerToken,
+  signTrackingTokenFn = signTrackingToken,
+  isTestOtpAllowedFn = isTestOtpAllowed,
+  nowFn = () => Date.now(),
+  inFlightLocksMap = inFlightSmsLocks,
+  recentDispatchesMap = recentDispatches,
+  env = process.env
+} = {}) {
+  const buildPhoneQuery = (cleanPhone) => ({
+    $or: [
+      { phone: cleanPhone },
+      { phone: `+91${cleanPhone}` },
+      { phone: `91${cleanPhone}` },
+      { phone: `+91 ${cleanPhone}` }
+    ]
+  });
+
+  const validatePendingVerificationToken = async (cleanPhone, rawVerifiedToken, expectedPurpose) => {
+    if (typeof rawVerifiedToken !== 'string' || rawVerifiedToken.trim().length < 16) {
+      return { ok: false, error: 'OTP_VERIFICATION_REQUIRED' };
     }
+    const tokenHash = hashVerifiedTokenFn(rawVerifiedToken.trim());
+    const nowDate = new Date(nowFn());
 
-    const now = Date.now();
-
-    // 1. SYNCHRONOUS LOCK CHECK: If a dispatch is ALREADY in progress for this phone, await it immediately
-    if (inFlightSmsLocks.has(cleanPhone)) {
-      console.log(`🔒 [SMS In-Flight Mutex] Concurrent request joined active lock for +91 ${cleanPhone}. Zero additional SMS calls.`);
-      try {
-        const joinedResult = await inFlightSmsLocks.get(cleanPhone);
-        return res.json(joinedResult);
-      } catch (inFlightErr) {
-        return res.status(500).json({ success: false, error: 'OTP_DISPATCH_IN_FLIGHT_ERROR' });
-      }
-    }
-
-    // 2. RECENT DISPATCH IDEMPOTENCY CHECK (In-Memory Fast Guard)
-    const recent = recentDispatches.get(cleanPhone);
-    if (recent) {
-      const elapsedSec = Math.floor((now - recent.timestamp) / 1000);
-      if (elapsedSec < RESEND_COOLDOWN_SECONDS) {
-        const retryAfter = RESEND_COOLDOWN_SECONDS - elapsedSec;
-        console.log(`⏱️ [SMS Duplicate Guard] Cooldown active for +91 ${cleanPhone} (${elapsedSec}s elapsed). Returning existing dispatch state without calling Fast2SMS.`);
-        return res.json({
-          ...recent.responsePayload,
-          alreadyDispatched: true,
-          resendCooldown: retryAfter,
-          message: `OTP ஏற்கனவே உங்கள் மொபைல் எண்ணிற்கு அனுப்பப்பட்டது. (${retryAfter}s காத்திருக்கவும்)`
-        });
-      }
-    }
-
-    // 3. SYNCHRONOUSLY ACQUIRE LOCK BEFORE ANY ASYNC OPERATION
-    let resolveLock, rejectLock;
-    const lockPromise = new Promise((resolve, reject) => {
-      resolveLock = resolve;
-      rejectLock = reject;
+    const record = await OtpSessionModel.findOne({
+      phone: cleanPhone,
+      verifiedTokenHash: tokenHash,
+      verifiedPurpose: expectedPurpose,
+      verifiedConsumed: false,
+      verifiedExpiresAt: { $gt: nowDate }
     });
-    inFlightSmsLocks.set(cleanPhone, lockPromise);
 
-    (async () => {
+    if (!record) {
+      return { ok: false, error: 'INVALID_OR_EXPIRED_VERIFICATION_TOKEN' };
+    }
+    return { ok: true, tokenHash };
+  };
+
+  const consumeVerificationToken = async (cleanPhone, tokenHash, expectedPurpose) => {
+    const nowDate = new Date(nowFn());
+    const consumed = await OtpSessionModel.findOneAndUpdate(
+      {
+        phone: cleanPhone,
+        verifiedTokenHash: tokenHash,
+        verifiedPurpose: expectedPurpose,
+        verifiedConsumed: false,
+        verifiedExpiresAt: { $gt: nowDate }
+      },
+      {
+        $set: {
+          verifiedConsumed: true,
+          verifiedTokenHash: null,
+          verifiedToken: null,
+          consumedAt: nowDate
+        }
+      },
+      { new: true }
+    );
+    return Boolean(consumed);
+  };
+
+  return {
+    // 1. Send / Generate OTP (Explicit failure when unconfigured or dispatch fails; never claims OTP sent)
+    async sendOtp(req, res) {
       try {
-        // Database Cooldown Check
-        const existing = await OtpSession.findOne({ phone: cleanPhone }).lean();
-        if (existing && existing.lastSentAt) {
-          const elapsedSeconds = Math.floor((now - new Date(existing.lastSentAt).getTime()) / 1000);
-          if (elapsedSeconds < RESEND_COOLDOWN_SECONDS) {
-            const retryAfter = RESEND_COOLDOWN_SECONDS - elapsedSeconds;
-            console.log(`⏱️ [SMS DB Cooldown Guard] DB Cooldown active for +91 ${cleanPhone} (${elapsedSeconds}s elapsed). Blocking duplicate Fast2SMS call.`);
-            const cooldownPayload = {
+        const { phone, purpose } = req.body || {};
+        const cleanPhone = cleanPhoneDigits(phone);
+        if (!cleanPhone || cleanPhone.length !== 10) {
+          return res.status(400).json({
+            success: false,
+            error: 'INVALID_PHONE',
+            message: 'தயவுசெய்து சரியான 10-இலக்க மொபைல் எண்ணை உள்ளிடவும். (Please enter a valid 10-digit mobile number)'
+          });
+        }
+
+        const normalizedPurpose = normalizeOtpPurpose(purpose);
+        if (!normalizedPurpose) {
+          return res.status(400).json({
+            success: false,
+            error: 'INVALID_OTP_PURPOSE',
+            message: 'தவறான OTP நோக்கம். (Invalid OTP purpose)'
+          });
+        }
+
+        const now = nowFn();
+        // Phone-scoped lock & recent-dispatch key: prevents simultaneous cross-purpose SMS dispatches & duplicate upserts
+        const lockKey = cleanPhone;
+
+        // 1. SYNCHRONOUS PHONE-SCOPED LOCK CHECK: Serialize all concurrent OTP requests for the same phone across all purposes
+        if (inFlightLocksMap.has(lockKey)) {
+          const inFlight = inFlightLocksMap.get(lockKey);
+          console.log(`🔒 [SMS In-Flight Mutex] Concurrent request joined active phone lock for +91 ${maskPhoneForLog(cleanPhone)}. Zero additional SMS calls.`);
+          try {
+            const joined = await inFlight.promise;
+            if (inFlight.purpose !== normalizedPurpose && joined.statusCode === 200) {
+              return res.status(429).json({
+                success: false,
+                error: 'RESEND_COOLDOWN',
+                message: `தயவுசெய்து ${RESEND_COOLDOWN_SECONDS} வினாடிகள் காத்திருந்து மீண்டும் முயற்சிக்கவும். (An OTP was just requested for this mobile number. Please wait ${RESEND_COOLDOWN_SECONDS}s.)`,
+                retryAfter: RESEND_COOLDOWN_SECONDS
+              });
+            }
+            return res.status(joined.statusCode || 200).json(joined.payload);
+          } catch (inFlightErr) {
+            return res.status(500).json({
               success: false,
-              error: 'RESEND_COOLDOWN',
-              message: `தயவுசெய்து ${retryAfter} வினாடிகள் காத்திருந்து மீண்டும் முயற்சிக்கவும். (Please wait ${retryAfter}s before requesting a new OTP)`,
-              retryAfter
-            };
-            resolveLock(cooldownPayload);
-            return res.status(429).json(cooldownPayload);
+              error: 'OTP_DISPATCH_IN_FLIGHT_ERROR',
+              message: 'SMS OTP அனுப்புவதில் பிழை ஏற்பட்டது. தயவுசெய்து மீண்டும் முயற்சிக்கவும். (Failed to process OTP request.)'
+            });
           }
         }
 
-        // Generate Secure 6-Digit OTP
-        const otp = generateSecureOtp();
-        const otpHash = hashOtp(cleanPhone, otp);
-        const expiresAt = new Date(Date.now() + OTP_EXPIRY_MINUTES * 60 * 1000);
+        // 2. SYNCHRONOUS CROSS-PURPOSE COOLDOWN CHECK (phone-scoped; same-purpose alreadyDispatched is verified against active DB session inside lock)
+        const preLockRecent = recentDispatchesMap.get(lockKey);
+        if (preLockRecent && preLockRecent.responsePayload?.success === true) {
+          const elapsedSec = Math.floor((now - preLockRecent.timestamp) / 1000);
+          if (elapsedSec < RESEND_COOLDOWN_SECONDS && preLockRecent.purpose && preLockRecent.purpose !== normalizedPurpose) {
+            const retryAfter = RESEND_COOLDOWN_SECONDS - elapsedSec;
+            return res.status(429).json({
+              success: false,
+              error: 'RESEND_COOLDOWN',
+              message: `தயவுசெய்து ${retryAfter} வினாடிகள் காத்திருந்து மீண்டும் முயற்சிக்கவும். (Please wait ${retryAfter}s before requesting an OTP for another action.)`,
+              retryAfter
+            });
+          }
+        }
 
-        // Save to MongoDB immediately with current timestamp
-        await OtpSession.findOneAndUpdate(
+        // 3. SYNCHRONOUSLY ACQUIRE PHONE-SCOPED LOCK BEFORE ANY ASYNC OPERATION
+        let resolveLock;
+        let rejectLock;
+        const lockPromise = new Promise((resolve, reject) => {
+          resolveLock = resolve;
+          rejectLock = reject;
+        });
+        // Attach no-op rejection handler immediately so a solo DB failure never triggers Node.js UnhandledPromiseRejection (F-2167-3);
+        // waiting concurrent callers still await lockPromise directly and catch the rejection cleanly.
+        lockPromise.catch(() => {});
+        inFlightLocksMap.set(lockKey, { promise: lockPromise, purpose: normalizedPurpose });
+
+        try {
+          // Database session & cooldown check (skips buffering hang if default Mongoose model is disconnected so unconfigured SMS fails fast with 503)
+          const skipDisconnectedDefaultLookup = OtpSessionModel === OtpSession && mongoose.connection.readyState !== 1;
+          const existingQuery = skipDisconnectedDefaultLookup ? null : OtpSessionModel.findOne({ phone: cleanPhone });
+          const existing = existingQuery
+            ? (typeof existingQuery?.lean === 'function' ? await existingQuery.lean() : await existingQuery)
+            : null;
+
+          // Protect active, unconsumed, unexpired post-OTP verification token sessions from unauthenticated overwrite (F-2167-4)
+          const hasActiveVerifiedSession = Boolean(
+            existing &&
+            existing.verifiedTokenHash &&
+            existing.verifiedConsumed !== true &&
+            existing.verifiedExpiresAt &&
+            new Date(existing.verifiedExpiresAt).getTime() > now
+          );
+          if (hasActiveVerifiedSession) {
+            recentDispatchesMap.delete(lockKey);
+            const retryAfter = Math.max(1, Math.ceil((new Date(existing.verifiedExpiresAt).getTime() - now) / 1000));
+            const activeVerifiedPayload = {
+              success: false,
+              error: 'VERIFICATION_SESSION_ACTIVE',
+              message: 'OTP சரிபார்ப்பு ஏற்கனவே முடிந்து செயலில் உள்ளது. தயவுசெய்து பதிவை முடிக்கவும் அல்லது சிறிது நேரம் கழித்து மீண்டும் முயற்சிக்கவும். (An active OTP verification session already exists for this mobile number.)',
+              retryAfter
+            };
+            resolveLock({ statusCode: 429, payload: activeVerifiedPayload });
+            return res.status(429).json(activeVerifiedPayload);
+          }
+
+          const hasActiveUnconsumedOtp = Boolean(
+            existing &&
+            existing.otpHash &&
+            !existing.otpConsumed &&
+            existing.expiresAt &&
+            new Date(existing.expiresAt).getTime() > now
+          );
+
+          // Same-purpose dispatch cache check: ONLY return alreadyDispatched=true when a valid, active, unconsumed OTP session exists in DB (F-2167-4)
+          const recent = recentDispatchesMap.get(lockKey);
+          if (recent && recent.responsePayload?.success === true) {
+            const elapsedSec = Math.floor((now - recent.timestamp) / 1000);
+            if (!hasActiveUnconsumedOtp || elapsedSec >= RESEND_COOLDOWN_SECONDS) {
+              recentDispatchesMap.delete(lockKey);
+            } else {
+              const retryAfter = RESEND_COOLDOWN_SECONDS - elapsedSec;
+              if (recent.purpose && recent.purpose !== normalizedPurpose) {
+                const crossPayload = {
+                  success: false,
+                  error: 'RESEND_COOLDOWN',
+                  message: `தயவுசெய்து ${retryAfter} வினாடிகள் காத்திருந்து மீண்டும் முயற்சிக்கவும். (Please wait ${retryAfter}s before requesting an OTP for another action.)`,
+                  retryAfter
+                };
+                resolveLock({ statusCode: 429, payload: crossPayload });
+                return res.status(429).json(crossPayload);
+              }
+              console.log(`⏱️ [SMS Duplicate Guard] Cooldown active for +91 ${maskPhoneForLog(cleanPhone)} (${elapsedSec}s elapsed).`);
+              const alreadyPayload = {
+                ...recent.responsePayload,
+                alreadyDispatched: true,
+                resendCooldown: retryAfter,
+                message: `OTP ஏற்கனவே உங்கள் மொபைல் எண்ணிற்கு அனுப்பப்பட்டது. (${retryAfter}s காத்திருக்கவும்)`
+              };
+              resolveLock({ statusCode: 200, payload: alreadyPayload });
+              return res.status(200).json(alreadyPayload);
+            }
+          }
+
+          if (hasActiveUnconsumedOtp && existing.lastSentAt) {
+            const elapsedSeconds = Math.floor((now - new Date(existing.lastSentAt).getTime()) / 1000);
+            if (elapsedSeconds < RESEND_COOLDOWN_SECONDS) {
+              const retryAfter = RESEND_COOLDOWN_SECONDS - elapsedSeconds;
+              console.log(`⏱️ [SMS DB Cooldown Guard] DB Cooldown active for +91 ${maskPhoneForLog(cleanPhone)} (${elapsedSeconds}s elapsed).`);
+              const cooldownPayload = {
+                success: false,
+                error: 'RESEND_COOLDOWN',
+                message: `தயவுசெய்து ${retryAfter} வினாடிகள் காத்திருந்து மீண்டும் முயற்சிக்கவும். (Please wait ${retryAfter}s before requesting a new OTP)`,
+                retryAfter
+              };
+              resolveLock({ statusCode: 429, payload: cooldownPayload });
+              return res.status(429).json(cooldownPayload);
+            }
+          }
+
+          // Generate Secure 6-Digit OTP (never logged or returned in API responses)
+          const otp = generateOtpFn();
+          const otpHash = hashOtpFn(cleanPhone, otp);
+          const expiresAt = new Date(now + OTP_EXPIRY_MINUTES * 60 * 1000);
+
+          // Dispatch via configured SMS Gateway BEFORE claiming delivery or persisting active OTP cooldown
+          let dispatchResult;
+          try {
+            dispatchResult = await dispatchSms(cleanPhone, otp, normalizedPurpose);
+          } catch (dispatchErr) {
+            console.error('❌ [OTP Dispatch Exception]:', dispatchErr?.message || 'Unknown error');
+            dispatchResult = { success: false, provider: 'provider', error: 'SMS_DISPATCH_FAILED' };
+          }
+
+          if (!dispatchResult || dispatchResult.success !== true) {
+            const isUnconfigured =
+              dispatchResult?.error === 'SMS_GATEWAY_NOT_CONFIGURED' ||
+              dispatchResult?.error === 'FAST2SMS_API_KEY_NOT_CONFIGURED' ||
+              dispatchResult?.error === 'INVALID_API_KEY_PLACEHOLDER' ||
+              dispatchResult?.provider === 'none' ||
+              !dispatchResult?.provider;
+
+            const safeProvider = sanitizeSmsProviderName(isUnconfigured ? 'none' : dispatchResult?.provider);
+            const errorCode = isUnconfigured ? 'SMS_GATEWAY_NOT_CONFIGURED' : 'SMS_DISPATCH_FAILED';
+            const statusCode = isUnconfigured ? 503 : 502;
+            const userMessage = isUnconfigured
+              ? 'SMS OTP சேவை தற்போது கிடைக்கவில்லை. தயவுசெய்து பின்னர் முயற்சிக்கவும் அல்லது மையத்தைத் தொடர்பு கொள்ளவும். (SMS OTP service is currently unavailable. Please try again later or contact the centre.)'
+              : 'SMS OTP அனுப்ப முடியவில்லை. தயவுசெய்து சிறிது நேரம் கழித்து மீண்டும் முயற்சிக்கவும். (Failed to deliver SMS OTP. Please try again later.)';
+
+            const failurePayload = {
+              success: false,
+              error: errorCode,
+              message: userMessage,
+              deliveryStatus: {
+                dispatched: false,
+                provider: safeProvider,
+                error: errorCode
+              }
+            };
+
+            resolveLock({ statusCode, payload: failurePayload });
+            return res.status(statusCode).json(failurePayload);
+          }
+
+          // Only persist OTP session and cooldown AFTER confirmed SMS dispatch (handle unique index E11000 safely)
+          const sessionSetDoc = {
+            phone: cleanPhone,
+            otpHash,
+            otpConsumed: false,
+            purpose: normalizedPurpose,
+            expiresAt,
+            attempts: 0,
+            maxAttempts: MAX_OTP_ATTEMPTS,
+            lastSentAt: new Date(now),
+            verifiedToken: null,
+            verifiedTokenHash: null,
+            verifiedPurpose: null,
+            verifiedAt: null,
+            verifiedExpiresAt: null,
+            verifiedConsumed: false,
+            consumedAt: null
+          };
+
+          try {
+            await OtpSessionModel.findOneAndUpdate(
+              { phone: cleanPhone },
+              { $set: sessionSetDoc },
+              { upsert: true, new: true }
+            );
+          } catch (upsertErr) {
+            if (upsertErr && upsertErr.code === 11000) {
+              // Safe recovery from cross-instance duplicate-key race on unique phone index;
+              // never overwrite an active unconsumed verifiedTokenHash session.
+              const racingQuery = OtpSessionModel.findOne({ phone: cleanPhone });
+              const racingDoc = racingQuery
+                ? (typeof racingQuery?.lean === 'function' ? await racingQuery.lean() : await racingQuery)
+                : null;
+              if (
+                racingDoc &&
+                racingDoc.verifiedTokenHash &&
+                racingDoc.verifiedConsumed !== true &&
+                racingDoc.verifiedExpiresAt &&
+                new Date(racingDoc.verifiedExpiresAt).getTime() > now
+              ) {
+                const retryAfter = Math.max(1, Math.ceil((new Date(racingDoc.verifiedExpiresAt).getTime() - now) / 1000));
+                const activePayload = {
+                  success: false,
+                  error: 'VERIFICATION_SESSION_ACTIVE',
+                  message: 'OTP சரிபார்ப்பு ஏற்கனவே முடிந்து செயலில் உள்ளது. தயவுசெய்து பதிவை முடிக்கவும் அல்லது சிறிது நேரம் கழித்து மீண்டும் முயற்சிக்கவும். (An active OTP verification session already exists for this mobile number.)',
+                  retryAfter
+                };
+                resolveLock({ statusCode: 429, payload: activePayload });
+                return res.status(429).json(activePayload);
+              }
+
+              const retried = await OtpSessionModel.findOneAndUpdate(
+                { phone: cleanPhone },
+                { $set: sessionSetDoc },
+                { upsert: false, new: true }
+              );
+              if (!retried) {
+                const dupPayload = {
+                  success: false,
+                  error: 'RESEND_COOLDOWN',
+                  message: `தயவுசெய்து ${RESEND_COOLDOWN_SECONDS} வினாடிகள் காத்திருந்து மீண்டும் முயற்சிக்கவும். (Please wait ${RESEND_COOLDOWN_SECONDS}s before requesting a new OTP)`,
+                  retryAfter: RESEND_COOLDOWN_SECONDS
+                };
+                resolveLock({ statusCode: 429, payload: dupPayload });
+                return res.status(429).json(dupPayload);
+              }
+            } else {
+              throw upsertErr;
+            }
+          }
+
+          const maskedPhone = maskPhoneForLog(cleanPhone);
+          const safeProvider = sanitizeSmsProviderName(dispatchResult.provider);
+          const responsePayload = {
+            success: true,
+            message: `OTP உங்கள் மொபைல் எண் +91 ${maskedPhone}-க்கு வெற்றிகரமாக அனுப்பப்பட்டது.`,
+            expiresIn: OTP_EXPIRY_MINUTES * 60,
+            resendCooldown: RESEND_COOLDOWN_SECONDS,
+            deliveryStatus: {
+              dispatched: true,
+              provider: safeProvider
+            }
+          };
+
+          // Cache ONLY successful dispatches (phone-scoped with purpose metadata)
+          recentDispatchesMap.set(lockKey, {
+            timestamp: nowFn(),
+            purpose: normalizedPurpose,
+            responsePayload
+          });
+
+          resolveLock({ statusCode: 200, payload: responsePayload });
+          return res.status(200).json(responsePayload);
+        } catch (err) {
+          console.error('OTP Send Execution Error:', err?.message || 'Unknown error');
+          rejectLock(err);
+          return res.status(500).json({
+            success: false,
+            error: 'OTP_SEND_FAILED',
+            message: 'SMS OTP அனுப்புவதில் பிழை ஏற்பட்டது. தயவுசெய்து மீண்டும் முயற்சிக்கவும். (Failed to process OTP request.)'
+          });
+        } finally {
+          inFlightLocksMap.delete(lockKey);
+        }
+      } catch (err) {
+        console.error('OTP Send Synchronous Error:', err?.message || 'Unknown error');
+        return res.status(500).json({
+          success: false,
+          error: 'OTP_SEND_FAILED',
+          message: 'SMS OTP அனுப்புவதில் பிழை ஏற்பட்டது. தயவுசெய்து மீண்டும் முயற்சிக்கவும். (Failed to process OTP request.)'
+        });
+      }
+    },
+
+    // 2. Verify OTP (Strict purpose binding, single-use OTP consumption, server-persisted verifiedTokenHash)
+    async verifyOtp(req, res) {
+      try {
+        const { phone, otp, purpose } = req.body || {};
+        const cleanPhone = cleanPhoneDigits(phone);
+        if (!cleanPhone || cleanPhone.length !== 10) {
+          return res.status(400).json({
+            success: false,
+            error: 'INVALID_PHONE',
+            message: 'சரியான 10-இலக்க மொபைல் எண் தேவை.'
+          });
+        }
+
+        const normalizedPurpose = normalizeOtpPurpose(purpose);
+        if (!normalizedPurpose) {
+          return res.status(400).json({
+            success: false,
+            error: 'INVALID_OTP_PURPOSE',
+            message: 'தவறான OTP நோக்கம். (Invalid OTP purpose)'
+          });
+        }
+
+        const inputOtp = String(otp || '').trim();
+        if (!inputOtp || (inputOtp.length !== 4 && inputOtp.length !== 6)) {
+          return res.status(400).json({
+            success: false,
+            error: 'INVALID_OTP_FORMAT',
+            message: 'தயவுசெய்து சரியான OTP எண்ணை உள்ளிடவும்.'
+          });
+        }
+
+        const session = await OtpSessionModel.findOne({ phone: cleanPhone });
+        if (!session || session.otpConsumed || !session.otpHash) {
+          return res.status(400).json({
+            success: false,
+            error: 'OTP_NOT_FOUND',
+            message: 'OTP கோரப்படவில்லை அல்லது காலாவதியாகிவிட்டது. தயவுசெய்து புதிய OTP பெறவும். (OTP not found or expired)'
+          });
+        }
+
+        const nowDate = new Date(nowFn());
+
+        // Check Expiration
+        if (nowDate > new Date(session.expiresAt)) {
+          await OtpSessionModel.deleteOne({ _id: session._id });
+          recentDispatchesMap.delete(cleanPhone);
+          return res.status(410).json({
+            success: false,
+            error: 'OTP_EXPIRED',
+            message: 'OTP காலாவதியாகிவிட்டது (OTP has expired). தயவுசெய்து புதிய OTP கோரவும்.'
+          });
+        }
+
+        // Strict Purpose Binding: prevent an OTP requested for one flow (e.g. track) from verifying another (e.g. register)
+        const sessionPurpose = normalizeOtpPurpose(session.purpose);
+        if (!sessionPurpose || sessionPurpose !== normalizedPurpose) {
+          return res.status(400).json({
+            success: false,
+            error: 'OTP_PURPOSE_MISMATCH',
+            message: 'இந்த OTP வேறு சேவைக்காக கோரப்பட்டது. தயவுசெய்து புதிய OTP பெறவும். (OTP purpose mismatch. Please request a new OTP.)'
+          });
+        }
+
+        const maxAllowed = session.maxAttempts || MAX_OTP_ATTEMPTS;
+
+        // Check Attempts Limit
+        if (session.attempts >= maxAllowed) {
+          await OtpSessionModel.deleteOne({ _id: session._id });
+          recentDispatchesMap.delete(cleanPhone);
+          return res.status(429).json({
+            success: false,
+            error: 'MAX_ATTEMPTS_EXCEEDED',
+            message: 'அதிக முறை தவறான OTP உள்ளிடப்பட்டது. பாதுகாப்பு கருதி புதிய OTP பெறவும். (Maximum attempts exceeded)',
+            attemptsRemaining: 0
+          });
+        }
+
+        // Validate OTP with constant-time digest comparison (dev-mode test OTP strictly disabled in production & staging)
+        const computedOtpHash = hashOtpFn(cleanPhone, inputOtp);
+        const isHashValid = timingSafeEqualHex(computedOtpHash, session.otpHash);
+        const isDevTestValid = isTestOtpAllowedFn(env) && timingSafeEqualHex(
+          crypto.createHash('sha256').update(inputOtp).digest('hex'),
+          crypto.createHash('sha256').update(String(env.TEST_OTP || '998877')).digest('hex')
+        );
+
+        if (!isHashValid && !isDevTestValid) {
+          // Atomic MongoDB $inc prevents concurrent invalid-attempt races from exceeding maxAttempts
+          const incremented = await OtpSessionModel.findOneAndUpdate(
+            {
+              _id: session._id,
+              phone: cleanPhone,
+              purpose: normalizedPurpose,
+              otpHash: session.otpHash,
+              otpConsumed: { $ne: true },
+              expiresAt: { $gt: nowDate },
+              attempts: { $lt: maxAllowed }
+            },
+            { $inc: { attempts: 1 } },
+            { new: true }
+          );
+
+          if (!incremented) {
+            const latest = await OtpSessionModel.findOne({ _id: session._id });
+            if (latest && latest.attempts >= (latest.maxAttempts || MAX_OTP_ATTEMPTS)) {
+              await OtpSessionModel.deleteOne({ _id: session._id });
+              recentDispatchesMap.delete(cleanPhone);
+              return res.status(429).json({
+                success: false,
+                error: 'MAX_ATTEMPTS_EXCEEDED',
+                message: 'அதிக முறை தவறான OTP உள்ளிடப்பட்டது. புதிய OTP பெறவும். (Maximum attempts exceeded)',
+                attemptsRemaining: 0
+              });
+            }
+            if (latest && nowDate > new Date(latest.expiresAt)) {
+              await OtpSessionModel.deleteOne({ _id: session._id });
+              recentDispatchesMap.delete(cleanPhone);
+              return res.status(410).json({
+                success: false,
+                error: 'OTP_EXPIRED',
+                message: 'OTP காலாவதியாகிவிட்டது (OTP has expired). தயவுசெய்து புதிய OTP கோரவும்.'
+              });
+            }
+            return res.status(400).json({
+              success: false,
+              error: 'OTP_NOT_FOUND',
+              message: 'OTP ஏற்கனவே பயன்படுத்தப்பட்டது அல்லது காலாவதியாகிவிட்டது. (OTP already used or expired)'
+            });
+          }
+
+          const remainingAttempts = (incremented.maxAttempts || MAX_OTP_ATTEMPTS) - incremented.attempts;
+          if (remainingAttempts <= 0) {
+            await OtpSessionModel.deleteOne({ _id: incremented._id });
+            recentDispatchesMap.delete(cleanPhone);
+            return res.status(429).json({
+              success: false,
+              error: 'MAX_ATTEMPTS_EXCEEDED',
+              message: 'அதிக முறை தவறான OTP உள்ளிடப்பட்டது. புதிய OTP பெறவும். (Maximum attempts exceeded)',
+              attemptsRemaining: 0
+            });
+          }
+
+          return res.status(400).json({
+            success: false,
+            error: 'INVALID_OTP',
+            message: `தவறான OTP எண் (Invalid OTP). மீதமுள்ள முயற்சிகள்: ${remainingAttempts}`,
+            attemptsRemaining: remainingAttempts
+          });
+        }
+
+        // Strict atomic OTP consumption filter: binds id, phone, purpose, hash, unconsumed, unexpired, and within attempts
+        const atomicConsumeFilter = {
+          _id: session._id,
+          phone: cleanPhone,
+          purpose: normalizedPurpose,
+          otpHash: session.otpHash,
+          otpConsumed: { $ne: true },
+          expiresAt: { $gt: nowDate },
+          attempts: { $lt: maxAllowed }
+        };
+
+        // Purpose: 'track' -> issue ephemeral trackingToken ONLY (NEVER verifiedToken or customerToken)
+        if (normalizedPurpose === 'track') {
+          const deleted = await OtpSessionModel.findOneAndDelete(atomicConsumeFilter);
+          if (!deleted) {
+            return res.status(400).json({
+              success: false,
+              error: 'OTP_NOT_FOUND',
+              message: 'OTP ஏற்கனவே பயன்படுத்தப்பட்டது அல்லது காலாவதியாகிவிட்டது. (OTP already used or expired)'
+            });
+          }
+
+          // Invalidate dispatch cache immediately after OTP consumption so subsequent resends never return stale alreadyDispatched (F-2167-4)
+          recentDispatchesMap.delete(cleanPhone);
+
+          const trackingToken = signTrackingTokenFn(cleanPhone);
+          return res.json({
+            success: true,
+            message: '✅ OTP வெற்றிகரமாக சரிபார்க்கப்பட்டது! (OTP verified successfully)',
+            purpose: 'track',
+            trackingToken,
+            phone: cleanPhone
+          });
+        }
+
+        // Purpose: 'register' or 'reset_password' -> atomically consume OTP and persist single-use verifiedTokenHash
+        const verifiedToken = `ovtok_${crypto.randomBytes(32).toString('hex')}`;
+        const verifiedTokenHash = hashVerifiedTokenFn(verifiedToken);
+        const verifiedExpiresAt = new Date(nowFn() + VERIFIED_TOKEN_EXPIRY_MS);
+
+        const updatedSession = await OtpSessionModel.findOneAndUpdate(
+          atomicConsumeFilter,
+          {
+            $set: {
+              otpHash: '',
+              otpConsumed: true,
+              verifiedToken: null,
+              verifiedTokenHash,
+              verifiedPurpose: normalizedPurpose,
+              verifiedAt: nowDate,
+              verifiedExpiresAt,
+              expiresAt: verifiedExpiresAt,
+              verifiedConsumed: false,
+              consumedAt: null
+            }
+          },
+          { new: true }
+        );
+
+        if (!updatedSession) {
+          return res.status(400).json({
+            success: false,
+            error: 'OTP_NOT_FOUND',
+            message: 'OTP ஏற்கனவே பயன்படுத்தப்பட்டது அல்லது காலாவதியாகிவிட்டது. (OTP already used or expired)'
+          });
+        }
+
+        // Invalidate dispatch cache immediately after OTP consumption (F-2167-4)
+        recentDispatchesMap.delete(cleanPhone);
+
+        return res.json({
+          success: true,
+          message: '✅ OTP வெற்றிகரமாக சரிபார்க்கப்பட்டது! (OTP verified successfully)',
+          purpose: normalizedPurpose,
+          verifiedToken,
+          expiresIn: Math.floor(VERIFIED_TOKEN_EXPIRY_MS / 1000),
+          phone: cleanPhone
+        });
+      } catch (err) {
+        console.error('OTP Verify Error:', err?.message || 'Unknown error');
+        return res.status(500).json({
+          success: false,
+          error: 'OTP_VERIFY_FAILED',
+          message: 'OTP சரிபார்ப்பில் பிழை ஏற்பட்டது. தயவுசெய்து மீண்டும் முயற்சிக்கவும்.'
+        });
+      }
+    },
+
+    // 3. Customer Registration (Requires valid, unexpired, single-use server-issued 'register' verifiedToken)
+    async registerCustomer(req, res) {
+      try {
+        const { phone, verifiedToken, name, dob, aadhaarNo, password } = req.body || {};
+        const cleanPhone = cleanPhoneDigits(phone);
+        if (!cleanPhone || cleanPhone.length !== 10) {
+          return res.status(400).json({
+            success: false,
+            error: 'INVALID_PHONE',
+            message: '10-இலக்க மொபைல் எண் தேவை.'
+          });
+        }
+
+        // Strict server-side OTP verification check BEFORE input mutation (never trusts truthy verifiedToken)
+        const tokenCheck = await validatePendingVerificationToken(cleanPhone, verifiedToken, 'register');
+        if (!tokenCheck.ok) {
+          return res.status(401).json({
+            success: false,
+            error: tokenCheck.error,
+            message: 'OTP சரிபார்ப்பு தேவை அல்லது காலாவதியாகிவிட்டது. தயவுசெய்து புதிய OTP பெறவும். (Valid registration OTP verification required.)'
+          });
+        }
+
+        if (!name || !dob || !aadhaarNo || !password || typeof password !== 'string' || password.length < 4) {
+          return res.status(400).json({
+            success: false,
+            error: 'INVALID_INPUT',
+            message: 'அனைத்து விவரங்களையும் சரியாக உள்ளிடவும். கடவுச்சொல் குறைந்தது 4 எழுத்துக்கள் இருக்க வேண்டும்.'
+          });
+        }
+
+        // Atomic single-use token consumption (defeats replay & concurrent double-use)
+        const consumed = await consumeVerificationToken(cleanPhone, tokenCheck.tokenHash, 'register');
+        if (!consumed) {
+          return res.status(401).json({
+            success: false,
+            error: 'INVALID_OR_EXPIRED_VERIFICATION_TOKEN',
+            message: 'OTP சரிபார்ப்பு ஏற்கனவே பயன்படுத்தப்பட்டது அல்லது காலாவதியாகிவிட்டது. (Verification token already used or expired.)'
+          });
+        }
+
+        const salt = crypto.randomBytes(16).toString('hex');
+        const passwordHash = hashCustomerPassword(password, salt);
+        const cleanAadhaar = String(aadhaarNo).replace(/\D/g, '').slice(0, 12);
+        const customerToken = signCustomerTokenFn(cleanPhone);
+
+        const customer = await CustomerModel.findOneAndUpdate(
           { phone: cleanPhone },
           {
             $set: {
               phone: cleanPhone,
-              otpHash,
-              purpose: purpose || 'general',
-              expiresAt,
-              attempts: 0,
-              maxAttempts: MAX_OTP_ATTEMPTS,
-              lastSentAt: new Date(),
-              verifiedToken: null
+              name: sanitizeInput(name),
+              dob: sanitizeInput(dob),
+              aadhaarNo: cleanAadhaar,
+              passwordHash,
+              passwordSalt: salt,
+              activeSessionTokens: [customerToken],
+              profile: {
+                name: sanitizeInput(name),
+                dob: sanitizeInput(dob),
+                aadhaarNo: cleanAadhaar,
+                complete: true
+              },
+              updatedAt: new Date(nowFn())
             }
           },
           { upsert: true, new: true }
         );
 
-        // Call Real Fast2SMS Gateway ONCE
-        const dispatchResult = await dispatchSmsOtp(cleanPhone, otp, purpose);
+        const safeCustomer = typeof customer?.toObject === 'function' ? customer.toObject() : { ...customer };
+        delete safeCustomer.passwordHash;
+        delete safeCustomer.passwordSalt;
+        delete safeCustomer.activeSessionTokens;
 
-        const maskedPhone = `${cleanPhone.slice(0, 3)}****${cleanPhone.slice(7)}`;
-        const responsePayload = {
+        return res.json({
           success: true,
-          message: `OTP உங்கள் மொபைல் எண் +91 ${maskedPhone}-க்கு வெற்றிகரமாக அனுப்பப்பட்டது.`,
-          expiresIn: OTP_EXPIRY_MINUTES * 60,
-          resendCooldown: RESEND_COOLDOWN_SECONDS,
-          deliveryStatus: {
-            dispatched: Boolean(dispatchResult && dispatchResult.success),
-            provider: dispatchResult ? dispatchResult.provider : 'none',
-            error: dispatchResult && !dispatchResult.success ? dispatchResult.error : undefined
-          }
-        };
+          message: '✅ புதிய கணக்கு வெற்றிகரமாக உருவாக்கப்பட்டது!',
+          customerToken,
+          phone: cleanPhone,
+          customer: safeCustomer
+        });
+      } catch (err) {
+        console.error('Customer register error:', err?.message || 'Unknown error');
+        return res.status(500).json({
+          success: false,
+          error: 'REGISTRATION_FAILED',
+          message: 'கணக்கு உருவாக்குவதில் பிழை ஏற்பட்டது.'
+        });
+      }
+    },
 
-        if (isTestOtpAllowed()) {
-          responsePayload.devDebug = { testOtp: process.env.TEST_OTP || otp };
+    // 4. Customer Set / Reset Password (Requires valid, unexpired, single-use server-issued 'reset_password' verifiedToken)
+    async setCustomerPassword(req, res) {
+      try {
+        const { phone, verifiedToken, newPassword } = req.body || {};
+        const cleanPhone = cleanPhoneDigits(phone);
+        if (!cleanPhone || cleanPhone.length !== 10) {
+          return res.status(400).json({
+            success: false,
+            error: 'INVALID_PHONE',
+            message: '10-இலக்க மொபைல் எண் தேவை.'
+          });
         }
 
-        // Cache in recent dispatches
-        recentDispatches.set(cleanPhone, {
-          timestamp: Date.now(),
-          responsePayload,
-          otpHash
-        });
+        // Strict server-side OTP verification check BEFORE password rotation
+        const tokenCheck = await validatePendingVerificationToken(cleanPhone, verifiedToken, 'reset_password');
+        if (!tokenCheck.ok) {
+          return res.status(401).json({
+            success: false,
+            error: tokenCheck.error,
+            message: 'OTP சரிபார்ப்பு தேவை அல்லது காலாவதியாகிவிட்டது. தயவுசெய்து புதிய OTP பெறவும். (Valid password-reset OTP verification required.)'
+          });
+        }
 
-        resolveLock(responsePayload);
-        res.json(responsePayload);
+        if (!newPassword || typeof newPassword !== 'string' || newPassword.length < 4) {
+          return res.status(400).json({
+            success: false,
+            error: 'INVALID_INPUT',
+            message: 'புதிய கடவுச்சொல் குறைந்தது 4 எழுத்துக்கள் இருக்க வேண்டும். (Password must be at least 4 characters)'
+          });
+        }
+
+        // Atomic single-use token consumption (defeats replay & concurrent double-use)
+        const consumed = await consumeVerificationToken(cleanPhone, tokenCheck.tokenHash, 'reset_password');
+        if (!consumed) {
+          return res.status(401).json({
+            success: false,
+            error: 'INVALID_OR_EXPIRED_VERIFICATION_TOKEN',
+            message: 'OTP சரிபார்ப்பு ஏற்கனவே பயன்படுத்தப்பட்டது அல்லது காலாவதியாகிவிட்டது. (Verification token already used or expired.)'
+          });
+        }
+
+        const salt = crypto.randomBytes(16).toString('hex');
+        const passwordHash = hashCustomerPassword(newPassword, salt);
+        const newCustomerToken = signCustomerTokenFn(cleanPhone);
+
+        const customer = await CustomerModel.findOneAndUpdate(
+          buildPhoneQuery(cleanPhone),
+          {
+            $set: {
+              passwordHash,
+              passwordSalt: salt,
+              activeSessionTokens: [newCustomerToken], // Revokes all previous sessions
+              updatedAt: new Date(nowFn())
+            }
+          },
+          { new: true }
+        );
+
+        if (!customer) {
+          return res.status(404).json({
+            success: false,
+            error: 'CUSTOMER_NOT_FOUND',
+            message: 'வாடிக்கையாளர் கணக்கு கிடைக்கவில்லை.'
+          });
+        }
+
+        const safeCustomer = typeof customer?.toObject === 'function' ? customer.toObject() : { ...customer };
+        delete safeCustomer.passwordHash;
+        delete safeCustomer.passwordSalt;
+        delete safeCustomer.activeSessionTokens;
+
+        return res.json({
+          success: true,
+          message: '✅ புதிய கடவுச்சொல் வெற்றிகரமாக அமைக்கப்பட்டது! (Password updated successfully)',
+          customerToken: newCustomerToken,
+          phone: cleanPhone,
+          customer: safeCustomer
+        });
       } catch (err) {
-        console.error('OTP Send Async Execution Error:', err);
-        rejectLock(err);
-        res.status(500).json({ success: false, error: 'Failed to process OTP request.' });
-      } finally {
-        inFlightSmsLocks.delete(cleanPhone);
+        console.error('Customer set password error:', err?.message || 'Unknown error');
+        return res.status(500).json({
+          success: false,
+          error: 'SET_PASSWORD_FAILED',
+          message: 'கடவுச்சொல் மாற்றுவதில் பிழை ஏற்பட்டது.'
+        });
       }
-    })();
-  } catch (err) {
-    console.error('OTP Send Synchronous Error:', err);
-    res.status(500).json({ success: false, error: 'Failed to process OTP request.' });
-  }
-});
+    }
+  };
+}
+
+const defaultOtpHandlers = createOtpRouteHandlers();
+
+// --- OTP API ENDPOINTS ---
+
+// 1. Send / Generate OTP
+app.post('/api/otp/send', otpSendLimiter, (req, res) => defaultOtpHandlers.sendOtp(req, res));
 
 // 2. Verify OTP
-app.post('/api/otp/verify', otpVerifyLimiter, async (req, res) => {
-  try {
-    const { phone, otp, purpose } = req.body;
-    const cleanPhone = cleanPhoneDigits(phone);
-    if (!cleanPhone || cleanPhone.length !== 10) {
-      return res.status(400).json({
-        success: false,
-        error: 'INVALID_PHONE',
-        message: 'சரியான 10-இலக்க மொபைல் எண் தேவை.'
-      });
-    }
-
-    const inputOtp = String(otp || '').trim();
-    if (!inputOtp || (inputOtp.length !== 4 && inputOtp.length !== 6)) {
-      return res.status(400).json({
-        success: false,
-        error: 'INVALID_OTP_FORMAT',
-        message: 'தயவுசெய்து சரியான OTP எண்ணை உள்ளிடவும்.'
-      });
-    }
-
-    const session = await OtpSession.findOne({ phone: cleanPhone });
-    if (!session) {
-      return res.status(400).json({
-        success: false,
-        error: 'OTP_NOT_FOUND',
-        message: 'OTP கோரப்படவில்லை அல்லது காலாவதியாகிவிட்டது. தயவுசெய்து புதிய OTP பெறவும். (OTP not found or expired)'
-      });
-    }
-
-    // Check Expiration
-    if (new Date() > new Date(session.expiresAt)) {
-      await OtpSession.deleteOne({ _id: session._id });
-      return res.status(410).json({
-        success: false,
-        error: 'OTP_EXPIRED',
-        message: 'OTP காலாவதியாகிவிட்டது (OTP has expired). தயவுசெய்து புதிய OTP கோரவும்.'
-      });
-    }
-
-    // Check Attempts Limit
-    if (session.attempts >= session.maxAttempts) {
-      await OtpSession.deleteOne({ _id: session._id });
-      return res.status(429).json({
-        success: false,
-        error: 'MAX_ATTEMPTS_EXCEEDED',
-        message: 'அதிக முறை தவறான OTP உள்ளிடப்பட்டது. பாதுகாப்பு கருதி புதிய OTP பெறவும். (Maximum attempts exceeded)'
-      });
-    }
-
-    // Validate OTP: Hash match OR dev-mode test OTP (STRICTLY DISABLED in production)
-    const isHashValid = hashOtp(cleanPhone, inputOtp) === session.otpHash;
-    const isDevTestValid = isTestOtpAllowed() && (inputOtp === (process.env.TEST_OTP || '998877'));
-
-    if (!isHashValid && !isDevTestValid) {
-      session.attempts += 1;
-      const remainingAttempts = session.maxAttempts - session.attempts;
-      
-      if (remainingAttempts <= 0) {
-        await OtpSession.deleteOne({ _id: session._id });
-        return res.status(429).json({
-          success: false,
-          error: 'MAX_ATTEMPTS_EXCEEDED',
-          message: 'அதிக முறை தவறான OTP உள்ளிடப்பட்டது. புதிய OTP பெறவும். (Maximum attempts exceeded)',
-          attemptsRemaining: 0
-        });
-      }
-
-      await session.save();
-      return res.status(400).json({
-        success: false,
-        error: 'INVALID_OTP',
-        message: `தவறான OTP எண் (Invalid OTP). மீதமுள்ள முயற்சிகள்: ${remainingAttempts}`,
-        attemptsRemaining: remainingAttempts
-      });
-    }
-
-    // Success: Generate single-use verification token, customerToken, and ephemeral trackingToken
-    const verifiedToken = crypto.randomBytes(24).toString('hex');
-    const customerToken = signCustomerToken(cleanPhone);
-    const trackingToken = signTrackingToken(cleanPhone);
-    await OtpSession.deleteOne({ _id: session._id });
-
-    // Post-OTP Customer State Resolution (Accessible ONLY with valid OTP verification)
-    const existingCustomer = await Customer.findOne({
-      $or: [
-        { phone: cleanPhone },
-        { phone: `+91${cleanPhone}` },
-        { phone: `91${cleanPhone}` },
-        { phone: `+91 ${cleanPhone}` }
-      ]
-    }).maxTimeMS(5000).lean();
-
-    const isExistingUser = Boolean(
-      existingCustomer && (
-        existingCustomer.name ||
-        existingCustomer.profile?.name ||
-        (existingCustomer.profile && existingCustomer.profile.complete)
-      )
-    );
-
-    res.json({
-      success: true,
-      message: '✅ OTP வெற்றிகரமாக சரிபார்க்கப்பட்டது! (OTP verified successfully)',
-      verifiedToken,
-      customerToken,
-      trackingToken,
-      phone: cleanPhone,
-      isExistingUser,
-      customer: existingCustomer || null
-    });
-  } catch (err) {
-    console.error('OTP Verify Error:', err);
-    res.status(500).json({ success: false, error: err.message });
-  }
-});
+app.post('/api/otp/verify', otpVerifyLimiter, (req, res) => defaultOtpHandlers.verifyOtp(req, res));
 
 // 3. Resend OTP
-app.post('/api/otp/resend', async (req, res) => {
-  // Alias to send logic
-  req.url = '/api/otp/send';
-  return app._router.handle(req, res);
-});
+app.post('/api/otp/resend', otpSendLimiter, (req, res) => defaultOtpHandlers.sendOtp(req, res));
 
 // 4. Issue / Restore Authenticated Customer Session Token (Server-Verified Only)
 app.post('/api/customer/session', async (req, res) => {
@@ -2926,141 +3550,11 @@ app.post('/api/customer/login', async (req, res) => {
   }
 });
 
-// 2. Customer Registration (Post-OTP Verified Only, Sets PBKDF2 Password)
-app.post('/api/customer/register', async (req, res) => {
-  try {
-    const auth = resolveAuthContext(req);
-    const { phone, verifiedToken, name, dob, aadhaarNo, password } = req.body || {};
-    const cleanPhone = cleanPhoneDigits(phone);
-    if (!cleanPhone || cleanPhone.length !== 10) {
-      return res.status(400).json({ success: false, error: 'INVALID_PHONE', message: '10-இலக்க மொபைல் எண் தேவை.' });
-    }
-    if (!name || !dob || !aadhaarNo || !password || password.length < 4) {
-      return res.status(400).json({ success: false, error: 'INVALID_INPUT', message: 'அனைத்து விவரங்களையும் சரியாக உள்ளிடவும். கடவுச்சொல் குறைந்தது 4 எழுத்துக்கள் இருக்க வேண்டும்.' });
-    }
+// 2. Customer Registration (Post-OTP Verified Only, Strict Server-Issued Single-Use Token)
+app.post('/api/customer/register', (req, res) => defaultOtpHandlers.registerCustomer(req, res));
 
-    // Security Check: Caller must provide valid verified token or auth context
-    const tokenHeader = req.headers['x-customer-token'] || req.headers['x-auth-token'];
-    const isAuthorized = auth.customerPhone === cleanPhone || (tokenHeader && verifyCustomerToken(tokenHeader) === cleanPhone);
-
-    if (!isAuthorized && !verifiedToken) {
-      return res.status(401).json({ success: false, error: 'UNAUTHORIZED', message: 'OTP சரிபார்ப்பு தேவை.' });
-    }
-
-    const salt = crypto.randomBytes(16).toString('hex');
-    const passwordHash = hashCustomerPassword(password, salt);
-    const cleanAadhaar = String(aadhaarNo).replace(/\D/g, '').slice(0, 12);
-
-    const customerToken = signCustomerToken(cleanPhone);
-
-    const customer = await Customer.findOneAndUpdate(
-      { phone: cleanPhone },
-      {
-        $set: {
-          phone: cleanPhone,
-          name: sanitizeInput(name),
-          dob: sanitizeInput(dob),
-          aadhaarNo: cleanAadhaar,
-          passwordHash,
-          passwordSalt: salt,
-          activeSessionTokens: [customerToken],
-          profile: {
-            name: sanitizeInput(name),
-            dob: sanitizeInput(dob),
-            aadhaarNo: cleanAadhaar,
-            complete: true
-          },
-          updatedAt: new Date()
-        }
-      },
-      { upsert: true, new: true }
-    );
-
-    const safeCustomer = customer.toObject();
-    delete safeCustomer.passwordHash;
-    delete safeCustomer.passwordSalt;
-    delete safeCustomer.activeSessionTokens;
-
-    res.json({
-      success: true,
-      message: '✅ புதிய கணக்கு வெற்றிகரமாக உருவாக்கப்பட்டது!',
-      customerToken,
-      phone: cleanPhone,
-      customer: safeCustomer
-    });
-  } catch (err) {
-    console.error('Customer register error:', err);
-    res.status(500).json({ success: false, error: 'REGISTRATION_FAILED', message: 'கணக்கு உருவாக்குவதில் பிழை ஏற்பட்டது.' });
-  }
-});
-
-// 3. Customer Set / Reset Password (Post-OTP Verified Only, Revokes Old Sessions)
-app.post('/api/customer/set-password', async (req, res) => {
-  try {
-    const auth = resolveAuthContext(req);
-    const { phone, verifiedToken, newPassword } = req.body || {};
-    const cleanPhone = cleanPhoneDigits(phone);
-    if (!cleanPhone || cleanPhone.length !== 10 || !newPassword || newPassword.length < 4) {
-      return res.status(400).json({
-        success: false,
-        error: 'INVALID_INPUT',
-        message: 'புதிய கடவுச்சொல் குறைந்தது 4 எழுத்துக்கள் இருக்க வேண்டும். (Password must be at least 4 characters)'
-      });
-    }
-
-    // Security Check: Caller must be authenticated via OTP token
-    const tokenHeader = req.headers['x-customer-token'] || req.headers['x-auth-token'];
-    const isAuthorized = auth.customerPhone === cleanPhone || (tokenHeader && verifyCustomerToken(tokenHeader) === cleanPhone);
-
-    if (!isAuthorized && !verifiedToken) {
-      return res.status(401).json({ success: false, error: 'UNAUTHORIZED', message: 'OTP சரிபார்ப்பு தேவை.' });
-    }
-
-    const salt = crypto.randomBytes(16).toString('hex');
-    const passwordHash = hashCustomerPassword(newPassword, salt);
-    const newCustomerToken = signCustomerToken(cleanPhone);
-
-    const customer = await Customer.findOneAndUpdate(
-      {
-        $or: [
-          { phone: cleanPhone },
-          { phone: `+91${cleanPhone}` },
-          { phone: `91${cleanPhone}` },
-          { phone: `+91 ${cleanPhone}` }
-        ]
-      },
-      {
-        $set: {
-          passwordHash,
-          passwordSalt: salt,
-          activeSessionTokens: [newCustomerToken], // Revokes all previous sessions
-          updatedAt: new Date()
-        }
-      },
-      { new: true }
-    );
-
-    if (!customer) {
-      return res.status(404).json({ success: false, error: 'CUSTOMER_NOT_FOUND', message: 'வாடிக்கையாளர் கணக்கு கிடைக்கவில்லை.' });
-    }
-
-    const safeCustomer = customer.toObject();
-    delete safeCustomer.passwordHash;
-    delete safeCustomer.passwordSalt;
-    delete safeCustomer.activeSessionTokens;
-
-    res.json({
-      success: true,
-      message: '✅ புதிய கடவுச்சொல் வெற்றிகரமாக அமைக்கப்பட்டது! (Password updated successfully)',
-      customerToken: newCustomerToken,
-      phone: cleanPhone,
-      customer: safeCustomer
-    });
-  } catch (err) {
-    console.error('Customer set password error:', err);
-    res.status(500).json({ success: false, error: 'SET_PASSWORD_FAILED', message: 'கடவுச்சொல் மாற்றுவதில் பிழை ஏற்பட்டது.' });
-  }
-});
+// 3. Customer Set / Reset Password (Post-OTP Verified Only, Strict Server-Issued Single-Use Token)
+app.post('/api/customer/set-password', (req, res) => defaultOtpHandlers.setCustomerPassword(req, res));
 
 // 4. Customer Logout (Revoke Active Session Token)
 app.post('/api/customer/logout', async (req, res) => {
@@ -3269,6 +3763,61 @@ function extractOwnerPhoneHint(docId, queryPhone) {
   return '';
 }
 
+const CUSTOMER_PROTECTED_TOKEN_FIELDS = new Set([
+  'lastToken',
+  'paymentStatus',
+  'utr',
+  'tokenNo',
+  'tokenId',
+  'tokenStatus',
+  'paymentVerified',
+  'paymentMode',
+  'verifiedAt',
+  'verifiedBy',
+  'amount',
+  'slot'
+]);
+
+const CUSTOMER_PROTECTED_APPLICATION_AND_AUTH_FIELDS = new Set([
+  'applications',
+  'currentStage',
+  'stage',
+  'status',
+  'statusLabel',
+  'statusColor',
+  'remarks',
+  'approvedAt',
+  'approvedBy',
+  'rejectedAt',
+  'rejectedBy',
+  'rejectionReason',
+  'adminNotes',
+  'completedAt',
+  'timeline',
+  'passwordHash',
+  'passwordSalt',
+  'activeSessionTokens',
+  'role',
+  'isAdmin'
+]);
+
+const CUSTOMER_EDITABLE_PROFILE_FIELDS = new Set([
+  'name',
+  'dob',
+  'aadhaarNo',
+  'aadhar',
+  'email',
+  'address',
+  'district',
+  'taluk',
+  'pincode',
+  'gender',
+  'fatherName',
+  'guardianName',
+  'alternatePhone',
+  'complete'
+]);
+
 function createVaultRouteHandlers(deps = {}) {
   const CustomerModel = deps.CustomerModel || Customer;
   const DocumentModelRef = deps.DocumentModelRef || DocumentModel;
@@ -3279,11 +3828,8 @@ function createVaultRouteHandlers(deps = {}) {
     async postCustomer(req, res) {
       try {
         const auth = await resolveAuthContextAsync(req, AdminAuthModel, adminTokensSet);
-        const body = req.body || {};
-        const { phone, name, profile, applications, documents, lastToken, dob, aadhaarNo, aadhar } = body;
-        const cleanPhone = cleanPhoneDigits(phone);
-        if (!cleanPhone) return res.status(400).json({ success: false, error: 'Phone number is required' });
 
+        // Strict authentication gate BEFORE reading payload or touching DB
         if (!auth.isAdmin && !auth.customerPhone) {
           const isExpired = auth.tokenStatus === 'expired';
           return res.status(401).json({
@@ -3295,35 +3841,101 @@ function createVaultRouteHandlers(deps = {}) {
           });
         }
 
-        if (!auth.isAdmin && auth.customerPhone !== cleanPhone) {
+        const body = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {};
+        const { phone, name, profile, applications, documents, lastToken, dob, aadhaarNo, aadhar } = body;
+        const rawProfile = profile && typeof profile === 'object' && !Array.isArray(profile) ? profile : null;
+
+        // Derive identity authoritatively from server-side auth context for non-admin customers
+        const requestedPhone = cleanPhoneDigits(phone || rawProfile?.phone || '');
+        const cleanPhone = auth.isAdmin ? requestedPhone : auth.customerPhone;
+        if (!cleanPhone) {
+          return res.status(400).json({ success: false, error: 'Phone number is required' });
+        }
+
+        if (!auth.isAdmin && requestedPhone && requestedPhone !== auth.customerPhone) {
           return res.status(403).json({ success: false, error: 'FORBIDDEN', message: 'You cannot modify another customer profile.' });
         }
 
-        const existingCustomer = await CustomerModel.findOne(buildPhoneFilter(cleanPhone)).lean();
+        // Strict field authorization for non-admin customers (F-2167-1 & F-2167-2):
+        // Customers may NEVER submit/overwrite lastToken, payment/token verification fields,
+        // applications[], stage/status/remarks, or auth/admin fields via POST /api/customers.
+        if (!auth.isAdmin) {
+          const bodyKeys = Object.keys(body);
+          const profileKeys = rawProfile ? Object.keys(rawProfile) : [];
+
+          const hasForbiddenTokenField = (keys, sourceObj) =>
+            keys.some((k) => CUSTOMER_PROTECTED_TOKEN_FIELDS.has(k) && sourceObj[k] !== undefined);
+          const hasForbiddenAppOrAuthField = (keys, sourceObj) =>
+            keys.some((k) => CUSTOMER_PROTECTED_APPLICATION_AND_AUTH_FIELDS.has(k) && sourceObj[k] !== undefined);
+
+          if (hasForbiddenTokenField(bodyKeys, body) || (rawProfile && hasForbiddenTokenField(profileKeys, rawProfile))) {
+            console.warn(`🚨 [SECURITY] Blocked non-admin customer +91 ${maskPhoneForLog(auth.customerPhone)} from modifying protected token/payment fields via POST /api/customers`);
+            return res.status(403).json({
+              success: false,
+              error: 'FORBIDDEN_TOKEN_FIELD_MODIFICATION',
+              message: 'Only authorized Admin operators or verified payment workflows can assign or update token records.'
+            });
+          }
+
+          if (hasForbiddenAppOrAuthField(bodyKeys, body) || (rawProfile && hasForbiddenAppOrAuthField(profileKeys, rawProfile))) {
+            console.warn(`🚨 [SECURITY] Blocked non-admin customer +91 ${maskPhoneForLog(auth.customerPhone)} from modifying protected application/status fields via POST /api/customers`);
+            return res.status(403).json({
+              success: false,
+              error: 'FORBIDDEN_APPLICATION_FIELD_MODIFICATION',
+              message: 'Customers cannot directly modify applications, stage, status, or remarks through customer profile updates.'
+            });
+          }
+        }
+
+        const existingQuery = CustomerModel.findOne(buildPhoneFilter(cleanPhone));
+        const existingCustomer = typeof existingQuery?.lean === 'function' ? await existingQuery.lean() : await existingQuery;
 
         const updateData = {
           phone: cleanPhone,
           updatedAt: new Date()
         };
 
-        const resolvedName = name || profile?.name || existingCustomer?.name || existingCustomer?.profile?.name || 'Customer';
-        const resolvedDob = dob !== undefined ? dob : (profile?.dob !== undefined ? profile.dob : (existingCustomer?.dob || ''));
+        const resolvedName = name || rawProfile?.name || existingCustomer?.name || existingCustomer?.profile?.name || 'Customer';
+        const resolvedDob = dob !== undefined ? dob : (rawProfile?.dob !== undefined ? rawProfile.dob : (existingCustomer?.dob || ''));
         const resolvedAadhaar = (aadhaarNo !== undefined || aadhar !== undefined)
           ? (aadhaarNo || aadhar)
-          : (profile?.aadhaarNo !== undefined || profile?.aadhar !== undefined
-            ? (profile.aadhaarNo || profile.aadhar)
+          : (rawProfile?.aadhaarNo !== undefined || rawProfile?.aadhar !== undefined
+            ? (rawProfile.aadhaarNo || rawProfile.aadhar)
             : (existingCustomer?.aadhaarNo || ''));
 
         updateData.name = sanitizeInput(resolvedName);
         updateData.dob = sanitizeInput(resolvedDob);
         updateData.aadhaarNo = sanitizeInput(resolvedAadhaar);
-        if (profile && typeof profile === 'object') {
-          updateData.profile = {
-            ...(existingCustomer?.profile || {}),
-            ...profile
-          };
+
+        if (rawProfile) {
+          if (auth.isAdmin) {
+            const safeAdminProfile = { ...(existingCustomer?.profile || {}) };
+            for (const [k, v] of Object.entries(rawProfile)) {
+              if (k === 'passwordHash' || k === 'passwordSalt' || k === 'activeSessionTokens' || k.startsWith('$')) continue;
+              safeAdminProfile[k] = v;
+            }
+            updateData.profile = safeAdminProfile;
+          } else {
+            const safeCustomerProfile = { ...(existingCustomer?.profile || {}) };
+            for (const [k, v] of Object.entries(rawProfile)) {
+              if (!CUSTOMER_EDITABLE_PROFILE_FIELDS.has(k)) continue;
+              safeCustomerProfile[k] = typeof v === 'string' ? sanitizeInput(v) : v;
+            }
+            safeCustomerProfile.name = updateData.name;
+            safeCustomerProfile.dob = updateData.dob;
+            safeCustomerProfile.aadhaarNo = updateData.aadhaarNo;
+            safeCustomerProfile.aadhar = updateData.aadhaarNo;
+            updateData.profile = safeCustomerProfile;
+          }
         }
-        if (Array.isArray(applications)) updateData.applications = applications;
+
+        // Only authorized Admin operators may update embedded applications[] or lastToken.
+        // Non-admin writes preserve any existing historical applications[] and lastToken in MongoDB untouched.
+        if (auth.isAdmin) {
+          if (Array.isArray(applications)) updateData.applications = applications;
+          if (lastToken !== undefined) updateData.lastToken = lastToken;
+        }
+
         if (Array.isArray(documents)) {
           updateData.documents = mergeCustomerDocumentsOnSave(documents, existingCustomer?.documents || [], {
             allowClearDocuments: body.allowClearDocuments === true,
@@ -3331,7 +3943,6 @@ function createVaultRouteHandlers(deps = {}) {
             deletedDocIds: body.deletedDocIds
           });
         }
-        if (lastToken) updateData.lastToken = lastToken;
 
         const result = await CustomerModel.findOneAndUpdate(
           buildPhoneFilter(cleanPhone),
@@ -3851,29 +4462,247 @@ app.get('/api/applications/:id', async (req, res) => {
   }
 });
 
-// 3. Create or Update Application
-app.post('/api/applications', async (req, res) => {
-  try {
-    const auth = resolveAuthContext(req);
-    const appData = req.body;
-    if (!appData.id) return res.status(400).json({ error: 'Application ID is required' });
+// 3. Create or Update Application (Authenticated Customer Owner OR Authorized Admin ONLY)
+// Non-admin customers cannot set/modify stage, status, statusLabel, remarks, or admin approval/completion fields.
+const CUSTOMER_ADMIN_ONLY_APPLICATION_FIELDS = new Set([
+  'approvedAt',
+  'approvedBy',
+  'rejectedAt',
+  'rejectedBy',
+  'rejectionReason',
+  'adminNotes',
+  'verifiedBy',
+  'verifiedAt',
+  'completedAt',
+  'timeline',
+  'statusColor'
+]);
+const DEFAULT_INITIAL_APPLICATION_STATUS_LABEL = 'Step 1: Application Received (விண்ணப்பம் பெறப்பட்டது)';
+const ALLOWED_INITIAL_STATUS_LABELS = new Set([
+  '',
+  'Step 1: Application Received',
+  DEFAULT_INITIAL_APPLICATION_STATUS_LABEL
+]);
 
-    const appPhone = cleanPhoneDigits(appData.phone);
-    if (!auth.isAdmin && auth.customerPhone && appPhone && auth.customerPhone !== appPhone) {
-      return res.status(403).json({ error: 'FORBIDDEN', message: 'Cannot submit application for another phone number.' });
+function createApplicationRouteHandlers({
+  ApplicationModel = Application,
+  AdminAuthModel = AdminAuth,
+  adminTokensSet = activeAdminTokensSet,
+  resolveAuthFn = (req) => resolveAuthContextAsync(req, AdminAuthModel, adminTokensSet)
+} = {}) {
+  return {
+    async postApplication(req, res) {
+      try {
+        const auth = await resolveAuthFn(req);
+
+        // Strict authentication gate BEFORE any input processing or DB writes
+        if (!auth.isAdmin && !auth.customerPhone) {
+          const isExpired = auth.tokenStatus === 'expired';
+          return res.status(401).json({
+            success: false,
+            error: isExpired ? 'SESSION_EXPIRED' : 'UNAUTHORIZED',
+            message: isExpired
+              ? 'உங்கள் அமர்வு காலாவதியாகிவிட்டது. மீண்டும் உள்நுழையவும்.'
+              : 'Authentication required to create or update an application.'
+          });
+        }
+
+        const rawBody = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {};
+        const appId = typeof rawBody.id === 'string' ? rawBody.id.trim() : '';
+        if (!appId) {
+          return res.status(400).json({
+            success: false,
+            error: 'MISSING_APPLICATION_ID',
+            message: 'Application ID is required'
+          });
+        }
+
+        const phoneCandidates = [rawBody.phone, rawBody.customerPhone, rawBody.applicantPhone]
+          .map((p) => cleanPhoneDigits(p))
+          .filter(Boolean);
+        const requestedPhone = phoneCandidates[0] || '';
+
+        let existing = null;
+        if (!auth.isAdmin) {
+          // 1. Block submitting/updating for ANY phone number that differs from authenticated customer identity
+          if (phoneCandidates.some((candidate) => candidate !== auth.customerPhone)) {
+            return res.status(403).json({
+              success: false,
+              error: 'FORBIDDEN',
+              message: 'Cannot create or update an application for another phone number.'
+            });
+          }
+
+          // 2. Block explicit admin-only approval/completion/notes fields immediately
+          for (const field of CUSTOMER_ADMIN_ONLY_APPLICATION_FIELDS) {
+            if (rawBody[field] !== undefined && rawBody[field] !== null && String(rawBody[field]).trim() !== '') {
+              return res.status(403).json({
+                success: false,
+                error: 'FORBIDDEN_ADMIN_FIELD_MODIFICATION',
+                message: 'Only authorized Admin operators can set approval or review fields.'
+              });
+            }
+          }
+
+          if (rawBody.remarks !== undefined && String(rawBody.remarks).trim() !== '') {
+            return res.status(403).json({
+              success: false,
+              error: 'FORBIDDEN_ADMIN_FIELD_MODIFICATION',
+              message: 'Customers cannot set or modify application remarks.'
+            });
+          }
+
+          // 2b. Unconditionally reject elevated stage, custom status, or custom statusLabel BEFORE DB lookup (0 DB reads/writes)
+          if (
+            (rawBody.currentStage !== undefined && Number(rawBody.currentStage) !== 1) ||
+            (rawBody.stage !== undefined && Number(rawBody.stage) !== 1)
+          ) {
+            return res.status(403).json({
+              success: false,
+              error: 'FORBIDDEN_STAGE_MODIFICATION',
+              message: 'Customers cannot set application stage above initial submission.'
+            });
+          }
+          if (rawBody.status !== undefined && String(rawBody.status).trim().toLowerCase() !== 'submitted') {
+            return res.status(403).json({
+              success: false,
+              error: 'FORBIDDEN_STATUS_MODIFICATION',
+              message: 'Customers cannot set approval or custom application status.'
+            });
+          }
+          if (
+            rawBody.statusLabel !== undefined &&
+            !ALLOWED_INITIAL_STATUS_LABELS.has(String(rawBody.statusLabel).trim())
+          ) {
+            return res.status(403).json({
+              success: false,
+              error: 'FORBIDDEN_STATUS_MODIFICATION',
+              message: 'Customers cannot customize application status label.'
+            });
+          }
+
+          // 3. Block IDOR takeover of an existing application owned by another customer
+          const existingQuery = ApplicationModel.findOne({ $or: [{ id: appId }, { ackNo: appId }] });
+          existing = typeof existingQuery?.lean === 'function' ? await existingQuery.lean() : await existingQuery;
+          if (existing) {
+            const existingOwnerPhone = cleanPhoneDigits(existing.phone || existing.customerPhone || existing.applicantPhone);
+            if (!existingOwnerPhone || existingOwnerPhone !== auth.customerPhone) {
+              console.warn(`🚨 [SECURITY IDOR BLOCKED] Customer +91 ${maskPhoneForLog(auth.customerPhone)} attempted to modify application ${appId}`);
+              return res.status(403).json({
+                success: false,
+                error: 'FORBIDDEN',
+                message: 'Access denied: You do not own this application.'
+              });
+            }
+
+            // On UPDATE of an existing application: customers cannot alter stage, status, statusLabel, or remarks
+            if (
+              rawBody.currentStage !== undefined ||
+              rawBody.stage !== undefined ||
+              rawBody.status !== undefined ||
+              rawBody.statusLabel !== undefined ||
+              rawBody.remarks !== undefined
+            ) {
+              return res.status(403).json({
+                success: false,
+                error: 'FORBIDDEN_STAGE_MODIFICATION',
+                message: 'Customers cannot modify application stage, status, or remarks.'
+              });
+            }
+          }
+        }
+
+        // Strip reserved / Mongo operator keys and enforce server-authoritative fields for non-admin customers
+        const sanitizedPayload = {};
+        for (const [key, val] of Object.entries(rawBody)) {
+          if (key === '_id' || key === '__v' || key.startsWith('$') || key.includes('.')) continue;
+          if (!auth.isAdmin) {
+            if (
+              CUSTOMER_ADMIN_ONLY_APPLICATION_FIELDS.has(key) ||
+              key === 'currentStage' ||
+              key === 'stage' ||
+              key === 'status' ||
+              key === 'statusLabel' ||
+              key === 'remarks' ||
+              key === 'customerPhone' ||
+              key === 'applicantPhone'
+            ) {
+              continue;
+            }
+          }
+          sanitizedPayload[key] = val;
+        }
+        sanitizedPayload.id = appId;
+        sanitizedPayload.updatedAt = new Date();
+
+        if (!auth.isAdmin) {
+          sanitizedPayload.phone = auth.customerPhone;
+          if (!existing) {
+            // Force server-authoritative initial submission state on customer create
+            sanitizedPayload.currentStage = 1;
+            sanitizedPayload.stage = 1;
+            sanitizedPayload.status = 'Submitted';
+            sanitizedPayload.statusLabel = DEFAULT_INITIAL_APPLICATION_STATUS_LABEL;
+            sanitizedPayload.remarks = '';
+          }
+
+          let result;
+          try {
+            // Scope DB write filter by BOTH application identity AND verified owner phone
+            // (preserves compatibility if a legacy customer-owned record stored a non-normalized phone string)
+            const ownerWriteFilter = existing
+              ? { _id: existing._id, phone: existing.phone }
+              : { id: appId, phone: auth.customerPhone };
+            result = await ApplicationModel.findOneAndUpdate(
+              ownerWriteFilter,
+              { $set: sanitizedPayload },
+              { upsert: !existing, new: true }
+            );
+          } catch (saveErr) {
+            if (saveErr && saveErr.code === 11000) {
+              return res.status(403).json({
+                success: false,
+                error: 'FORBIDDEN',
+                message: 'Access denied: Application ID belongs to another account.'
+              });
+            }
+            throw saveErr;
+          }
+
+          if (!result) {
+            return res.status(403).json({
+              success: false,
+              error: 'FORBIDDEN',
+              message: 'Access denied: You do not own this application.'
+            });
+          }
+          const obj = typeof result?.toObject === 'function' ? result.toObject() : result;
+          return res.json({ success: true, ...obj });
+        }
+
+        // Admin path: preserves legitimate admin stage/status/remarks updates under existing Admin RBAC
+        if (requestedPhone) {
+          sanitizedPayload.phone = requestedPhone;
+        }
+
+        const result = await ApplicationModel.findOneAndUpdate(
+          { id: appId },
+          { $set: sanitizedPayload },
+          { upsert: true, new: true }
+        );
+        const obj = typeof result?.toObject === 'function' ? result.toObject() : result;
+        return res.json({ success: true, ...obj });
+      } catch (err) {
+        console.error('Save application error:', err?.message || 'Unknown error');
+        return res.status(500).json({ success: false, error: 'Failed to save application.' });
+      }
     }
+  };
+}
 
-    const result = await Application.findOneAndUpdate(
-      { id: appData.id },
-      { $set: { ...appData, updatedAt: new Date() } },
-      { upsert: true, new: true }
-    );
-    const obj = result.toObject ? result.toObject() : result;
-    res.json({ success: true, ...obj });
-  } catch (err) {
-    res.status(500).json({ error: 'Failed to save application.' });
-  }
-});
+const defaultApplicationHandlers = createApplicationRouteHandlers();
+
+app.post('/api/applications', (req, res) => defaultApplicationHandlers.postApplication(req, res));
 
 // 4. Delete Application (Admin or Verified Owner Only)
 app.delete('/api/applications/:id', async (req, res) => {
@@ -4173,17 +5002,17 @@ app.get('/api/public/track/mobile/:phone', publicTrackerLimiter, async (req, res
       });
     });
 
-    // Format Tokens
+    // Format Tokens (from authoritative Token collection ONLY — never default missing status to VERIFIED)
     const sanitizedTokens = (tokens || []).map((t) => ({
-      id: t.id || t.tokenNo || 'TOK-101',
-      tokenNo: t.tokenNo || t.tokenId || t.id,
+      id: t.id || t.tokenNo || '',
+      tokenNo: t.tokenNo || t.tokenId || '',
       customerName: t.customerName || custName,
       phone: cleanPhone,
       service: t.service || 'Counter Visit',
       date: t.date || 'Today',
       slot: t.slot || 'Standard Counter',
-      status: t.status || 'CHECKED-IN / VERIFIED',
-      paymentStatus: t.paymentStatus || 'VERIFIED'
+      status: t.status || 'PAYMENT PENDING',
+      paymentStatus: t.paymentStatus || 'PENDING_VERIFICATION'
     }));
 
     const finalAppsList = Array.from(appsMap.values());
@@ -4502,94 +5331,176 @@ app.get('/api/tokens/check-utr/:utr', async (req, res) => {
   }
 });
 
-// 1. Customer initiates priority token payment request
-// Saves as PENDING_VERIFICATION without generating a token number!
-app.post('/api/tokens/request', tokenRequestLimiter, async (req, res) => {
+// Server-Authoritative Fail-Closed Payment Policy (Option A + AUD-04 + F-2167-5)
+// Online payment is disabled across EVERY environment (production, staging, development, test, missing, conflicting)
+// until a genuine, verified payment gateway is integrated and separately approved.
+// Even when future online payment enablement is explicitly supplied, Production cannot be inferred from APP_ENV alone:
+// it strictly requires verified Render production identity AND verified production database URI alignment.
+function resolveStrictPaymentPolicy(
+  env = process.env,
+  { providerAdapter = null, onlinePaymentEnabled = ONLINE_PAYMENT_ENABLED } = {}
+) {
+  const safeEnv = env && typeof env === 'object' ? env : {};
+  let appEnv = 'unknown';
+  let identityVerified = false;
   try {
-    const { customerName, phone, service, date, slot, amount, utr } = req.body;
-
-    // Strict ₹50 validation
-    if (amount === undefined || amount === null || Number(amount) !== 50) {
-      return res.status(400).json({
-        error: 'INVALID_AMOUNT',
-        message: 'Priority Token fee must be exactly ₹50. (டோக்கன் கட்டணம் ₹50 மட்டுமே).'
-      });
+    const resolved = resolveAppEnvironment(safeEnv);
+    if (resolved === 'production' || resolved === 'staging' || resolved === 'development' || resolved === 'test') {
+      appEnv = resolved;
+      identityVerified = true;
     }
+  } catch (_) {
+    appEnv = 'unknown';
+    identityVerified = false;
+  }
 
-    // UTR validation: Empty or Invalid
-    const rawUtr = utr !== undefined && utr !== null ? String(utr) : '';
-    const cleanUtr = rawUtr.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
-    if (!cleanUtr) {
-      return res.status(400).json({
-        error: 'EMPTY_UTR',
-        message: 'தயவுசெய்து உங்கள் 12-இலக்க UPI UTR / பரிவர்த்தனை எண்ணை உள்ளிடவும். (UTR is required).'
-      });
-    }
+  const renderIdentity = resolveRenderCloudIdentity(safeEnv);
+  const hasMongoUri = Boolean(typeof safeEnv.MONGODB_URI === 'string' && safeEnv.MONGODB_URI.trim().length > 0);
+  const targetDb = hasMongoUri ? extractMongoDatabaseName(safeEnv.MONGODB_URI) : null;
 
-    if (cleanUtr.length < 6) {
-      return res.status(400).json({
-        error: 'INVALID_UTR',
-        message: 'தயவுசெய்து சரியான 12-இலக்க UPI UTR / பரிவர்த்தனை எண்ணை உள்ளிடவும். (Please enter a valid UPI UTR / Ref Number).'
-      });
-    }
+  // Detect database/environment conflicts fail-closed:
+  // - Production must never accept a non-production (e.g. staging) database URI.
+  // - Staging must never accept the production database URI (or a non-staging DB URI).
+  // - Non-production environments must never accept the production database URI.
+  const hasDbEnvConflict = Boolean(
+    (appEnv === 'production' && hasMongoUri && targetDb !== PRODUCTION_DB_NAME) ||
+    (appEnv === 'staging' && hasMongoUri && targetDb !== STAGING_DB_NAME) ||
+    (appEnv !== 'production' && targetDb === PRODUCTION_DB_NAME)
+  );
 
-    // Anti-Duplicate UTR Check across non-rejected tokens
-    const duplicateToken = await Token.findOne({
-      utr: cleanUtr,
-      paymentStatus: { $in: ['PENDING_VERIFICATION', 'VERIFIED'] }
-    }).lean();
+  if (hasDbEnvConflict) {
+    identityVerified = false;
+  }
 
-    if (duplicateToken) {
-      return res.status(400).json({
-        error: 'DUPLICATE_UTR',
-        message: `⚠️ இந்த UTR (${cleanUtr}) ஏற்கனவே பயன்படுத்தப்பட்டுள்ளது! ஒருமுறை பயன்படுத்திய UTR-ஐ மீண்டும் பயன்படுத்த முடியாது. (This UTR has already been submitted for another booking).`
-      });
-    }
+  const isStaging = appEnv === 'staging';
+  const hasVerifiedGatewayAdapter = Boolean(
+    providerAdapter &&
+    typeof providerAdapter.verifySignedWebhook === 'function' &&
+    providerAdapter.isConfigured === true
+  );
 
-    const todayStr = date || new Date().toISOString().split('T')[0];
-    const requestId = req.body.id || `REQ-${Date.now()}-${Math.floor(1000 + Math.random() * 9000)}`;
+  // Under Option A (onlinePaymentEnabled !== true) or when no verified configured gateway adapter exists,
+  // online payment, webhooks, and payment config writes fail closed in ALL environments.
+  if (onlinePaymentEnabled !== true || !hasVerifiedGatewayAdapter) {
+    return {
+      appEnv: hasDbEnvConflict ? 'unknown' : appEnv,
+      identityVerified,
+      hasDbEnvConflict,
+      isStaging: !hasDbEnvConflict && isStaging,
+      onlinePaymentAllowed: false,
+      paymentConfigWritable: false,
+      webhookAllowed: false,
+      policy: ONLINE_PAYMENT_POLICY,
+      errorCode: !hasDbEnvConflict && isStaging ? 'STAGING_PAYMENTS_DISABLED' : 'ONLINE_PAYMENT_DISABLED',
+      webhookErrorCode: 'PAYMENT_WEBHOOK_DISABLED',
+      configErrorCode: !hasDbEnvConflict && isStaging ? 'STAGING_PAYMENT_CONFIG_LOCKED' : 'ONLINE_PAYMENT_CONFIG_DISABLED',
+      message: !hasDbEnvConflict && isStaging
+        ? `${STAGING_PAYMENT_WARNING_EN} (${STAGING_PAYMENT_WARNING_TA})`
+        : `${PAYMENT_DISABLED_NOTICE_TA} (${PAYMENT_DISABLED_NOTICE_EN})`
+    };
+  }
 
-    const tokenRequest = new Token({
-      id: requestId,
-      tokenNo: '', // Gated: Token number is NOT generated until payment verification!
-      customerName: String(customerName || '').trim(),
-      phone: String(phone || '').replace(/\D/g, ''),
-      service: String(service || '').trim(),
-      date: todayStr,
-      slot: String(slot || '').trim(),
-      amount: 50,
-      utr: cleanUtr,
-      paymentStatus: 'PENDING_VERIFICATION',
-      status: 'PAYMENT PENDING',
-      createdAt: new Date(),
-      updatedAt: new Date()
-    });
+  // Future verified-gateway allowlist:
+  // - Production requires verified Render production identity AND explicit production DB URI ('akesevai').
+  // - Staging requires verified sandbox flag, explicit staging DB URI ('akesevai_staging'), and verified staging identity if on Render.
+  const verifiedProdAllowed = Boolean(
+    identityVerified &&
+    appEnv === 'production' &&
+    renderIdentity.isVerifiedRenderProd === true &&
+    targetDb === PRODUCTION_DB_NAME
+  );
 
+  const verifiedStagingSandboxAllowed = Boolean(
+    identityVerified &&
+    appEnv === 'staging' &&
+    providerAdapter.isVerifiedSandbox === true &&
+    targetDb === STAGING_DB_NAME &&
+    (!renderIdentity.isRender || renderIdentity.isVerifiedRenderStaging === true)
+  );
+
+  if (!verifiedProdAllowed && !verifiedStagingSandboxAllowed) {
+    return {
+      appEnv: hasDbEnvConflict ? 'unknown' : appEnv,
+      identityVerified,
+      hasDbEnvConflict,
+      isStaging: !hasDbEnvConflict && isStaging,
+      onlinePaymentAllowed: false,
+      paymentConfigWritable: false,
+      webhookAllowed: false,
+      policy: ONLINE_PAYMENT_POLICY,
+      errorCode: hasDbEnvConflict
+        ? 'PAYMENT_ENVIRONMENT_DB_CONFLICT'
+        : (isStaging ? 'PAYMENT_WEBHOOK_DISABLED_IN_STAGING' : 'ONLINE_PAYMENT_DISABLED_IN_ENVIRONMENT'),
+      webhookErrorCode: hasDbEnvConflict
+        ? 'PAYMENT_ENVIRONMENT_DB_CONFLICT'
+        : (isStaging ? 'PAYMENT_WEBHOOK_DISABLED_IN_STAGING' : 'PAYMENT_WEBHOOK_DISABLED_IN_ENVIRONMENT'),
+      configErrorCode: 'ONLINE_PAYMENT_CONFIG_DISABLED',
+      message: isStaging && !hasDbEnvConflict
+        ? `${STAGING_PAYMENT_WARNING_EN} Live payment webhooks are disabled in Staging.`
+        : `${PAYMENT_DISABLED_NOTICE_TA} (${PAYMENT_DISABLED_NOTICE_EN})`
+    };
+  }
+
+  return {
+    appEnv,
+    identityVerified,
+    hasDbEnvConflict: false,
+    isStaging,
+    onlinePaymentAllowed: true,
+    paymentConfigWritable: verifiedProdAllowed,
+    webhookAllowed: true,
+    policy: 'verified_gateway',
+    errorCode: null,
+    webhookErrorCode: null,
+    configErrorCode: null,
+    message: ''
+  };
+}
+
+// 1. Customer Online Payment / Priority Token Request
+// Under Option A, online payment & customer UTR submission fail closed with HTTP 503 in ALL environments
+// (Production, Staging, Development, Test, Missing APP_ENV, Conflicting metadata) with zero DB writes.
+function createTokenRequestHandler({
+  TokenModel = Token,
+  env = process.env,
+  providerAdapter = null,
+  onlinePaymentEnabled = ONLINE_PAYMENT_ENABLED
+} = {}) {
+  return async function postTokenRequest(req, res) {
     try {
-      const saved = await tokenRequest.save();
-      return res.status(201).json({
-        success: true,
-        message: 'Payment details submitted for verification. Token will be generated once verified.',
-        token: saved
-      });
-    } catch (saveErr) {
-      if (saveErr.code === 11000) {
-        return res.status(400).json({
-          error: 'DUPLICATE_UTR',
-          message: `⚠️ இந்த UTR (${cleanUtr}) ஏற்கனவே பயன்படுத்தப்பட்டுள்ளது! (Duplicate UTR).`
+      const policy = resolveStrictPaymentPolicy(env, { providerAdapter, onlinePaymentEnabled });
+      if (!policy.onlinePaymentAllowed) {
+        return res.status(503).json({
+          success: false,
+          error: policy.errorCode,
+          paymentEnabled: false,
+          paymentPolicy: policy.policy,
+          appEnv: policy.appEnv,
+          message: policy.message
         });
       }
-      throw saveErr;
+
+      // Reachable ONLY if ONLINE_PAYMENT_ENABLED is explicitly enabled in a future approved gateway deployment
+      return res.status(503).json({
+        success: false,
+        error: 'ONLINE_PAYMENT_DISABLED',
+        paymentEnabled: false,
+        message: `${PAYMENT_DISABLED_NOTICE_TA} (${PAYMENT_DISABLED_NOTICE_EN})`
+      });
+    } catch (err) {
+      return res.status(500).json({ success: false, error: 'TOKEN_REQUEST_FAILED' });
     }
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
+  };
+}
+
+const defaultTokenRequestHandler = createTokenRequestHandler();
+
+app.post('/api/tokens/request', tokenRequestLimiter, (req, res) => defaultTokenRequestHandler(req, res));
 
 // 2. Admin Verifies Payment & Generates Official Token Number
 app.post(['/api/tokens/verify', '/api/tokens/:id/verify'], async (req, res) => {
   try {
-    const auth = resolveAuthContext(req);
+    const auth = await resolveAuthContextAsync(req);
     if (!auth.isAdmin) {
       return res.status(403).json({ success: false, error: 'FORBIDDEN', message: 'Admin authentication required.' });
     }
@@ -4628,7 +5539,7 @@ app.post(['/api/tokens/verify', '/api/tokens/:id/verify'], async (req, res) => {
 // 3. Admin Rejects Invalid or Fraudulent Payment with Mandatory Rejection Reason
 app.post(['/api/tokens/reject', '/api/tokens/:id/reject'], async (req, res) => {
   try {
-    const auth = resolveAuthContext(req);
+    const auth = await resolveAuthContextAsync(req);
     if (!auth.isAdmin) {
       return res.status(403).json({ success: false, error: 'FORBIDDEN', message: 'Admin authentication required.' });
     }
@@ -4667,55 +5578,156 @@ app.post(['/api/tokens/reject', '/api/tokens/:id/reject'], async (req, res) => {
   }
 });
 
-// 4. Payment Gateway Webhook Handler
-app.post('/api/tokens/webhook/payment-success', async (req, res) => {
-  try {
-    const { utr, amount, requestId, customerName, phone, service, date, slot } = req.body;
-    if (Number(amount) !== 50) {
-      return res.status(400).json({ error: 'INVALID_AMOUNT' });
+// 4. Payment Gateway Webhook Handler (FAIL-CLOSED: Disabled under Option A until a genuine verified payment provider is integrated)
+// Never trusts client-supplied verified=true, amount, utr, or status. Never allows unauthenticated token creation/verification.
+function createPaymentWebhookHandler({
+  TokenModel = Token,
+  generateTokenNoFn = generateNextDailyTokenNumber,
+  providerAdapter = null,
+  env = process.env,
+  onlinePaymentEnabled = ONLINE_PAYMENT_ENABLED
+} = {}) {
+  return async function handlePaymentSuccessWebhook(req, res) {
+    try {
+      // 1. Independently evaluate strict server-authoritative payment policy (Option A, configured adapter,
+      //    verified Render identity, and DB/environment alignment). Presence of providerAdapter alone is NEVER sufficient.
+      const policy = resolveStrictPaymentPolicy(env, { providerAdapter, onlinePaymentEnabled });
+      if (!policy.webhookAllowed) {
+        return res.status(503).json({
+          success: false,
+          error: policy.webhookErrorCode || 'PAYMENT_WEBHOOK_DISABLED',
+          paymentEnabled: false,
+          appEnv: policy.appEnv,
+          message: policy.message || 'Automated payment webhook processing is disabled because no verified payment gateway provider is configured.'
+        });
+      }
+
+      // 2. Provider adapter MUST cryptographically verify the raw webhook signature using genuine provider SDK/protocol
+      //    and return authoritative server-verified payment fields (never trusting client body directly).
+      const verification = await providerAdapter.verifySignedWebhook(req);
+      if (!verification || verification.verified !== true) {
+        return res.status(401).json({
+          success: false,
+          error: 'INVALID_WEBHOOK_SIGNATURE',
+          message: 'Payment webhook authentication failed.'
+        });
+      }
+
+      // 3. Strict amount, exact INR currency (NEVER default missing currency to INR), verified merchant identity, and transaction refs
+      const verifiedAmount = Number(verification.amountInr);
+      const rawCurrency = typeof verification.currency === 'string' ? verification.currency.trim().toUpperCase() : '';
+      const cleanUtr = String(verification.providerReferenceId || '').trim().toUpperCase();
+      const requestId = String(verification.requestId || '').trim();
+
+      if (rawCurrency !== 'INR') {
+        return res.status(400).json({
+          success: false,
+          error: 'INVALID_PAYMENT_CURRENCY',
+          message: 'Verified payment currency must explicitly be INR.'
+        });
+      }
+
+      if (verification.merchantVerified !== true) {
+        return res.status(400).json({
+          success: false,
+          error: 'UNVERIFIED_MERCHANT_IDENTITY',
+          message: 'Verified merchant/provider identity is required.'
+        });
+      }
+
+      if (!Number.isFinite(verifiedAmount) || verifiedAmount !== 50 || !cleanUtr || (!requestId && !cleanUtr)) {
+        return res.status(400).json({
+          success: false,
+          error: 'INVALID_VERIFIED_PAYMENT_RECORD',
+          message: 'Verified payment record does not match expected priority token fee.'
+        });
+      }
+
+      // 4. Only verify an EXISTING pending token request — never mint arbitrary new tokens from an unlinked webhook
+      // Prefer exact requestId lookup first so a conflicting UTR on another record is detected explicitly.
+      let existing = null;
+      if (requestId) {
+        existing = await TokenModel.findOne({ id: requestId });
+      }
+      if (!existing && cleanUtr) {
+        existing = await TokenModel.findOne({ utr: cleanUtr });
+      }
+      if (!existing) {
+        return res.status(404).json({
+          success: false,
+          error: 'TOKEN_REQUEST_NOT_FOUND',
+          message: 'Matching pending token booking request not found.'
+        });
+      }
+
+      // 5. Reject replayed, duplicate, or already-finalized payment callbacks with HTTP 409 and 0 DB writes
+      if (existing.paymentStatus !== 'PENDING_VERIFICATION' || existing.tokenNo) {
+        return res.status(409).json({
+          success: false,
+          error: 'DUPLICATE_OR_REPLAYED_PAYMENT_CALLBACK',
+          message: 'Payment callback has already been processed or token is no longer pending verification.'
+        });
+      }
+
+      // Reject conflicting duplicate provider reference / UTR belonging to another token record
+      const conflictingUtr = await TokenModel.findOne({ utr: cleanUtr, _id: { $ne: existing._id } });
+      if (conflictingUtr) {
+        return res.status(409).json({
+          success: false,
+          error: 'DUPLICATE_PAYMENT_REFERENCE',
+          message: 'Payment reference is already bound to another token record.'
+        });
+      }
+
+      const todayStr = existing.date || new Date().toISOString().split('T')[0];
+      const nextTokenNo = await generateTokenNoFn(todayStr);
+
+      // 6. Atomic conditional claim from PENDING_VERIFICATION prevents duplicate token allocation on concurrent callbacks
+      const updated = await TokenModel.findOneAndUpdate(
+        { _id: existing._id, paymentStatus: 'PENDING_VERIFICATION' },
+        {
+          $set: {
+            tokenNo: nextTokenNo,
+            utr: cleanUtr,
+            amount: 50,
+            paymentStatus: 'VERIFIED',
+            status: 'CHECKED-IN / VERIFIED',
+            verifiedAt: new Date(),
+            updatedAt: new Date()
+          }
+        },
+        { new: true }
+      );
+
+      if (!updated) {
+        return res.status(409).json({
+          success: false,
+          error: 'DUPLICATE_OR_REPLAYED_PAYMENT_CALLBACK',
+          message: 'Payment callback lost atomic claim because the transaction was already processed.'
+        });
+      }
+
+      return res.json({ success: true, token: updated });
+    } catch (err) {
+      console.error('Payment webhook error:', err?.message || 'Unknown error');
+      return res.status(500).json({
+        success: false,
+        error: 'PAYMENT_WEBHOOK_ERROR',
+        message: 'Failed to process payment webhook.'
+      });
     }
+  };
+}
 
-    const cleanUtr = String(utr || '').trim().toUpperCase();
-    const existing = await Token.findOne({ $or: [{ id: requestId }, { utr: cleanUtr }] });
+// No verified payment gateway provider is currently configured — strictly fails closed (HTTP 503).
+const defaultPaymentWebhookHandler = createPaymentWebhookHandler({ providerAdapter: null });
 
-    if (existing && existing.tokenNo) {
-      return res.json({ success: true, token: existing, message: 'Already processed' });
-    }
-
-    const todayStr = date || (existing ? existing.date : new Date().toISOString().split('T')[0]);
-    const nextTokenNo = await generateNextDailyTokenNumber(todayStr);
-
-    const updated = await Token.findOneAndUpdate(
-      { $or: [{ id: requestId }, { utr: cleanUtr }] },
-      {
-        $set: {
-          tokenNo: nextTokenNo,
-          customerName: customerName || (existing ? existing.customerName : ''),
-          phone: phone || (existing ? existing.phone : ''),
-          service: service || (existing ? existing.service : ''),
-          date: todayStr,
-          slot: slot || (existing ? existing.slot : ''),
-          amount: 50,
-          utr: cleanUtr,
-          paymentStatus: 'VERIFIED',
-          status: 'CHECKED-IN / VERIFIED',
-          verifiedAt: new Date(),
-          updatedAt: new Date()
-        }
-      },
-      { upsert: true, new: true }
-    );
-
-    res.json({ success: true, token: updated });
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
+app.post('/api/tokens/webhook/payment-success', (req, res) => defaultPaymentWebhookHandler(req, res));
 
 // 5. Standard Token Upsert (Admin Only / Direct Admin Issue)
 app.post('/api/tokens', async (req, res) => {
   try {
-    const auth = resolveAuthContext(req);
+    const auth = await resolveAuthContextAsync(req);
     if (!auth.isAdmin) {
       return res.status(403).json({ success: false, error: 'FORBIDDEN', message: 'Admin authentication required.' });
     }
@@ -4751,13 +5763,15 @@ app.post('/api/tokens', async (req, res) => {
 
 app.delete('/api/tokens/:id', async (req, res) => {
   try {
-    const auth = resolveAuthContext(req);
+    const auth = await resolveAuthContextAsync(req);
+    if (!auth.isAdmin && !auth.customerPhone) {
+      return res.status(401).json({ success: false, error: 'UNAUTHORIZED', message: 'Authentication required to delete token.' });
+    }
     const targetId = req.params.id;
     const existing = await Token.findOne({ $or: [{ id: targetId }, { tokenNo: targetId }] }).lean();
     if (existing) {
       const tokenPhone = cleanPhoneDigits(existing.phone);
-      if (!auth.isAdmin && (!auth.customerPhone || auth.customerPhone !== tokenPhone)) {
-        if (!auth.customerPhone) return res.status(401).json({ success: false, error: 'UNAUTHORIZED' });
+      if (!auth.isAdmin && auth.customerPhone !== tokenPhone) {
         return res.status(403).json({ success: false, error: 'FORBIDDEN' });
       }
     }
@@ -4879,80 +5893,124 @@ app.delete('/api/advertisements/:id', async (req, res) => {
   }
 });
 
-// --- 9. LIVE QUEUE & CENTER SETTINGS (MULTI-DEVICE CLOUD SYNC) ---
+// --- 9. LIVE QUEUE & CENTER SETTINGS (MULTI-DEVICE CLOUD SYNC WITH OPTION A PAYMENT ISOLATION) ---
 
-// GET live queue settings (Public read for customer pages and admin devices)
-app.get('/api/settings/live-queue', async (req, res) => {
-  try {
-    let settings = await CenterSettings.findOne({ key: 'live_queue_settings' }).lean();
-    if (!settings) {
-      settings = await CenterSettings.create({
-        key: 'live_queue_settings',
-        status: 'open',
-        queueCount: '3',
-        waitTime: '5-10',
-        openTime: 'திங்கள் - சனி காலை 10:00 - இரவு 8:00',
-        statusText: '🟢 மையம் திறந்துள்ளது (Open Now)',
-        closedNotice: 'மையம் தற்போது மூடப்பட்டுள்ளது',
-        upiId: 'alakesh.kumar7-1@okicici'
-      });
-    }
-    res.json(settings);
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
+function createLiveQueueSettingsHandlers({
+  CenterSettingsModel = CenterSettings,
+  AdminAuthModel = AdminAuth,
+  adminTokensSet = activeAdminTokensSet,
+  resolveAuthFn = (req) => resolveAuthContextAsync(req, AdminAuthModel, adminTokensSet),
+  env = process.env
+} = {}) {
+  return {
+    // GET live queue settings (Public & Admin read: NEVER exposes real merchant UPI ID or merchant mobile number;
+    // preserves all non-payment live queue status fields while reporting Option A payment-disabled policy)
+    async getLiveQueue(req, res) {
+      try {
+        const policy = resolveStrictPaymentPolicy(env);
 
-// POST live queue settings (Admin protected write for multi-device sync)
-app.post('/api/settings/live-queue', async (req, res) => {
-  try {
-    if (!isAdminAuthorized(req)) {
-      return res.status(403).json({
-        success: false,
-        error: 'UNAUTHORIZED_ADMIN_ACCESS',
-        message: 'Admin authentication is required to update center settings.'
-      });
-    }
+        const defaultLiveQueueFallback = {
+          key: 'live_queue_settings',
+          status: 'open',
+          queueCount: '3',
+          waitTime: '5-10',
+          openTime: 'திங்கள் - சனி காலை 10:00 - இரவு 8:00',
+          statusText: '🟢 மையம் திறந்துள்ளது (Open Now)',
+          closedNotice: 'மையம் தற்போது மூடப்பட்டுள்ளது'
+        };
 
-    const { status, queueCount, waitTime, openTime, statusText, closedNotice, upiId } = req.body || {};
+        let settings = null;
+        const defaultModelDisconnected = CenterSettingsModel === CenterSettings && mongoose.connection.readyState !== 1;
+        if (!defaultModelDisconnected) {
+          const existingQuery = CenterSettingsModel.findOne({ key: 'live_queue_settings' });
+          settings = typeof existingQuery?.lean === 'function' ? await existingQuery.lean() : await existingQuery;
 
-    let cleanUpi = undefined;
-    if (upiId !== undefined) {
-      cleanUpi = String(upiId).trim();
-      if (cleanUpi.length > 0) {
-        const upiRegex = /^[a-zA-Z0-9.\-_]{2,256}@[a-zA-Z0-9]{2,64}$/;
-        if (!upiRegex.test(cleanUpi)) {
-          return res.status(400).json({
+          if (!settings) {
+            const created = await CenterSettingsModel.create({
+              ...defaultLiveQueueFallback,
+              upiId: ''
+            });
+            settings = typeof created?.toObject === 'function' ? created.toObject() : created;
+          }
+        } else {
+          settings = defaultLiveQueueFallback;
+        }
+
+        const sanitized = sanitizePublicLiveQueueSettings(settings, {
+          appEnv: policy.appEnv
+        });
+
+        return res.json(sanitized);
+      } catch (err) {
+        console.error('Get live queue settings error:', err?.message || 'Unknown error');
+        return res.status(500).json({ success: false, error: 'LIVE_QUEUE_FETCH_FAILED' });
+      }
+    },
+
+    // POST live queue settings (Admin protected write; blocks payment UPI config writes in ALL environments under Option A
+    // while preserving non-payment queue updates and leaving any historical stored DB fields intact)
+    async postLiveQueue(req, res) {
+      try {
+        const auth = await resolveAuthFn(req);
+        if (!auth.isAdmin) {
+          return res.status(403).json({
             success: false,
-            error: 'INVALID_UPI_FORMAT',
-            message: 'Invalid UPI VPA format.'
+            error: 'UNAUTHORIZED_ADMIN_ACCESS',
+            message: 'Admin authentication is required to update center settings.'
           });
         }
+
+        const policy = resolveStrictPaymentPolicy(env);
+        const { status, queueCount, waitTime, openTime, statusText, closedNotice, upiId } = req.body || {};
+
+        if (upiId !== undefined && String(upiId).trim().length > 0 && !policy.paymentConfigWritable) {
+          return res.status(403).json({
+            success: false,
+            error: policy.configErrorCode,
+            paymentEnabled: false,
+            message: policy.isStaging
+              ? `${STAGING_PAYMENT_WARNING_EN} Merchant UPI configuration is locked in Staging.`
+              : `${PAYMENT_DISABLED_NOTICE_TA} (${PAYMENT_DISABLED_NOTICE_EN})`
+          });
+        }
+
+        const updateDoc = {
+          updatedAt: new Date()
+        };
+        if (status !== undefined) updateDoc.status = String(status);
+        if (queueCount !== undefined) updateDoc.queueCount = String(queueCount);
+        if (waitTime !== undefined) updateDoc.waitTime = String(waitTime);
+        if (openTime !== undefined) updateDoc.openTime = String(openTime);
+        if (statusText !== undefined) updateDoc.statusText = String(statusText);
+        if (closedNotice !== undefined) updateDoc.closedNotice = String(closedNotice);
+
+        const updatedQuery = CenterSettingsModel.findOneAndUpdate(
+          { key: 'live_queue_settings' },
+          { $set: updateDoc },
+          { new: true, upsert: true, setDefaultsOnInsert: true }
+        );
+        const settings = typeof updatedQuery?.lean === 'function' ? await updatedQuery.lean() : await updatedQuery;
+
+        const sanitized = sanitizePublicLiveQueueSettings(settings, {
+          appEnv: policy.appEnv
+        });
+
+        return res.json({ success: true, settings: sanitized });
+      } catch (err) {
+        console.error('Update live queue settings error:', err?.message || 'Unknown error');
+        return res.status(500).json({ success: false, error: 'LIVE_QUEUE_UPDATE_FAILED' });
       }
     }
+  };
+}
 
-    const updateDoc = {
-      updatedAt: new Date()
-    };
-    if (status !== undefined) updateDoc.status = String(status);
-    if (queueCount !== undefined) updateDoc.queueCount = String(queueCount);
-    if (waitTime !== undefined) updateDoc.waitTime = String(waitTime);
-    if (openTime !== undefined) updateDoc.openTime = String(openTime);
-    if (statusText !== undefined) updateDoc.statusText = String(statusText);
-    if (closedNotice !== undefined) updateDoc.closedNotice = String(closedNotice);
-    if (cleanUpi !== undefined && cleanUpi.length > 0) updateDoc.upiId = cleanUpi;
+const defaultLiveQueueHandlers = createLiveQueueSettingsHandlers();
 
-    const settings = await CenterSettings.findOneAndUpdate(
-      { key: 'live_queue_settings' },
-      { $set: updateDoc },
-      { new: true, upsert: true, setDefaultsOnInsert: true }
-    ).lean();
+// GET live queue settings (Public read for customer pages and admin devices)
+app.get('/api/settings/live-queue', (req, res) => defaultLiveQueueHandlers.getLiveQueue(req, res));
 
-    res.json({ success: true, settings });
-  } catch (err) {
-    res.status(500).json({ success: false, error: err.message });
-  }
-});
+// POST live queue settings (Admin protected write for multi-device sync)
+app.post('/api/settings/live-queue', (req, res) => defaultLiveQueueHandlers.postLiveQueue(req, res));
 
 // --- PRODUCTION STATIC CLIENT SERVING ---
 const publicPath = path.join(__dirname, 'public');
@@ -5584,6 +6642,19 @@ export {
   extractSafeShortGitCommit,
   buildHealthStatusPayload,
   createVaultRouteHandlers,
+  createOtpRouteHandlers,
+  createApplicationRouteHandlers,
+  createTokenRequestHandler,
+  createPaymentWebhookHandler,
+  createLiveQueueSettingsHandlers,
+  resolveStrictPaymentPolicy,
+  isTestOtpAllowed,
+  timingSafeEqualHex,
+  hashOtp,
+  hashVerifiedOtpToken,
+  normalizeOtpPurpose,
+  signTrackingToken,
+  verifyTrackingToken,
   createDurableSchedulerTick,
   createGracefulShutdownController,
   runDurableSchedulerTick,
