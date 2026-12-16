@@ -3169,6 +3169,12 @@ function createOtpRouteHandlers({
         delete safeCustomer.passwordHash;
         delete safeCustomer.passwordSalt;
         delete safeCustomer.activeSessionTokens;
+        delete safeCustomer.aadhaarNo;
+        delete safeCustomer.aadhar;
+        if (safeCustomer.profile && typeof safeCustomer.profile === 'object') {
+          delete safeCustomer.profile.aadhaarNo;
+          delete safeCustomer.profile.aadhar;
+        }
 
         return res.json({
           success: true,
@@ -3257,6 +3263,12 @@ function createOtpRouteHandlers({
         delete safeCustomer.passwordHash;
         delete safeCustomer.passwordSalt;
         delete safeCustomer.activeSessionTokens;
+        delete safeCustomer.aadhaarNo;
+        delete safeCustomer.aadhar;
+        if (safeCustomer.profile && typeof safeCustomer.profile === 'object') {
+          delete safeCustomer.profile.aadhaarNo;
+          delete safeCustomer.profile.aadhar;
+        }
 
         return res.json({
           success: true,
@@ -3546,6 +3558,12 @@ app.post('/api/customer/login', customerPasswordLoginLimiter, async (req, res) =
     delete safeCustomer.passwordHash;
     delete safeCustomer.passwordSalt;
     delete safeCustomer.activeSessionTokens;
+        delete safeCustomer.aadhaarNo;
+        delete safeCustomer.aadhar;
+        if (safeCustomer.profile && typeof safeCustomer.profile === 'object') {
+          delete safeCustomer.profile.aadhaarNo;
+          delete safeCustomer.profile.aadhar;
+        }
 
     res.json({
       success: true,
