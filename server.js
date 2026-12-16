@@ -4954,7 +4954,7 @@ app.get('/api/public/track/mobile/:phone', publicTrackerLimiter, async (req, res
 
     // Fetch from Customer collection (strictly omitting all sensitive PII)
     const phoneFilter = { $or: [{ phone: cleanPhone }, { phone: `+91${cleanPhone}` }, { phone: `91${cleanPhone}` }, { phone: `+91 ${cleanPhone}` }] };
-    const cust = await Customer.findOne(phoneFilter, { passwordHash: 0, passwordSalt: 0, activeSessionTokens: 0, 'documents.data': 0, 'documents.url': 0, 'profile.aadhaarNo': 0, 'profile.aadhar': 0 }).maxTimeMS(5000).lean();
+    const cust = await Customer.findOne(phoneFilter, { passwordHash: 0, passwordSalt: 0, activeSessionTokens: 0, aadhaarNo: 0, aadhar: 0, 'profile.aadhaarNo': 0, 'profile.aadhar': 0, 'documents.data': 0, 'documents.url': 0 }).maxTimeMS(5000).lean();
 
     // Fetch standalone applications
     const standaloneApps = await Application.find(phoneFilter).sort({ updatedAt: -1 }).maxTimeMS(5000).lean();
