@@ -29,7 +29,8 @@ import {
 
 export const CLEANUP_TASK_KEY = 'expired_exam_cleanup';
 export const CLEANUP_LEASE_DURATION_MS = 5 * 60 * 1000; // 5 minutes lease
-export const CLEANUP_INTERVAL_DAYS = 10;
+export const CLEANUP_INTERVAL_DAYS = 1; // Daily scan so each notification is purged promptly after its 10-day grace period
+export const APPLICATION_CLOSED_DELETE_GRACE_DAYS = 10;
 export const CLEANUP_TARGET_HOUR_IST = 2; // 02:00 AM Asia/Kolkata
 
 /**
@@ -485,6 +486,42 @@ export function isApplicationStillOpenOrActive(notif, todayObj) {
 }
 
 /**
+ * Returns true only when the verified effective application deadline is at least
+ * 10 IST calendar days in the past. A later verified extension/revision resets the clock.
+ * Missing or malformed dates fail closed.
+ */
+export function hasPassedApplicationClosingGracePeriod(notif, todayObj = getKolkataToday()) {
+  if (!notif) return false;
+  const rawFields = [
+    notif.closingDate, notif.applicationEndDate, notif.applicationLastDate,
+    notif.extendedClosingDate, notif.extendedLastDate, notif.revisedClosingDate
+  ];
+  if (rawFields.some((value) => value !== undefined && value !== null && value !== '' && typeof value !== 'string')) {
+    return false;
+  }
+  const closeInput = notif.closingDate || notif.applicationEndDate || notif.applicationLastDate || '';
+  const extInput = notif.extendedClosingDate || notif.extendedLastDate || notif.revisedClosingDate || '';
+  if (!closeInput && !extInput) return false;
+
+  const appStatus = calculateApplicationStatus(
+    notif.openingDate || notif.applicationStartDate || '',
+    closeInput || extInput,
+    todayObj,
+    {
+      extendedClosingDate: extInput,
+      isExtensionVerified: notif.isExtensionVerified,
+      extensionVerified: notif.extensionVerified,
+      corrigendumVerified: notif.corrigendumVerified,
+      lang: 'en'
+    }
+  );
+  if (appStatus.isInvalid || !appStatus.isExpired || !appStatus.effectiveClosingDate) return false;
+  const parsed = parseAllDatesDetailed(appStatus.effectiveClosingDate);
+  if (parsed.hasInvalidCalendarDate || !parsed.endDate || typeof parsed.endDate.epochDays !== 'number') return false;
+  return todayObj.epochDays - parsed.endDate.epochDays >= APPLICATION_CLOSED_DELETE_GRACE_DAYS;
+}
+
+/**
  * Evaluates whether any subsequent selection stage or recruitment event
  * (interview, verification, mains exam, or pending results) is still active.
  *
@@ -695,6 +732,9 @@ export function shouldDeleteExpiredExamNotification(notif, todayObj = getKolkata
   if (isApplicationStillOpenOrActive(notif, todayObj)) {
     return false;
   }
+
+  // 3a. Keep closed applications visible in storage for a 10-day grace period.
+  if (!hasPassedApplicationClosingGracePeriod(notif, todayObj)) return false;
 
   // 4. Primary exam date evaluation
   const rawExamDate = notif.examDate;
