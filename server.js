@@ -3964,6 +3964,12 @@ function createVaultRouteHandlers(deps = {}) {
           delete obj.passwordHash;
           delete obj.passwordSalt;
           delete obj.activeSessionTokens;
+          // Minimize sensitive PII in write responses; the client already holds its submitted form values.
+          delete obj.aadhaarNo;
+          if (obj.profile && typeof obj.profile === 'object') {
+            delete obj.profile.aadhaarNo;
+            delete obj.profile.aadhar;
+          }
         }
         return res.json({ success: true, ...obj });
       } catch (err) {
@@ -4297,7 +4303,8 @@ function createVaultRouteHandlers(deps = {}) {
           requirement: cleanReq,
           type: cleanType,
           url: safeHttpsUrl,
-          data: rawPayloadData,
+          // Never echo uploaded document bytes in the API response.
+          data: '',
           uploadedAt,
           deduplicated
         });
