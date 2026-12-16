@@ -1,0 +1,31 @@
+name: Notification Lifecycle Tests
+
+on:
+  push:
+    branches:
+      - integration/staging-reconciliation
+  pull_request:
+    branches:
+      - integration/staging-reconciliation
+  workflow_dispatch:
+
+concurrency:
+  group: notification-lifecycle-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lifecycle-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Run notification lifecycle tests
+        run: node --test server/ingestion/notificationLifecycleAutomation.test.mjs
