@@ -736,34 +736,20 @@ export function shouldDeleteExpiredExamNotification(notif, todayObj = getKolkata
   // 3a. Keep closed applications visible in storage for a 10-day grace period.
   if (!hasPassedApplicationClosingGracePeriod(notif, todayObj)) return false;
 
-  // 4. Primary exam date evaluation
+  // 4. If an exam date is supplied, validate it and protect upcoming exams.
+  // A missing/announced-soon exam date does NOT prevent deletion once the
+  // application deadline grace period has elapsed; pending later stages are
+  // independently protected below.
   const rawExamDate = notif.examDate;
-  if (!rawExamDate || typeof rawExamDate !== 'string' || !rawExamDate.trim()) {
-    return false;
-  }
-
-  const examStatus = calculateExamStatus(rawExamDate, todayObj, { lang: 'en' });
-
-  // 4a. Must NOT be invalid exam date
-  if (examStatus.isInvalid) return false;
-
-  // 4b. Must NOT be unannounced, tentative, seasonal estimate, or textual without date
-  if (examStatus.code === 'NOT_ANNOUNCED') return false;
-
-  // 4c. Must have a valid numeric latestEpochDays
-  if (typeof examStatus.latestEpochDays !== 'number' || isNaN(examStatus.latestEpochDays)) {
-    return false;
-  }
-
-  // 4d. Must NOT be scheduled for today
-  if (examStatus.isToday === true) return false;
-
-  // 4e. Must NOT be upcoming
-  if (examStatus.isUpcoming === true) return false;
-
-  // 4f. Must be marked completed AND today strictly greater than latestEpochDays
-  if (examStatus.isCompleted !== true || todayObj.epochDays <= examStatus.latestEpochDays) {
-    return false;
+  if (rawExamDate && typeof rawExamDate !== 'string') return false;
+  if (typeof rawExamDate === 'string' && rawExamDate.trim()) {
+    const examStatus = calculateExamStatus(rawExamDate, todayObj, { lang: 'en' });
+    if (examStatus.isInvalid) return false;
+    if (examStatus.code !== 'NOT_ANNOUNCED') {
+      if (typeof examStatus.latestEpochDays !== 'number' || Number.isNaN(examStatus.latestEpochDays)) return false;
+      if (examStatus.isToday === true || examStatus.isUpcoming === true) return false;
+      if (examStatus.isCompleted !== true || todayObj.epochDays <= examStatus.latestEpochDays) return false;
+    }
   }
 
   // 5. Guard against future or pending subsequent selection stages (interview, DV, mains, etc.)
