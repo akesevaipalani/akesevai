@@ -253,7 +253,7 @@ export async function scrapeBhelNotifications(sourceConfig, options = {}) {
     const text = $(a).text().trim().replace(/\s+/g, ' ');
     const href = $(a).attr('href') || '';
 
-    const absLink = resolveUrlSafe(href, 'https://careers.bhel.in/');
+    const absLink = resolveUrlSafe(href, url);
     if (!absLink) {
       if (
         (text.includes('Recruitment') || text.includes('Engagement') || text.includes('Artisan') || text.includes('Openings')) &&
