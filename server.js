@@ -3119,11 +3119,11 @@ function createOtpRouteHandlers({
           });
         }
 
-        if (!name || !dob || !aadhaarNo || !password || typeof password !== 'string' || password.length < 4) {
+        if (!name || !dob || !aadhaarNo || !password || typeof password !== 'string' || password.length < 8) {
           return res.status(400).json({
             success: false,
             error: 'INVALID_INPUT',
-            message: 'அனைத்து விவரங்களையும் சரியாக உள்ளிடவும். கடவுச்சொல் குறைந்தது 4 எழுத்துக்கள் இருக்க வேண்டும்.'
+            message: 'அனைத்து விவரங்களையும் சரியாக உள்ளிடவும். கடவுச்சொல் குறைந்தது 8 எழுத்துக்கள் இருக்க வேண்டும்.'
           });
         }
 
@@ -3210,11 +3210,11 @@ function createOtpRouteHandlers({
           });
         }
 
-        if (!newPassword || typeof newPassword !== 'string' || newPassword.length < 4) {
+        if (!newPassword || typeof newPassword !== 'string' || newPassword.length < 8) {
           return res.status(400).json({
             success: false,
             error: 'INVALID_INPUT',
-            message: 'புதிய கடவுச்சொல் குறைந்தது 4 எழுத்துக்கள் இருக்க வேண்டும். (Password must be at least 4 characters)'
+            message: 'புதிய கடவுச்சொல் குறைந்தது 8 எழுத்துக்கள் இருக்க வேண்டும். (Password must be at least 8 characters)'
           });
         }
 
