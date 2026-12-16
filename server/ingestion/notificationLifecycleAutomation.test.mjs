@@ -416,6 +416,56 @@ test('Step 2.142 — autoCloseExpiredNotifications archives pure closed applicat
   assert.equal(awaited.isExpired, false);
 });
 
+test('10-day IST grace period archives on day 10 and uses the revised closing date', async () => {
+  const Notification = createInMemoryCollection([
+    {
+      id: 'AKSEV-QA-10DAY-BOUNDARY',
+      ingestionStatus: 'published',
+      status: 'active',
+      openingDate: '01-12-2026',
+      closingDate: '02-12-2026',
+      examDate: 'To Be Announced',
+      revisionCount: 0,
+      revisionHistory: []
+    },
+    {
+      id: 'AKSEV-QA-10DAY-EXTENSION',
+      ingestionStatus: 'published',
+      status: 'active',
+      openingDate: '01-12-2026',
+      closingDate: '01-12-2026',
+      extendedClosingDate: '10-12-2026',
+      examDate: 'To Be Announced',
+      revisionCount: 0,
+      revisionHistory: []
+    }
+  ], 'id');
+
+  // 9 days after 02-12-2026: do not archive.
+  const dayNine = getKolkataToday(new Date('2026-12-11T09:00:00Z'));
+  const firstRun = await autoCloseExpiredNotifications(Notification, { today: dayNine });
+  assert.deepEqual(firstRun.closedIds, []);
+  assert.equal(Notification.getById('AKSEV-QA-10DAY-BOUNDARY').isArchived, undefined);
+
+  // 10 days after 02-12-2026: archive.
+  const dayTen = getKolkataToday(new Date('2026-12-12T09:00:00Z'));
+  const secondRun = await autoCloseExpiredNotifications(Notification, { today: dayTen });
+  assert.deepEqual(secondRun.closedIds, ['AKSEV-QA-10DAY-BOUNDARY']);
+
+  // The revised deadline is 10-12-2026, so it remains unarchived at day 9.
+  const extensionDayNine = getKolkataToday(new Date('2026-12-19T09:00:00Z'));
+  const extensionRun = await autoCloseExpiredNotifications(Notification, { today: extensionDayNine });
+  assert.deepEqual(extensionRun.closedIds, []);
+  assert.equal(Notification.getById('AKSEV-QA-10DAY-EXTENSION').isArchived, undefined);
+
+  // It archives only on day 10 after the revised deadline.
+  const extensionDayTen = getKolkataToday(new Date('2026-12-20T09:00:00Z'));
+  const extensionFinalRun = await autoCloseExpiredNotifications(Notification, { today: extensionDayTen });
+  assert.deepEqual(extensionFinalRun.closedIds, ['AKSEV-QA-10DAY-EXTENSION']);
+  assert.equal(Notification.getDeleteCallCount(), 0, '10-day lifecycle must archive, never hard-delete');
+  assert.equal(Notification._rows.length, 2);
+});
+
 // ============================================================================
 // TEST 3: Result Monitoring Matches Existing Exam (No Duplicate!) & Mandatory Admin Approval
 // ============================================================================
