@@ -40,8 +40,8 @@ export const OFFICIAL_EXAM_SOURCES = [
     key: 'mrb_tn',
     category: 'medical',
     name: 'Medical Services Recruitment Board Tamil Nadu (MRB)',
-    url: 'https://www.mrb.tn.gov.in/content.php?menu_id=MTkw&dept_id=ODAw&lang=MQ==',
-    homepage: 'https://www.mrb.tn.gov.in/',
+    url: 'https://mrb.tn.gov.in/content.php?dept_id=ODAw&lang=MQ%3D%3D&menu_id=MTkw',
+    homepage: 'https://mrb.tn.gov.in/',
     enabled: true,
     parserType: 'html_table',
     expectedFields: ['notificationNo', 'service', 'detailsLink']
@@ -62,8 +62,8 @@ export const OFFICIAL_EXAM_SOURCES = [
     key: 'sbi_careers',
     category: 'banking',
     name: 'State Bank of India (SBI Careers)',
-    url: 'https://sbi.co.in/web/careers/current-openings',
-    homepage: 'https://sbi.co.in/web/careers',
+    url: 'https://sbi.bank.in/web/careers/Current-openings',
+    homepage: 'https://sbi.bank.in/web/careers',
     enabled: true,
     parserType: 'html_cards',
     expectedFields: ['service', 'closingDate', 'detailsLink']
@@ -205,8 +205,8 @@ export const OFFICIAL_EXAM_SOURCES = [
     key: 'bel_psu',
     category: 'psu',
     name: 'Bharat Electronics Limited (BEL Job Notifications)',
-    url: 'https://bel-india.in/job-notifications/',
-    homepage: 'https://bel-india.in/',
+    url: 'https://www.bel-india.in/job-notifications/',
+    homepage: 'https://www.bel-india.in/',
     enabled: true,
     parserType: 'html_cards',
     expectedFields: ['service', 'detailsLink']
@@ -215,8 +215,8 @@ export const OFFICIAL_EXAM_SOURCES = [
     key: 'bhel_psu',
     category: 'psu',
     name: 'Bharat Heavy Electricals Limited (BHEL Current Openings)',
-    url: 'https://careers.bhel.in/index.jsp',
-    homepage: 'https://careers.bhel.in/',
+    url: 'https://www.bhel.com/recruitment',
+    homepage: 'https://www.bhel.com/',
     enabled: true,
     parserType: 'html_links',
     expectedFields: ['service', 'detailsLink']
