@@ -215,7 +215,7 @@ export const OFFICIAL_EXAM_SOURCES = [
     key: 'bhel_psu',
     category: 'psu',
     name: 'Bharat Heavy Electricals Limited (BHEL Current Openings)',
-    url: 'https://www.bhel.com/recruitment',
+    url: 'https://careers.bhel.in/',
     homepage: 'https://www.bhel.com/',
     enabled: true,
     parserType: 'html_links',
