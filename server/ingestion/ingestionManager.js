@@ -1563,7 +1563,7 @@ async function insertNotificationIdempotently({
 
 /**
  * Non-destructive lifecycle automation (IST):
- * 1. Published notices whose application closing date has passed (with no upcoming/completed-result-awaited exam):
+ * 1. Published notices whose effective application closing date passed at least 10 IST calendar days ago (with no upcoming/completed-result-awaited exam):
  *    marks `status: 'closed'`, `lifecycleStatus: 'APPLICATION_CLOSED'`, `isArchived: true`, `archivedAt` (NEVER deletes!).
  * 2. Published notices whose closing date has passed while exam is still upcoming:
  *    marks `lifecycleStatus: 'EXAM_SCHEDULED'`, `closedAt`, `isArchived: false` (keeps visible under Upcoming Exams).
@@ -1755,6 +1755,12 @@ export async function autoCloseExpiredNotifications(NotificationModel, options =
     if (resolvedLifecycle !== NOTIFICATION_LIFECYCLE_STATUS.APPLICATION_CLOSED) continue;
     if (doc.status === 'closed' || doc.status === 'expired') continue;
 
+    // Keep a 10-day grace window after the EFFECTIVE closing date. A revised/extended
+    // deadline automatically moves this threshold because effectiveClosing is resolved above.
+    // Use IST calendar-day epochs (not elapsed milliseconds) to avoid timezone/DST drift.
+    const daysSinceEffectiveClosing = today.epochDays - parsedClose.components.epochDays;
+    if (daysSinceEffectiveClosing < 10) continue;
+
     const revEntry = {
       revisionNo: (doc.revisionCount || 0) + 1,
       revisedAt: now,
@@ -1762,7 +1768,7 @@ export async function autoCloseExpiredNotifications(NotificationModel, options =
       triggerSource: 'automated_lifecycle',
       runId,
       fencingToken,
-      summary: `Application closing date (${effectiveClosing}) passed; automatically archived as APPLICATION_CLOSED (not deleted).`,
+      summary: `Application closing date (${effectiveClosing}) passed ${daysSinceEffectiveClosing} IST calendar days ago; automatically archived after the 10-day grace period as APPLICATION_CLOSED (not deleted).`,
       changedFields: ['status', 'lifecycleStatus', 'isExpired', 'isArchived', 'closedAt', 'archivedAt'],
       previousValues: { status: doc.status || 'active', lifecycleStatus: rawLifecycle || 'APPLICATION_OPEN' },
       newValues: { status: 'closed', lifecycleStatus: NOTIFICATION_LIFECYCLE_STATUS.APPLICATION_CLOSED, isExpired: true, isArchived: true },
