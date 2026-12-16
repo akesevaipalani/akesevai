@@ -2371,9 +2371,9 @@ function encryptDocumentPayload(plainDataUrl) {
     const authTag = cipher.getAuthTag(); // 16-byte authentication tag for integrity
 
     return `enc:v1:${iv.toString('hex')}:${authTag.toString('hex')}:${encrypted}`;
-  } catch (err) {
-    console.error('Document encryption error:', err.message);
-    return plainDataUrl;
+  } catch {
+    // Fail closed: never persist document content in plaintext when encryption fails.
+    throw new Error('DOCUMENT_ENCRYPTION_FAILED');
   }
 }
 
