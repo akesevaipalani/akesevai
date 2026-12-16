@@ -3326,6 +3326,12 @@ app.post('/api/customer/session', async (req, res) => {
 
 // --- ADMIN AUTHENTICATION API (SECURE SERVER-SIDE AUTH & PASSWORD MANAGEMENT) ---
 
+const customerPasswordLoginLimiter = createRateLimiter({
+  windowMs: 5 * 60 * 1000,
+  max: 10,
+  message: 'அதிக முறை வாடிக்கையாளர் உள்நுழைவு முயற்சிக்கப்பட்டது. 5 நிமிடம் கழித்து முயற்சிக்கவும். (Too many customer login attempts)'
+});
+
 const adminAuthLimiter = createRateLimiter({
   windowMs: 5 * 60 * 1000,
   max: 12,
@@ -3482,7 +3488,7 @@ app.get('/api/admin/verify-session', async (req, res) => {
 // --- CUSTOMER AUTHENTICATION & PASSWORD MANAGEMENT API ---
 
 // 1. Customer Password Login (Zero OTP required for normal login)
-app.post('/api/customer/login', async (req, res) => {
+app.post('/api/customer/login', customerPasswordLoginLimiter, async (req, res) => {
   try {
     const { phone, password } = req.body || {};
     const cleanPhone = cleanPhoneDigits(phone);
