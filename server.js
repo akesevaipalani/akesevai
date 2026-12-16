@@ -6113,6 +6113,10 @@ if (fs.existsSync(distPath)) {
 
 // Global Safe Error Handler Middleware (prevents stack trace leakage)
 app.use((err, req, res, next) => {
+  if (err?.message === 'CORS_ORIGIN_NOT_ALLOWED') {
+    // Log only the browser Origin value to diagnose staging allowlist mismatches; never log cookies or auth headers.
+    console.warn('[CORS] Rejected request origin:', String(req.headers.origin || '(missing)').slice(0, 300));
+  }
   console.error('Unhandled Server Error:', err.message);
   if (res.headersSent) {
     return next(err);
