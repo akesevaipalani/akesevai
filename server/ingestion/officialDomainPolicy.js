@@ -86,8 +86,8 @@ export const EXPLICIT_SOURCE_DOMAIN_MAP = {
     allowedApplyHosts: ['www.joinindiannavy.gov.in', 'joinindiannavy.gov.in']
   },
   indian_airforce: {
-    allowedNoticeHosts: ['agnipathvayu.cdac.in'],
-    allowedApplyHosts: ['agnipathvayu.cdac.in']
+    allowedNoticeHosts: ['careerairforce.gov.in', 'www.careerairforce.gov.in'],
+    allowedApplyHosts: ['careerairforce.gov.in', 'www.careerairforce.gov.in', 'afcat.cdac.in', 'careerindianairforce.cdac.in', 'afcat.edcil.co.in']
   },
   ctet_cbse: {
     allowedNoticeHosts: ['ctet.nic.in', 'www.ctet.nic.in', 'examinationservices.nic.in'],
