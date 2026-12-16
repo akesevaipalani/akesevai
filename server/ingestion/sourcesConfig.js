@@ -149,7 +149,7 @@ export const OFFICIAL_EXAM_SOURCES = [
     key: 'indian_airforce',
     category: 'police_defence',
     name: 'Indian Air Force (Agnipath Vayu)',
-    url: 'https://careerairforce.gov.in/',
+    url: 'https://careerairforce.gov.in/notification',
     homepage: 'https://careerairforce.gov.in/',
     enabled: true,
     parserType: 'html_links',
