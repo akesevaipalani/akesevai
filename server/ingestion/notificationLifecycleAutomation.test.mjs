@@ -351,7 +351,7 @@ test('Step 2.142 — Canonical 7-status lifecycle engine resolves all 7 statuses
 // ============================================================================
 // TEST 2: Non-Destructive Lifecycle Automation (autoCloseExpiredNotifications)
 // ============================================================================
-test('Step 2.142 — autoCloseExpiredNotifications archives pure closed applications, preserves EXAM_SCHEDULED & EXAM_COMPLETED_RESULT_AWAITED, and never deletes records', async () => {
+test('Step 2.142 — autoCloseExpiredNotifications marks closed applications without archiving or deleting records', async () => {
   const today = getKolkataToday(new Date('2026-12-11T09:00:00Z'));
   const Notification = createInMemoryCollection([
     {
@@ -398,13 +398,13 @@ test('Step 2.142 — autoCloseExpiredNotifications archives pure closed applicat
   assert.deepEqual(res.examScheduledIds, ['AKSEV-QA-2134-AUTO-SCHED']);
   assert.deepEqual(res.resultAwaitedIds, ['AKSEV-QA-2134-AUTO-AWAITED']);
 
-  const archived = Notification.getById('AKSEV-QA-2134-AUTO-CLOSE');
-  assert.equal(archived.lifecycleStatus, 'APPLICATION_CLOSED');
-  assert.equal(archived.isArchived, true);
-  assert.equal(archived.status, 'closed');
-  assert.ok(archived.archivedAt);
-  assert.equal(archived.detailsLink, 'https://www.tnpsc.gov.in/Document/english/expired_only.pdf');
-  assert.equal(archived.revisionHistory.length, 2, 'Original audit history preserved and new transition appended');
+  const closed = Notification.getById('AKSEV-QA-2134-AUTO-CLOSE');
+  assert.equal(closed.lifecycleStatus, 'APPLICATION_CLOSED');
+  assert.equal(closed.isArchived, false);
+  assert.equal(closed.status, 'closed');
+  assert.equal(closed.archivedAt, undefined);
+  assert.equal(closed.detailsLink, 'https://www.tnpsc.gov.in/Document/english/expired_only.pdf');
+  assert.equal(closed.revisionHistory.length, 2, 'Original audit history preserved and new transition appended');
 
   const sched = Notification.getById('AKSEV-QA-2134-AUTO-SCHED');
   assert.equal(sched.lifecycleStatus, 'EXAM_SCHEDULED');
@@ -416,7 +416,7 @@ test('Step 2.142 — autoCloseExpiredNotifications archives pure closed applicat
   assert.equal(awaited.isExpired, false);
 });
 
-test('10-day IST grace period archives on day 10 and uses the revised closing date', async () => {
+test('10-day IST grace period marks closure without archiving on day 10 and uses the revised closing date', async () => {
   const Notification = createInMemoryCollection([
     {
       id: 'AKSEV-QA-10DAY-BOUNDARY',
