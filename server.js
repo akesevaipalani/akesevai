@@ -130,9 +130,11 @@ app.use((req, res, next) => {
 
 // Middleware
 const rawAllowedOrigins = String(process.env.ALLOWED_ORIGINS || '').trim();
+const rawAllowedOriginsExtra = String(process.env.ALLOWED_ORIGINS_EXTRA || '').trim();
 const rawAllowedOriginSuffixes = String(process.env.ALLOWED_ORIGIN_SUFFIXES || '').trim();
 const allowedOriginPatterns = [
   ...(rawAllowedOrigins ? rawAllowedOrigins.split(',') : []),
+  ...(rawAllowedOriginsExtra ? rawAllowedOriginsExtra.split(',') : []),
   ...(rawAllowedOriginSuffixes ? rawAllowedOriginSuffixes.split(',') : [])
 ].map((entry) => entry.trim()).filter(Boolean);
 
