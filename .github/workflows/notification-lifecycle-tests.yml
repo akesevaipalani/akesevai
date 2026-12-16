@@ -28,4 +28,4 @@ jobs:
       - name: Install dependencies
         run: npm ci
       - name: Run notification lifecycle tests
-        run: node --test server/ingestion/notificationLifecycleAutomation.test.mjs
+        run: node --test server/ingestion/notificationLifecycleAutomation.test.mjs server/cleanup/expiredApplicationCleanup.test.mjs
