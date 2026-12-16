@@ -18,6 +18,10 @@ export default function NotificationCard({ notification, lang }) {
   const enriched = enrichNotificationWithDateStatus(notification, today, { lang: resolvedLang });
   const { appStatus, examStatus, resultStatus, dateConsistency } = enriched;
 
+  // Hide closed applications from the public feed immediately; database deletion
+  // happens separately after the 10-day grace period and strict safety checks.
+  if (appStatus.isExpired) return null;
+
   const formattedClosingDate = enriched.formattedClosingDate;
   const formattedExamDate = enriched.formattedExamDate;
 
