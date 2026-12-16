@@ -1768,10 +1768,10 @@ export async function autoCloseExpiredNotifications(NotificationModel, options =
       triggerSource: 'automated_lifecycle',
       runId,
       fencingToken,
-      summary: `Application closing date (${effectiveClosing}) passed ${daysSinceEffectiveClosing} IST calendar days ago; automatically archived after the 10-day grace period as APPLICATION_CLOSED (not deleted).`,
-      changedFields: ['status', 'lifecycleStatus', 'isExpired', 'isArchived', 'closedAt', 'archivedAt'],
+      summary: `Application closing date (${effectiveClosing}) passed ${daysSinceEffectiveClosing} IST calendar days ago; marked APPLICATION_CLOSED and hidden from the public feed. Eligible records are permanently deleted by the separate guarded cleanup after the 10-day grace period.`,
+      changedFields: ['status', 'lifecycleStatus', 'isExpired', 'isArchived', 'closedAt'],
       previousValues: { status: doc.status || 'active', lifecycleStatus: rawLifecycle || 'APPLICATION_OPEN' },
-      newValues: { status: 'closed', lifecycleStatus: NOTIFICATION_LIFECYCLE_STATUS.APPLICATION_CLOSED, isExpired: true, isArchived: true },
+      newValues: { status: 'closed', lifecycleStatus: NOTIFICATION_LIFECYCLE_STATUS.APPLICATION_CLOSED, isExpired: true, isArchived: false },
       actor: 'automated_lifecycle'
     };
 
@@ -1785,11 +1785,8 @@ export async function autoCloseExpiredNotifications(NotificationModel, options =
           status: 'closed',
           lifecycleStatus: NOTIFICATION_LIFECYCLE_STATUS.APPLICATION_CLOSED,
           isExpired: true,
-          isArchived: true,
-          closedAt: now,
-          archivedAt: now,
-          archivedBy: 'automated_lifecycle',
-          archiveReason: 'APPLICATION_CLOSING_DATE_PASSED',
+          isArchived: false,
+          closedAt: doc.closedAt || now,
           autoClosedReason: 'APPLICATION_CLOSING_DATE_PASSED',
           preArchiveState: {
             status: doc.status || 'active',
