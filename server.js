@@ -145,7 +145,7 @@ const matchesAllowedCorsOrigin = (origin, pattern) => {
     try {
       const parsedOrigin = new URL(origin);
       const [scheme, wildcardSuffix] = pattern.split('*.');
-      const expectedProto = scheme.slice(0, -2); // "https:" or "http:"
+      const expectedProto = scheme.slice(0, -1); // "https:" or "http:"
       const suffix = String(wildcardSuffix || '').toLowerCase();
       const host = parsedOrigin.hostname.toLowerCase();
       return parsedOrigin.protocol === expectedProto && (host === suffix || host.endsWith(`.${suffix}`));
