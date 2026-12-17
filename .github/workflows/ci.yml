@@ -1,0 +1,28 @@
+name: AK E-Sevai CI
+
+on:
+  pull_request:
+    branches:
+      - staging/rc-seo03
+  push:
+    branches:
+      - staging/rc-seo03
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - name: Install locked dependencies
+        run: npm ci
+      - name: Build frontend
+        run: npm run build
