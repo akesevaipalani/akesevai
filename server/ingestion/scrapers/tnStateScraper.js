@@ -586,7 +586,7 @@ function extractExamDateFromCell(rawCell, fallbackText = '') {
  * Covers Group 1, Group 2/2A, Group 4, Engineering, Technical recruitments and Corrigenda.
  */
 export async function scrapeTnpscNotifications(sourceConfig, options = {}) {
-  const url = sourceConfig.url || 'https://www.tnpsc.gov.in/English/Notification.aspx';
+  const url = sourceConfig.url || 'https://www.tnpsc.gov.in/English/Notification1.aspx';
   const res = await safeFetchHtml(url, withSourceKey(sourceConfig, options, 'tnpsc'));
   if (!res.ok) {
     return { success: false, source: sourceConfig.key, status: res.status, failureCode: res.failureCode, error: res.error, items: [] };
@@ -665,12 +665,17 @@ export async function scrapeTnpscNotifications(sourceConfig, options = {}) {
       const hasExplicitHeaders = colMap.service !== -1 || colMap.openingDate !== -1 || colMap.closingDate !== -1 || colMap.publishedDate !== -1;
       const notifIdx = colMap.notifNo !== -1 ? colMap.notifNo : (cols.length >= 5 ? 1 : -1);
       const serviceIdx = colMap.service !== -1 ? colMap.service : (cols.length >= 5 ? 2 : 1);
-      const openIdx = colMap.openingDate !== -1 ? colMap.openingDate : (!hasExplicitHeaders && cols.length >= 5 ? 3 : -1);
-      const closeIdx = colMap.closingDate !== -1 ? colMap.closingDate : (!hasExplicitHeaders && cols.length >= 5 ? 4 : -1);
+      // TNPSC renders "Online Registration" as a grouped header with From/To
+      // sub-columns. The first header row can expose service labels but omit
+      // the nested date labels, so use the official seven-column layout only
+      // when the row shape matches that table.
+      const tnpscRegistrationLayout = cols.length >= 7;
+      const openIdx = colMap.openingDate !== -1 ? colMap.openingDate : (tnpscRegistrationLayout ? 3 : (!hasExplicitHeaders && cols.length >= 5 ? 3 : -1));
+      const closeIdx = colMap.closingDate !== -1 ? colMap.closingDate : (tnpscRegistrationLayout ? 4 : (!hasExplicitHeaders && cols.length >= 5 ? 4 : -1));
       const pubIdx = colMap.publishedDate;
       const vacIdx = colMap.vacancies;
       const deptIdx = colMap.department;
-      const examIdx = colMap.examDate !== -1 ? colMap.examDate : (!hasExplicitHeaders && cols.length >= 6 ? 5 : -1);
+      const examIdx = colMap.examDate !== -1 ? colMap.examDate : (tnpscRegistrationLayout ? 5 : (!hasExplicitHeaders && cols.length >= 6 ? 5 : -1));
 
       const serviceEl = $(cols[serviceIdx]);
       const serviceFullText = serviceEl.text().replace(/\s+/g, ' ').trim();
