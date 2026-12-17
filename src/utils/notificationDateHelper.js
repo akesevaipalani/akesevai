@@ -5451,7 +5451,20 @@ export function enrichNotificationWithDateStatus(notif, todayObj = getKolkataTod
     !dateConsistency.issues.includes('CLOSING_BEFORE_OPENING')
   );
 
-  const lifecycleMeta = resolveNotificationLifecycleStatus(notif, appStatus, examStatus, resultStatus, todayObj, { lang });
+  const resolvedLifecycleMeta = resolveNotificationLifecycleStatus(notif, appStatus, examStatus, resultStatus, todayObj, { lang });
+  // Display-only safety override: never label an application "Open" when its exam date
+  // is already completed. Keep the underlying lifecycle and dates unchanged for audit;
+  // dateConsistency.requiresCtaBlock already disables Apply until an admin verifies it.
+  const hasOpenExamDateConflict = dateConsistency.issues.includes('APPLICATION_OPEN_EXAM_COMPLETED');
+  const lifecycleMeta = hasOpenExamDateConflict
+    ? {
+        ...resolvedLifecycleMeta,
+        label: lang === 'en' ? '⚠️ Date Verification Required' : '⚠️ தேதி சரிபார்ப்பு தேவை',
+        color: '#92400e',
+        bg: '#fffbeb',
+        border: '#f59e0b'
+      }
+    : resolvedLifecycleMeta;
   const lifecycleStatus = lifecycleMeta.status;
   const isCancelled = Boolean(
     lifecycleStatus === NOTIFICATION_LIFECYCLE_STATUS.CANCELLED ||
@@ -5576,6 +5589,11 @@ export function enrichNotificationWithDateStatus(notif, todayObj = getKolkataTod
   };
 
   const stageTimeline = calculateRecruitmentStageTimeline(notif, todayObj, { lang });
+  if (hasOpenExamDateConflict) {
+    stageTimeline.overallStageLabel = lang === 'en'
+      ? 'Date Verification Required'
+      : 'தேதி சரிபார்ப்பு தேவை';
+  }
 
   const adminVerificationStatus = resolveNotificationAdminStatus({
     ...notif,
