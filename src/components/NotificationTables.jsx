@@ -3068,7 +3068,19 @@ export default function NotificationTables({ forceAdmin, lang = 'ta' }) {
               const catCfg = CATEGORY_CONFIG[notif.category] || CATEGORY_CONFIG.all;
               const Icon = catCfg.icon || Building2;
               const isNew = notif.isNew === true;
-              const appSt = notif.appStatus;
+              const rawAppSt = notif.appStatus;
+              const hasOpenExamConflict = notif.dateConsistency?.issues?.includes('APPLICATION_OPEN_EXAM_COMPLETED') === true;
+              // Keep raw app status for filtering/audit, but show a clear review state to viewers.
+              const appSt = hasOpenExamConflict
+                ? {
+                    ...rawAppSt,
+                    label: '⚠️ Date Verification Required',
+                    countdown: 'Apply paused pending official date check',
+                    tagBg: '#fffbeb',
+                    tagColor: '#92400e',
+                    tagBorder: '#f59e0b'
+                  }
+                : rawAppSt;
               const examSt = notif.examStatus;
               const resSt = notif.resultStatus;
               const needsReview = notif.needsAdminReview === true;
