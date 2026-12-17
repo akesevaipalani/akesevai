@@ -2617,6 +2617,22 @@ app.post('/api/customer/login', async (req, res) => {
     // Issue Cryptographically Signed HMAC Customer Token
     const customerToken = signCustomerToken(cleanPhone);
     customer.activeSessionTokens = [customerToken];
+    // Opportunistically migrate legacy plaintext Aadhaar when this customer next logs in.
+    if (AADHAAR_ENCRYPTION_KEY) {
+      const currentStoredAadhaar = customer.aadhaarNo || customer.profile?.aadhaarNo || customer.profile?.aadhar || '';
+      if (currentStoredAadhaar && !String(currentStoredAadhaar).startsWith('enc:aadhaar:v1:')) {
+        const legacyDigits = String(currentStoredAadhaar).replace(/\\D/g, '');
+        if (legacyDigits.length === 12) {
+          const encryptedAadhaar = encryptAadhaarValue(legacyDigits);
+          customer.aadhaarNo = encryptedAadhaar;
+          if (customer.profile && typeof customer.profile === 'object') {
+            customer.profile.aadhaarNo = encryptedAadhaar;
+            if (Object.prototype.hasOwnProperty.call(customer.profile, 'aadhar')) customer.profile.aadhar = encryptedAadhaar;
+            customer.markModified('profile');
+          }
+        }
+      }
+    }
     await customer.save();
 
     const safeCustomer = sanitizeCustomerForResponse(customer.toObject());
