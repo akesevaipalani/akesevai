@@ -1049,12 +1049,16 @@ export async function scrapeTrbNotifications(sourceConfig, options = {}) {
       const hasExplicitHeaders = colMap.service !== -1 || colMap.openingDate !== -1 || colMap.closingDate !== -1;
       const notifIdx = colMap.notifNo !== -1 ? colMap.notifNo : 1;
       const serviceIdx = colMap.service !== -1 ? colMap.service : 2;
-      const openIdx = colMap.openingDate !== -1 ? colMap.openingDate : (!hasExplicitHeaders ? 3 : -1);
-      const closeIdx = colMap.closingDate !== -1 ? colMap.closingDate : (!hasExplicitHeaders ? 4 : -1);
+      // TRB renders "Online Registration" as a grouped header with From/To
+      // sub-columns. inspectTableHeaders reads the first header row only, so
+      // retain the official seven-column layout as a guarded fallback.
+      const trbRegistrationLayout = cols.length >= 7;
+      const openIdx = colMap.openingDate !== -1 ? colMap.openingDate : (trbRegistrationLayout ? 3 : (!hasExplicitHeaders && cols.length >= 5 ? 3 : -1));
+      const closeIdx = colMap.closingDate !== -1 ? colMap.closingDate : (trbRegistrationLayout ? 4 : (!hasExplicitHeaders && cols.length >= 5 ? 4 : -1));
       const pubIdx = colMap.publishedDate;
       const vacIdx = colMap.vacancies;
       const deptIdx = colMap.department;
-      const examIdx = colMap.examDate !== -1 ? colMap.examDate : (!hasExplicitHeaders && cols.length >= 6 ? 5 : -1);
+      const examIdx = colMap.examDate !== -1 ? colMap.examDate : (trbRegistrationLayout ? 5 : (!hasExplicitHeaders && cols.length >= 6 ? 5 : -1));
 
       const rowText = $(row).text().replace(/\s+/g, ' ').trim();
       const service = $(cols[serviceIdx]).text().replace(/\s+/g, ' ').trim();
