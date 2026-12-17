@@ -1,7 +1,7 @@
 // server/ingestion/scrapers/defenceTeachingScraper.js
 import * as cheerio from 'cheerio';
 import { safeFetchHtml } from '../fetchHelper.js';
-import { EXPLICIT_SOURCE_DOMAIN_MAP } from '../officialDomainPolicy.js';
+import { EXPLICIT_SOURCE_DOMAIN_MAP, validateExplicitSourceUrl } from '../officialDomainPolicy.js';
 
 function withSourceKey(sourceConfig, options = {}, fallbackKey = '') {
   const canonicalFallback = String(fallbackKey || '').trim();
@@ -192,7 +192,8 @@ export async function scrapeIndianNavyNotifications(sourceConfig, options = {}) 
  */
 export async function scrapeIndianAirforceNotifications(sourceConfig, options = {}) {
   const url = sourceConfig.url;
-  const res = await safeFetchHtml(url, withSourceKey(sourceConfig, options, 'indian_airforce'));
+  const sourceKeyOptions = withSourceKey(sourceConfig, options, 'indian_airforce');
+  const res = await safeFetchHtml(url, sourceKeyOptions);
   if (!res.ok) {
     return {
       success: false,
@@ -206,40 +207,58 @@ export async function scrapeIndianAirforceNotifications(sourceConfig, options = 
 
   const $ = cheerio.load(res.html);
   const items = [];
+  const seen = new Set();
 
   $('a').each((_, a) => {
-    const text = $(a).text().trim().replace(/\s+/g, ' ');
-    const href = $(a).attr('href');
+    const text = $(a).text().trim().replace(/\\s+/g, ' ');
+    const href = $(a).attr('href') || '';
+    const lower = text.toLowerCase();
     if (
-      href &&
-      text &&
-      (text.toLowerCase().includes('agniveervayu') ||
-        text.toLowerCase().includes('intake') ||
-        text.toLowerCase().includes('recruitment') ||
-        text.toLowerCase().includes('notification'))
-    ) {
-      const absLink = resolveUrlSafe(href, url);
-      if (!absLink) return;
-      items.push({
-        sourceKey: 'indian_airforce',
-        category: 'police_defence',
-        organization: 'Indian Air Force (Bharatiya Vayu Sena)',
-        service: text,
-        postName: text,
-        notificationNo: '',
-        openingDate: '',
-        closingDate: '',
-        examDate: 'To Be Announced',
-        qualification: 'Refer Official Notification',
-        ageLimit: 'Refer Official Notification',
-        applicationFee: 'Refer Official Notification',
-        vacancies: 'Not Specified',
-        detailsLink: absLink,
-        applyLink: 'https://agnipathvayu.cdac.in/',
-        source: 'Official Agnipath Vayu Portal',
-        sourceUrl: url
-      });
-    }
+      !href ||
+      !text ||
+      !(lower.includes('agniveervayu') ||
+        lower.includes('intake') ||
+        lower.includes('recruitment') ||
+        lower.includes('notification'))
+    ) return;
+
+    const absLink = resolveUrlSafe(href, url);
+    if (!absLink) return;
+
+    // Only retain notice links explicitly allowed for this source. Never treat an
+    // arbitrary external anchor as an official recruitment notification.
+    const noticeCheck = validateExplicitSourceUrl(absLink, 'indian_airforce', 'notice');
+    const isApplyAnchor = /\\b(apply|application|register|registration|login)\\b/i.test(text);
+    const applyCheck = isApplyAnchor
+      ? validateExplicitSourceUrl(absLink, 'indian_airforce', 'apply')
+      : { valid: false };
+    if (!noticeCheck.valid && !applyCheck.valid) return;
+
+    const detailsLink = noticeCheck.valid ? absLink : '';
+    const applyLink = applyCheck.valid ? absLink : '';
+    const dedupKey = (detailsLink || applyLink).toLowerCase();
+    if (seen.has(dedupKey)) return;
+    seen.add(dedupKey);
+
+    items.push({
+      sourceKey: 'indian_airforce',
+      category: 'police_defence',
+      organization: 'Indian Air Force (Bharatiya Vayu Sena)',
+      service: text,
+      postName: text,
+      notificationNo: '',
+      openingDate: '',
+      closingDate: '',
+      examDate: 'To Be Announced',
+      qualification: 'Refer Official Notification',
+      ageLimit: 'Refer Official Notification',
+      applicationFee: 'Refer Official Notification',
+      vacancies: 'Not Specified',
+      detailsLink,
+      applyLink,
+      source: 'Official Indian Air Force Recruitment Portal',
+      sourceUrl: url
+    });
   });
 
   return { success: true, source: sourceConfig.key, items: items.slice(0, 5) };
