@@ -8,7 +8,7 @@ export const OFFICIAL_EXAM_SOURCES = [
     key: 'tnpsc',
     category: 'tnpsc',
     name: 'Tamil Nadu Public Service Commission (TNPSC)',
-    url: 'https://www.tnpsc.gov.in/English/Notification.aspx',
+    url: 'https://www.tnpsc.gov.in/English/Notification1.aspx',
     homepage: 'https://www.tnpsc.gov.in/',
     plannerUrl: 'https://www.tnpsc.gov.in/English/annual_planner.aspx',
     corrigendumUrl: 'https://www.tnpsc.gov.in/English/corrigendum.aspx',
