@@ -2621,7 +2621,7 @@ app.post('/api/customer/login', async (req, res) => {
     if (AADHAAR_ENCRYPTION_KEY) {
       const currentStoredAadhaar = customer.aadhaarNo || customer.profile?.aadhaarNo || customer.profile?.aadhar || '';
       if (currentStoredAadhaar && !String(currentStoredAadhaar).startsWith('enc:aadhaar:v1:')) {
-        const legacyDigits = String(currentStoredAadhaar).replace(/\\D/g, '');
+        const legacyDigits = String(currentStoredAadhaar).replace(/\D/g, '');
         if (legacyDigits.length === 12) {
           const encryptedAadhaar = encryptAadhaarValue(legacyDigits);
           customer.aadhaarNo = encryptedAadhaar;
@@ -3113,7 +3113,7 @@ function createVaultRouteHandlers(deps = {}) {
         const isMaskedAadhaar = /[xX*•]/.test(incomingAadhaarText);
         let storedAadhaar = existingCustomer?.aadhaarNo || existingCustomer?.profile?.aadhaarNo || existingCustomer?.profile?.aadhar || '';
         if (storedAadhaar && !String(storedAadhaar).startsWith('enc:aadhaar:v1:')) {
-          const legacyDigits = String(storedAadhaar).replace(/\\D/g, '');
+          const legacyDigits = String(storedAadhaar).replace(/\D/g, '');
           if (legacyDigits.length === 12) storedAadhaar = encryptAadhaarValue(legacyDigits);
         }
         if (incomingAadhaarText && !isMaskedAadhaar) {
