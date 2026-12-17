@@ -2810,6 +2810,71 @@ app.post('/api/customer/logout', async (req, res) => {
   }
 });
 
+// Admin-only, resumable legacy Aadhaar migration. Call repeatedly until hasMore=false.
+app.post('/api/admin/security/migrate-aadhaar', async (req, res) => {
+  try {
+    const auth = await resolveAuthContextAsync(req);
+    if (!auth.isAdmin) {
+      return res.status(403).json({ success: false, error: 'FORBIDDEN', message: 'Admin access required.' });
+    }
+    if (!AADHAAR_ENCRYPTION_KEY) {
+      return res.status(503).json({ success: false, error: 'ENCRYPTION_KEY_UNAVAILABLE', message: 'DOCUMENT_ENCRYPTION_SECRET is not configured.' });
+    }
+
+    let scanned = 0;
+    let migrated = 0;
+    let hasMore = false;
+    const cursor = Customer.find({})
+      .select({ aadhaarNo: 1, aadhar: 1, profile: 1 })
+      .lean()
+      .cursor({ batchSize: 100 });
+
+    for await (const customer of cursor) {
+      scanned += 1;
+      const setFields = {};
+      const topLevelValue = customer.aadhaarNo || customer.aadhar || '';
+      if (topLevelValue && !String(topLevelValue).startsWith('enc:aadhaar:v1:')) {
+        const digits = String(topLevelValue).replace(/\D/g, '');
+        if (digits.length === 12) {
+          const encrypted = encryptAadhaarValue(digits);
+          if (customer.aadhaarNo) setFields.aadhaarNo = encrypted;
+          if (customer.aadhar) setFields.aadhar = encrypted;
+        }
+      }
+
+      if (customer.profile && typeof customer.profile === 'object') {
+        const profile = { ...customer.profile };
+        let profileChanged = false;
+        for (const field of ['aadhaarNo', 'aadhar']) {
+          const value = profile[field];
+          if (value && !String(value).startsWith('enc:aadhaar:v1:')) {
+            const digits = String(value).replace(/\D/g, '');
+            if (digits.length === 12) {
+              profile[field] = encryptAadhaarValue(digits);
+              profileChanged = true;
+            }
+          }
+        }
+        if (profileChanged) setFields.profile = profile;
+      }
+
+      if (Object.keys(setFields).length) {
+        await Customer.updateOne({ _id: customer._id }, { $set: setFields }).maxTimeMS(5000);
+        migrated += 1;
+      }
+      if (migrated >= 200) {
+        hasMore = true;
+        break;
+      }
+    }
+
+    return res.json({ success: true, scanned, migrated, hasMore, batchSize: 200 });
+  } catch (err) {
+    console.error('Aadhaar migration error:', err.message);
+    return res.status(500).json({ success: false, error: 'AADHAAR_MIGRATION_FAILED', message: 'Aadhaar migration batch failed. No plaintext values were returned.' });
+  }
+});
+
 // --- CUSTOMERS API (SERVER-SIDE AUTHORIZATION & PII PROTECTION) ---
 
 // 1. Get all customers (or filtered by phone)
