@@ -21,7 +21,7 @@
     "firebase": "^12.16.0",
     "jspdf": "^4.2.1",
     "lucide-react": "latest",
-    "mongoose": "^8.10.1",
+    "mongoose": "^9.13.6",
     "pdf-lib": "^1.17.1",
     "pdfjs-dist": "^6.5.438",
     "react": "latest",
