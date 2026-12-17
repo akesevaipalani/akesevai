@@ -1,0 +1,68 @@
+name: Trial Express dependency security update
+
+on:
+  push:
+    branches:
+      - chore/akesevai-express-audit-fix-20261217
+
+permissions:
+  contents: write
+
+jobs:
+  express-update:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout isolated dependency trial
+        uses: actions/checkout@v4
+        with:
+          ref: chore/akesevai-express-audit-fix-20261217
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22.13.0
+          cache: npm
+
+      - name: Update Express and body-parser within existing semver ranges
+        run: npm update express body-parser --package-lock-only
+
+      - name: Install exact trial lockfile
+        run: npm ci
+
+      - name: Check backend syntax
+        run: node --check server.js
+
+      - name: Build frontend
+        run: npm run build
+
+      - name: Report dependency audit details
+        shell: bash
+        run: |
+          npm audit --json > audit-report.json || true
+          node <<'NODE'
+          const report = require('./audit-report.json');
+          console.log('AUDIT TOTALS:', JSON.stringify(report.metadata?.vulnerabilities, null, 2));
+          for (const [name, item] of Object.entries(report.vulnerabilities || {})) {
+            console.log(JSON.stringify({
+              package: name,
+              severity: item.severity,
+              direct: item.isDirect,
+              range: item.range,
+              via: (item.via || []).map(v => typeof v === 'string' ? v : ({name:v.name, title:v.title, range:v.range, url:v.url})),
+              fixAvailable: item.fixAvailable
+            }));
+          }
+          NODE
+
+      - name: Commit lockfile-only changes
+        run: |
+          if ! git diff --quiet -- package-lock.json; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add package-lock.json
+            git commit -m "fix(deps): update Express dependency lockfile"
+            git push origin HEAD:chore/akesevai-express-audit-fix-20261217
+          else
+            echo "No compatible Express/body-parser lockfile updates were available."
+          fi
