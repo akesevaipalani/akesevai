@@ -1961,6 +1961,7 @@ function encryptDocumentPayload(plainDataUrl) {
   }
 }
 
+
 function decryptDocumentPayload(storedData) {
   if (!storedData || typeof storedData !== 'string') return storedData;
   if (!storedData.startsWith('enc:v1:')) {
@@ -1988,6 +1989,67 @@ function decryptDocumentPayload(storedData) {
     console.error('Document decryption error / integrity violation:', err.message);
     return null;
   }
+}
+
+// --- CUSTOMER AADHAAR ENCRYPTION (AES-256-GCM, domain-separated key) ---
+// Derive a dedicated Aadhaar key from the existing production document secret.
+const AADHAAR_ENCRYPTION_KEY = DOC_ENCRYPTION_KEY
+  ? Buffer.from(crypto.hkdfSync('sha256', DOC_ENCRYPTION_KEY, Buffer.from('AK-ESEVAI-KEY-DERIVATION-v1'), Buffer.from('customer-aadhaar-v1'), 32))
+  : null;
+
+function encryptAadhaarValue(value) {
+  const digits = String(value || '').replace(/\D/g, '');
+  if (!digits) return '';
+  if (String(value).startsWith('enc:aadhaar:v1:')) return String(value);
+  if (digits.length !== 12) throw new Error('Aadhaar number must contain exactly 12 digits.');
+  if (!AADHAAR_ENCRYPTION_KEY) {
+    if (isProd) throw new Error('DOCUMENT_ENCRYPTION_SECRET is required for Aadhaar encryption in production.');
+    return digits;
+  }
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', AADHAAR_ENCRYPTION_KEY, iv);
+  let encrypted = cipher.update(digits, 'utf8', 'hex');
+  encrypted += cipher.final('hex');
+  const authTag = cipher.getAuthTag();
+  return \`enc:aadhaar:v1:\${iv.toString('hex')}:\${authTag.toString('hex')}:\${encrypted}\`;
+}
+
+function decryptAadhaarValue(storedValue) {
+  if (!storedValue || typeof storedValue !== 'string') return '';
+  if (!storedValue.startsWith('enc:aadhaar:v1:')) return storedValue.replace(/\D/g, '');
+  if (!AADHAAR_ENCRYPTION_KEY) return null;
+  try {
+    const parts = storedValue.split(':');
+    if (parts.length !== 6) return null;
+    const iv = Buffer.from(parts[3], 'hex');
+    const authTag = Buffer.from(parts[4], 'hex');
+    const decipher = crypto.createDecipheriv('aes-256-gcm', AADHAAR_ENCRYPTION_KEY, iv);
+    decipher.setAuthTag(authTag);
+    let plain = decipher.update(parts[5], 'hex', 'utf8');
+    plain += decipher.final('utf8');
+    return /^\d{12}$/.test(plain) ? plain : null;
+  } catch (err) {
+    console.error('Aadhaar decryption/integrity error:', err.message);
+    return null;
+  }
+}
+
+function maskAadhaarValue(storedValue) {
+  const plain = decryptAadhaarValue(storedValue);
+  return plain && /^\d{12}$/.test(plain) ? \`XXXX XXXX \${plain.slice(-4)}\` : '';
+}
+
+function sanitizeCustomerForResponse(customer) {
+  if (!customer || typeof customer !== 'object') return customer;
+  const safe = { ...customer };
+  safe.aadhaarNo = maskAadhaarValue(customer.aadhaarNo || customer.profile?.aadhaarNo || customer.profile?.aadhar);
+  if (Object.prototype.hasOwnProperty.call(safe, 'aadhar')) safe.aadhar = safe.aadhaarNo;
+  if (customer.profile && typeof customer.profile === 'object') {
+    safe.profile = { ...customer.profile };
+    safe.profile.aadhaarNo = maskAadhaarValue(customer.profile.aadhaarNo || customer.profile.aadhar || customer.aadhaarNo);
+    if (Object.prototype.hasOwnProperty.call(safe.profile, 'aadhar')) safe.profile.aadhar = safe.profile.aadhaarNo;
+  }
+  return safe;
 }
 
 const resolveAuthContext = (req, adminTokensSet = activeAdminTokensSet) => {
@@ -2557,7 +2619,7 @@ app.post('/api/customer/login', async (req, res) => {
     customer.activeSessionTokens = [customerToken];
     await customer.save();
 
-    const safeCustomer = customer.toObject();
+    const safeCustomer = sanitizeCustomerForResponse(customer.toObject());
     delete safeCustomer.passwordHash;
     delete safeCustomer.passwordSalt;
     delete safeCustomer.activeSessionTokens;
@@ -2598,7 +2660,11 @@ app.post('/api/customer/register', async (req, res) => {
 
     const salt = crypto.randomBytes(16).toString('hex');
     const passwordHash = hashCustomerPassword(password, salt);
-    const cleanAadhaar = String(aadhaarNo).replace(/\D/g, '').slice(0, 12);
+    const cleanAadhaar = String(aadhaarNo).replace(/\D/g, '');
+    if (!/^\d{12}$/.test(cleanAadhaar)) {
+      return res.status(400).json({ success: false, error: 'INVALID_AADHAAR', message: 'சரியான 12 இலக்க ஆதார் எண்ணை உள்ளிடவும்.' });
+    }
+    const encryptedAadhaar = encryptAadhaarValue(cleanAadhaar);
 
     const customerToken = signCustomerToken(cleanPhone);
 
@@ -2609,14 +2675,14 @@ app.post('/api/customer/register', async (req, res) => {
           phone: cleanPhone,
           name: sanitizeInput(name),
           dob: sanitizeInput(dob),
-          aadhaarNo: cleanAadhaar,
+          aadhaarNo: encryptedAadhaar,
           passwordHash,
           passwordSalt: salt,
           activeSessionTokens: [customerToken],
           profile: {
             name: sanitizeInput(name),
             dob: sanitizeInput(dob),
-            aadhaarNo: cleanAadhaar,
+            aadhaarNo: encryptedAadhaar,
             complete: true
           },
           updatedAt: new Date()
@@ -2625,7 +2691,7 @@ app.post('/api/customer/register', async (req, res) => {
       { upsert: true, new: true }
     );
 
-    const safeCustomer = customer.toObject();
+    const safeCustomer = sanitizeCustomerForResponse(customer.toObject());
     delete safeCustomer.passwordHash;
     delete safeCustomer.passwordSalt;
     delete safeCustomer.activeSessionTokens;
@@ -2743,7 +2809,7 @@ app.get('/api/customers', async (req, res) => {
       const customers = await Customer.find(filter, { passwordHash: 0, passwordSalt: 0, activeSessionTokens: 0, 'documents.data': 0, 'documents.url': 0 }).sort({ updatedAt: -1 }).limit(100).maxTimeMS(5000).lean();
       const records = {};
       customers.forEach((c) => {
-        records[c.phone] = c;
+        records[c.phone] = sanitizeCustomerForResponse(c);
       });
       return res.json(records);
     }
@@ -2764,7 +2830,7 @@ app.get('/api/customers', async (req, res) => {
         { passwordHash: 0, passwordSalt: 0, activeSessionTokens: 0, 'documents.data': 0, 'documents.url': 0 }
       ).lean();
       if (!customer) return res.json({});
-      return res.json({ [customer.phone]: customer });
+      return res.json({ [customer.phone]: sanitizeCustomerForResponse(customer) });
     }
 
     // ANONYMOUS ACCESS: Blocked
@@ -2798,7 +2864,7 @@ app.get('/api/customers/:phone', async (req, res) => {
       { passwordHash: 0, passwordSalt: 0, activeSessionTokens: 0, 'documents.data': 0, 'documents.url': 0 }
     ).maxTimeMS(5000).lean();
     if (!customer) return res.status(404).json({ error: 'Customer not found' });
-    res.json({ success: true, ...customer });
+    res.json({ success: true, ...sanitizeCustomerForResponse(customer) });
   } catch (err) {
     res.status(500).json({ error: 'Failed to retrieve customer profile.' });
   }
@@ -2961,15 +3027,27 @@ function createVaultRouteHandlers(deps = {}) {
           ? (aadhaarNo || aadhar)
           : (profile?.aadhaarNo !== undefined || profile?.aadhar !== undefined
             ? (profile.aadhaarNo || profile.aadhar)
-            : (existingCustomer?.aadhaarNo || ''));
+            : (existingCustomer?.aadhaarNo || existingCustomer?.profile?.aadhaarNo || existingCustomer?.profile?.aadhar || ''));
+        const incomingAadhaarText = String(resolvedAadhaar || '').trim();
+        const isMaskedAadhaar = /[xX*•]/.test(incomingAadhaarText);
+        let storedAadhaar = existingCustomer?.aadhaarNo || existingCustomer?.profile?.aadhaarNo || existingCustomer?.profile?.aadhar || '';
+        if (incomingAadhaarText && !isMaskedAadhaar) {
+          const incomingDigits = incomingAadhaarText.replace(/\D/g, '');
+          if (incomingDigits.length !== 12) {
+            return res.status(400).json({ success: false, error: 'INVALID_AADHAAR', message: 'சரியான 12 இலக்க ஆதார் எண்ணை உள்ளிடவும்.' });
+          }
+          storedAadhaar = encryptAadhaarValue(incomingDigits);
+        }
 
         updateData.name = sanitizeInput(resolvedName);
         updateData.dob = sanitizeInput(resolvedDob);
-        updateData.aadhaarNo = sanitizeInput(resolvedAadhaar);
+        updateData.aadhaarNo = storedAadhaar;
         if (profile && typeof profile === 'object') {
           updateData.profile = {
             ...(existingCustomer?.profile || {}),
-            ...profile
+            ...profile,
+            aadhaarNo: storedAadhaar,
+            aadhar: storedAadhaar
           };
         }
         if (Array.isArray(applications)) updateData.applications = applications;
@@ -2987,7 +3065,7 @@ function createVaultRouteHandlers(deps = {}) {
           { $set: updateData },
           { upsert: true, new: true }
         );
-        const obj = result && result.toObject ? result.toObject() : (result || updateData);
+        const obj = sanitizeCustomerForResponse(result && result.toObject ? result.toObject() : (result || updateData));
         if (obj) {
           delete obj.passwordHash;
           delete obj.passwordSalt;
@@ -3757,7 +3835,7 @@ app.get('/api/public/track/mobile/:phone', publicTrackerLimiter, async (req, res
 
     // Fetch from Customer collection (strictly omitting all sensitive PII)
     const phoneFilter = { $or: [{ phone: cleanPhone }, { phone: `+91${cleanPhone}` }, { phone: `91${cleanPhone}` }, { phone: `+91 ${cleanPhone}` }] };
-    const cust = await Customer.findOne(phoneFilter, { passwordHash: 0, passwordSalt: 0, activeSessionTokens: 0, 'documents.data': 0, 'documents.url': 0, 'profile.aadhaarNo': 0, 'profile.aadhar': 0 }).maxTimeMS(5000).lean();
+    const cust = await Customer.findOne(phoneFilter, { passwordHash: 0, passwordSalt: 0, activeSessionTokens: 0, 'documents.data': 0, 'documents.url': 0, aadhaarNo: 0, aadhar: 0, 'profile.aadhaarNo': 0, 'profile.aadhar': 0 }).maxTimeMS(5000).lean();
 
     // Fetch standalone applications
     const standaloneApps = await Application.find(phoneFilter).sort({ updatedAt: -1 }).maxTimeMS(5000).lean();
