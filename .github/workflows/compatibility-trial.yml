@@ -1,0 +1,46 @@
+name: Trial Mongoose 9 major upgrade
+
+on:
+  push:
+    branches:
+      - chore/akesevai-mongoose9-trial-20261217
+
+permissions:
+  contents: write
+
+jobs:
+  compatibility-trial:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: chore/akesevai-mongoose9-trial-20261217
+          token: ${{ secrets.GITHUB_TOKEN }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.13.0
+          cache: npm
+      - name: Trial Mongoose 9.13.6 major upgrade (lockfile only)
+        run: npm install mongoose@9.13.6 --package-lock-only --ignore-scripts
+      - name: Install trial dependencies
+        run: npm ci
+      - name: Backend syntax check
+        run: node --check server.js
+      - name: Frontend production build
+        run: npm run build
+      - name: Dependency audit report
+        shell: bash
+        run: |
+          npm audit --json > audit-report.json || true
+          node -e "const r=require('./audit-report.json'); console.log(JSON.stringify({totals:r.metadata?.vulnerabilities,packages:Object.keys(r.vulnerabilities||{})},null,2))"
+      - name: Commit package manifest and lockfile trial
+        run: |
+          if ! git diff --quiet -- package.json package-lock.json; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add package.json package-lock.json
+            git commit -m "test(deps): trial Mongoose 9.13.6 major upgrade"
+            git push origin HEAD:chore/akesevai-mongoose9-trial-20261217
+          else
+            echo "No package changes were generated."
+          fi
