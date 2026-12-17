@@ -5413,3 +5413,30 @@ test('Step 2.150 L-2149-1 — Raw isCancelled:true records without lifecycleStat
     [rawCancelledOpen.id, rawCancelledWithResultUrl.id].sort()
   );
 });
+
+
+// Regression: an application deadline in the future must not be presented as
+// "Application Open" when the associated exam date is already in the past.
+test('Date conflict regression — open application + completed exam requires admin review and blocks Apply', () => {
+  const today = getKolkataToday(new Date('2026-12-17T06:00:00Z'));
+  const notice = {
+    id: 'AKSEV-QA-OPEN-EXAM-CONFLICT',
+    service: 'TNPSC Group 2 date conflict regression',
+    organization: 'TNPSC',
+    openingDate: '10-08-2026',
+    closingDate: '19-12-2026',
+    examDate: '14-12-2026',
+    ingestionStatus: 'published',
+    isVerified: true,
+    isOfficialSourceVerified: true,
+    sourceIntegrityVerified: true,
+    applicationDatesVerified: true,
+    applyLink: 'https://www.tnpsc.gov.in/'
+  };
+  const enriched = enrichNotificationWithDateStatus(notice, today, { lang: 'en' });
+  assert.equal(enriched.appStatus.isOpen, true, 'raw application date calculation remains available for audit');
+  assert.ok(enriched.dateConsistency.issues.includes('APPLICATION_OPEN_EXAM_COMPLETED'));
+  assert.equal(enriched.canShowApplyCta, false, 'Apply CTA must be blocked until date conflict is reviewed');
+  assert.match(enriched.lifecycleMeta.label, /Date Verification Required/);
+  assert.match(enriched.overallStageLabel, /Date Verification Required/);
+});
