@@ -1041,10 +1041,19 @@ export async function releaseCleanupLock(CleanupScheduleModel, lockData, summary
 export async function findExpiredExamCandidates(NotificationModel, todayObj = getKolkataToday()) {
   if (!NotificationModel) return [];
 
-  // Narrow query to notifications with non-empty examDate using full safety projection
+  // Candidate discovery is based on an expired application deadline, not examDate.
+  // Some valid recruitment notices have no announced exam date; the full safety
+  // predicate below independently protects upcoming exams and later selection stages.
   const rawDocs = await NotificationModel.find(
     {
-      examDate: { $exists: true, $nin: [null, ''] }
+      $or: [
+        { closingDate: { $exists: true, $nin: [null, ''] } },
+        { applicationEndDate: { $exists: true, $nin: [null, ''] } },
+        { applicationLastDate: { $exists: true, $nin: [null, ''] } },
+        { extendedClosingDate: { $exists: true, $nin: [null, ''] } },
+        { extendedLastDate: { $exists: true, $nin: [null, ''] } },
+        { revisedClosingDate: { $exists: true, $nin: [null, ''] } }
+      ]
     },
     EXPIRED_EXAM_SAFETY_PROJECTION
   ).lean();
@@ -1052,8 +1061,10 @@ export async function findExpiredExamCandidates(NotificationModel, todayObj = ge
   const candidates = [];
   for (const doc of rawDocs) {
     if (shouldDeleteExpiredExamNotification(doc, todayObj)) {
-      const examStatus = calculateExamStatus(doc.examDate, todayObj, { lang: 'en' });
-      const daysExpired = examStatus.latestEpochDays
+      const examStatus = typeof doc.examDate === 'string' && doc.examDate.trim()
+        ? calculateExamStatus(doc.examDate, todayObj, { lang: 'en' })
+        : null;
+      const daysExpired = examStatus && typeof examStatus.latestEpochDays === 'number'
         ? todayObj.epochDays - examStatus.latestEpochDays
         : 0;
 
@@ -1066,7 +1077,7 @@ export async function findExpiredExamCandidates(NotificationModel, todayObj = ge
         closingDate: doc.closingDate,
         interviewDate: doc.interviewDate,
         documentVerificationDate: doc.documentVerificationDate,
-        latestEpochDays: examStatus.latestEpochDays,
+        latestEpochDays: examStatus?.latestEpochDays ?? null,
         daysExpired,
         ingestionStatus: doc.ingestionStatus,
         status: doc.status
