@@ -3031,6 +3031,10 @@ function createVaultRouteHandlers(deps = {}) {
         const incomingAadhaarText = String(resolvedAadhaar || '').trim();
         const isMaskedAadhaar = /[xX*•]/.test(incomingAadhaarText);
         let storedAadhaar = existingCustomer?.aadhaarNo || existingCustomer?.profile?.aadhaarNo || existingCustomer?.profile?.aadhar || '';
+        if (storedAadhaar && !String(storedAadhaar).startsWith('enc:aadhaar:v1:')) {
+          const legacyDigits = String(storedAadhaar).replace(/\\D/g, '');
+          if (legacyDigits.length === 12) storedAadhaar = encryptAadhaarValue(legacyDigits);
+        }
         if (incomingAadhaarText && !isMaskedAadhaar) {
           const incomingDigits = incomingAadhaarText.replace(/\D/g, '');
           if (incomingDigits.length !== 12) {
