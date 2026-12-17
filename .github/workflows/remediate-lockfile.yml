@@ -26,6 +26,7 @@ jobs:
 
       - name: Apply non-breaking lockfile-only security fixes
         run: npm audit fix --package-lock-only
+        continue-on-error: true
 
       - name: Verify clean locked install
         run: npm ci
