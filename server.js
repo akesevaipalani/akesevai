@@ -344,7 +344,7 @@ const notificationSchema = new mongoose.Schema({
   lastIngestedJobId: { type: String, default: '' },
 
   updatedAt: { type: Date, default: Date.now }
-}, { suppressReservedKeysWarning: true });
+});
 
 notificationSchema.index({ ingestionStatus: 1, updatedAt: -1 });
 notificationSchema.index({ sourceKey: 1, notificationNo: 1 });
@@ -371,7 +371,7 @@ const ingestionJobSchema = new mongoose.Schema({
   lastRecoveredAt: { type: Date, default: null },
   completedAt: { type: Date, default: null },
   createdAt: { type: Date, default: Date.now, index: true }
-}, { collection: 'ingestion_jobs' });
+}, { collection: 'ingestion_jobs', suppressReservedKeysWarning: true });
 
 // 12. Distributed Ingestion Lock Schema (STRICTLY NO TTL DELETION — preserves monotonic fencingToken)
 const ingestionLockSchema = new mongoose.Schema({
@@ -435,7 +435,7 @@ const ingestionRunLogSchema = new mongoose.Schema({
   rejectedSkipped: { type: Number, default: 0 },
   errors: { type: [String], default: [] },
   createdAt: { type: Date, default: Date.now, index: { expires: 2592000 } } // 30-day TTL on run logs ONLY
-}, { collection: 'ingestion_run_logs' });
+}, { collection: 'ingestion_run_logs', suppressReservedKeysWarning: true });
 
 // 7. OTP Authentication Schema with 5-minute TTL auto-expiration
 const otpSchema = new mongoose.Schema({
