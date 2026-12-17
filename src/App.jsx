@@ -1289,7 +1289,7 @@ function App() {
       const rawAadhaar = regDetails?.aadhaarNo || (isExistingProfileComplete ? (existingRecord.aadhaarNo || existingRecord.profile?.aadhaarNo || existingRecord.aadhar) : '');
       const rawAadhaarText = String(rawAadhaar || '').trim();
       const rawAadhaarDigits = rawAadhaarText.replace(/\D/g, '');
-      const custAadhaar = /^[xX*•]{4}\s?[xX*•]{4}\s?\\d{4}$/.test(rawAadhaarText)
+      const custAadhaar = /^[xX*•]{4}\s?[xX*•]{4}\s?\d{4}$/.test(rawAadhaarText)
         ? rawAadhaarText
         : (rawAadhaarDigits.length === 12 ? `XXXX XXXX ${rawAadhaarDigits.slice(-4)}` : '');
       const isComplete = Boolean(regDetails || isExistingProfileComplete);
