@@ -1993,7 +1993,7 @@ function decryptDocumentPayload(storedData) {
 
 // --- CUSTOMER AADHAAR ENCRYPTION (AES-256-GCM, domain-separated key) ---
 // Derive a dedicated Aadhaar key from the existing production document secret.
-const AADHAAR_ENCRYPTION_KEY = DOC_ENCRYPTION_KEY
+const AADHAAR_ENCRYPTION_KEY = process.env.DOCUMENT_ENCRYPTION_SECRET && DOC_ENCRYPTION_KEY
   ? Buffer.from(crypto.hkdfSync('sha256', DOC_ENCRYPTION_KEY, Buffer.from('AK-ESEVAI-KEY-DERIVATION-v1'), Buffer.from('customer-aadhaar-v1'), 32))
   : null;
 
@@ -2003,8 +2003,7 @@ function encryptAadhaarValue(value) {
   if (String(value).startsWith('enc:aadhaar:v1:')) return String(value);
   if (digits.length !== 12) throw new Error('Aadhaar number must contain exactly 12 digits.');
   if (!AADHAAR_ENCRYPTION_KEY) {
-    if (isProd) throw new Error('DOCUMENT_ENCRYPTION_SECRET is required for Aadhaar encryption in production.');
-    return digits;
+    throw new Error('DOCUMENT_ENCRYPTION_SECRET must be configured before storing Aadhaar data in any environment.');
   }
   const iv = crypto.randomBytes(12);
   const cipher = crypto.createCipheriv('aes-256-gcm', AADHAAR_ENCRYPTION_KEY, iv);
