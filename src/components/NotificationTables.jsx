@@ -3074,8 +3074,8 @@ export default function NotificationTables({ forceAdmin, lang = 'ta' }) {
               const appSt = hasOpenExamConflict
                 ? {
                     ...rawAppSt,
-                    label: '⚠️ Date Verification Required',
-                    countdown: 'Apply paused pending official date check',
+                    label: resolvedLang === 'ta' ? '⚠️ தேதி சரிபார்ப்பு தேவை' : '⚠️ Date Verification Required',
+                    countdown: resolvedLang === 'ta' ? 'அதிகாரப்பூர்வ தேதி சரிபார்ப்பு வரை விண்ணப்பம் நிறுத்தப்பட்டுள்ளது' : 'Apply paused pending official date check',
                     tagBg: '#fffbeb',
                     tagColor: '#92400e',
                     tagBorder: '#f59e0b'
