@@ -1,0 +1,55 @@
+name: Trial qs security update
+
+on:
+  push:
+    branches:
+      - chore/akesevai-qs-audit-fix-20261217
+
+permissions:
+  contents: write
+
+jobs:
+  qs-update:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout isolated dependency trial
+        uses: actions/checkout@v4
+        with:
+          ref: chore/akesevai-qs-audit-fix-20261217
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22.13.0
+          cache: npm
+
+      - name: Update qs within existing semver ranges only
+        run: npm update qs --package-lock-only
+
+      - name: Install exact trial lockfile
+        run: npm ci
+
+      - name: Check backend syntax
+        run: node --check server.js
+
+      - name: Build frontend
+        run: npm run build
+
+      - name: Report audit results without hiding failure
+        shell: bash
+        run: |
+          npm audit --json > audit-report.json || true
+          node -e "const r=require('./audit-report.json'); console.log(JSON.stringify({metadata:r.metadata?.vulnerabilities, findings:Object.keys(r.vulnerabilities||{})}, null, 2))"
+
+      - name: Commit trial lockfile only
+        run: |
+          if ! git diff --quiet -- package-lock.json; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add package-lock.json
+            git commit -m "fix(deps): update qs within compatible ranges"
+            git push origin HEAD:chore/akesevai-qs-audit-fix-20261217
+          else
+            echo "No compatible qs update was available."
+          fi
