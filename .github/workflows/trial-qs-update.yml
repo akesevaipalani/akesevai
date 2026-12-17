@@ -40,7 +40,20 @@ jobs:
         shell: bash
         run: |
           npm audit --json > audit-report.json || true
-          node -e "const r=require('./audit-report.json'); console.log(JSON.stringify({metadata:r.metadata?.vulnerabilities, findings:Object.keys(r.vulnerabilities||{})}, null, 2))"
+          node <<'NODE'
+          const report = require('./audit-report.json');
+          console.log('AUDIT TOTALS:', JSON.stringify(report.metadata?.vulnerabilities, null, 2));
+          for (const [name, item] of Object.entries(report.vulnerabilities || {})) {
+            console.log(JSON.stringify({
+              package: name,
+              severity: item.severity,
+              direct: item.isDirect,
+              range: item.range,
+              via: (item.via || []).map(v => typeof v === 'string' ? v : ({name:v.name, title:v.title, range:v.range, url:v.url})),
+              fixAvailable: item.fixAvailable
+            }));
+          }
+          NODE
 
       - name: Commit trial lockfile only
         run: |
