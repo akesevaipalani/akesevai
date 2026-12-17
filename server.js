@@ -2011,7 +2011,7 @@ function encryptAadhaarValue(value) {
   let encrypted = cipher.update(digits, 'utf8', 'hex');
   encrypted += cipher.final('hex');
   const authTag = cipher.getAuthTag();
-  return \`enc:aadhaar:v1:\${iv.toString('hex')}:\${authTag.toString('hex')}:\${encrypted}\`;
+  return `enc:aadhaar:v1:${iv.toString('hex')}:${authTag.toString('hex')}:${encrypted}`;
 }
 
 function decryptAadhaarValue(storedValue) {
@@ -2036,7 +2036,7 @@ function decryptAadhaarValue(storedValue) {
 
 function maskAadhaarValue(storedValue) {
   const plain = decryptAadhaarValue(storedValue);
-  return plain && /^\d{12}$/.test(plain) ? \`XXXX XXXX \${plain.slice(-4)}\` : '';
+  return plain && /^\d{12}$/.test(plain) ? `XXXX XXXX ${plain.slice(-4)}` : '';
 }
 
 function sanitizeCustomerForResponse(customer) {
@@ -3042,10 +3042,10 @@ function createVaultRouteHandlers(deps = {}) {
         updateData.name = sanitizeInput(resolvedName);
         updateData.dob = sanitizeInput(resolvedDob);
         updateData.aadhaarNo = storedAadhaar;
-        if (profile && typeof profile === 'object') {
+        if ((profile && typeof profile === 'object') || (existingCustomer?.profile && typeof existingCustomer.profile === 'object')) {
           updateData.profile = {
             ...(existingCustomer?.profile || {}),
-            ...profile,
+            ...(profile && typeof profile === 'object' ? profile : {}),
             aadhaarNo: storedAadhaar,
             aadhar: storedAadhaar
           };
