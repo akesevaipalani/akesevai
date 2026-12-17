@@ -53,6 +53,7 @@ import {
   isCleanupSchedulerAllowedInEnvironment,
   resolveAppEnvironment
 } from '../db/databaseIsolation.js';
+import { findExpiredExamCandidates } from '../cleanup/expiredExamCleanupHelper.js';
 
 export const normalizeCategoryStr = (cat) => {
   if (!cat) return 'all';
@@ -5474,6 +5475,68 @@ export function registerNotificationAndIngestionRoutes(app, deps) {
         });
       }
       return res.status(500).json({ success: false, error: 'SOURCE_RETRY_ERROR', message: err.message });
+    }
+  });
+
+  // Read-only Admin preview: never acquires locks, writes schedule state, or deletes records.
+  app.post('/api/notifications/cleanup-dry-run', async (req, res) => {
+    try {
+      const auth = resolveAuthContext(req);
+      if (!auth.isAdmin) {
+        return res.status(403).json({
+          success: false,
+          error: 'FORBIDDEN',
+          message: 'Admin authorization is required.'
+        });
+      }
+
+      if (!isDbReady()) {
+        return res.status(503).json({
+          success: false,
+          error: 'DATABASE_NOT_READY',
+          message: 'Database connection is not ready.'
+        });
+      }
+
+      const activeDbName = Notification?.db?.name || mongooseConnection?.name || 'unknown';
+      if (activeDbName !== 'akesevai_staging') {
+        return res.status(403).json({
+          success: false,
+          error: 'STAGING_ONLY',
+          message: 'Cleanup preview is restricted to the akesevai_staging database.'
+        });
+      }
+
+      const purgeEnabled = String(env.ENABLE_EXPIRED_EXAM_PURGE || '').trim().toLowerCase() === 'true';
+      if (purgeEnabled) {
+        return res.status(409).json({
+          success: false,
+          error: 'PURGE_MUST_REMAIN_DISABLED',
+          message: 'Read-only preview is blocked while permanent cleanup is enabled. Disable purge first.'
+        });
+      }
+
+      const todayObj = getKolkataToday();
+      const candidates = await findExpiredExamCandidates(Notification, todayObj);
+      return res.json({
+        success: true,
+        mode: 'dry_run',
+        dryRun: true,
+        readOnly: true,
+        persisted: false,
+        deletedCount: 0,
+        database: activeDbName,
+        todayIst: todayObj.isoDate,
+        gracePeriodDays: 10,
+        candidatesFound: candidates.length,
+        candidates
+      });
+    } catch (err) {
+      return res.status(500).json({
+        success: false,
+        error: 'CLEANUP_DRY_RUN_ERROR',
+        message: err.message
+      });
     }
   });
 
