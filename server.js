@@ -2358,7 +2358,7 @@ app.post('/api/otp/verify', otpVerifyLimiter, async (req, res) => {
       trackingToken,
       phone: cleanPhone,
       isExistingUser,
-      customer: existingCustomer || null
+      customer: existingCustomer ? sanitizeCustomerForResponse(existingCustomer) : null
     });
   } catch (err) {
     console.error('OTP Verify Error:', err);
