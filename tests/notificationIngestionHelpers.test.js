@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { getKolkataToday } from '../src/utils/notificationDateHelper.js';
 import {
   normalizeText,
   generateNotificationFingerprint,
@@ -118,4 +119,86 @@ test('unsafe notification URLs are rejected before any fetch or publication', ()
     assert.equal(result.valid, false, url);
     assert.equal(result.reason, reason, url);
   }
+});
+
+
+import { evaluateCorrigendumUpdate } from '../server/ingestion/corrigendumHelper.js';
+
+const corrigendumExisting = {
+  ...notice,
+  openingDate: '01-12-2026',
+  sourcePublishedAt: '01-12-2026',
+  closingDate: '31-12-2026',
+  examDate: '20-02-2027',
+  revisionCount: 2,
+  contentHash: computeContentHash({
+    ...notice,
+    openingDate: '01-12-2026',
+    sourcePublishedAt: '01-12-2026',
+    closingDate: '31-12-2026',
+    examDate: '20-02-2027'
+  })
+};
+
+const corrigendumCandidate = (overrides = {}) => ({
+  ...corrigendumExisting,
+  closingDate: '15-01-2027',
+  ...overrides
+});
+
+const corrigendumOptions = {
+  now: new Date('2026-12-19T06:30:00.000Z'),
+  today: getKolkataToday(new Date('2026-12-19T06:30:00.000Z')),
+  docVerification: { docState: 'structurally_verified', reason: 'PDF_STRUCTURE_VALID' },
+  env: { AUTO_PUBLISH_ENABLED: 'true' }
+};
+
+test('corrigendum deadline extension creates a revision only after official document verification', () => {
+  const result = evaluateCorrigendumUpdate({
+    existing: corrigendumExisting,
+    candidate: corrigendumCandidate(),
+    ...corrigendumOptions
+  });
+
+  assert.equal(result.decision, 'apply_corrigendum_update');
+  assert.equal(result.changeType, 'deadline_extended');
+  assert.equal(result.isDateExtended, true);
+  assert.equal(result.expectedRevisionCount, 2);
+  assert.equal(result.revisionEntry.revisionNo, 3);
+  assert.deepEqual(result.revisionEntry.previousValues.closingDate, '31-12-2026');
+  assert.equal(result.mergedFields.closingDate, '15-01-2027');
+});
+
+test('corrigendum deadline shortening is held for manual review', () => {
+  const result = evaluateCorrigendumUpdate({
+    existing: corrigendumExisting,
+    candidate: corrigendumCandidate({ closingDate: '20-12-2026' }),
+    ...corrigendumOptions
+  });
+
+  assert.equal(result.decision, 'pending_corrigendum_review');
+  assert.equal(result.reason, 'CLOSING_DATE_SHORTENED_REQUIRES_REVIEW');
+});
+
+test('corrigendum with unverified document cannot update the parent notice', () => {
+  const result = evaluateCorrigendumUpdate({
+    existing: corrigendumExisting,
+    candidate: corrigendumCandidate(),
+    ...corrigendumOptions,
+    docVerification: { docState: 'unavailable', reason: 'FETCH_FAILED' }
+  });
+
+  assert.equal(result.decision, 'pending_corrigendum_review');
+  assert.equal(result.reason, 'CORRIGENDUM_DOC_UNAVAILABLE');
+});
+
+test('corrigendum never overwrites an administrator manual override', () => {
+  const result = evaluateCorrigendumUpdate({
+    existing: { ...corrigendumExisting, manualOverrideLock: true },
+    candidate: corrigendumCandidate(),
+    ...corrigendumOptions
+  });
+
+  assert.equal(result.decision, 'pending_corrigendum_review');
+  assert.equal(result.reason, 'MANUAL_OVERRIDE_LOCKED');
 });
