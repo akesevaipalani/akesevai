@@ -87,3 +87,35 @@ test('official source policy accepts TNPSC official host and rejects untrusted h
   const untrusted = validateExplicitSourceUrl('https://example.com/notification.pdf', 'tnpsc', 'notice');
   assert.equal(untrusted.valid, false);
 });
+
+
+test('application URLs require the source-specific explicit apply-domain allowlist', () => {
+  const allowed = validateExplicitSourceUrl('https://apply.tnpscexams.in/apply', 'tnpsc', 'apply');
+  assert.equal(allowed.valid, true);
+
+  const untrusted = validateExplicitSourceUrl('https://example.com/apply', 'tnpsc', 'apply');
+  assert.equal(untrusted.valid, false);
+  assert.equal(untrusted.reason, 'UNTRUSTED_APPLY_DOMAIN');
+
+  const reviewOnly = validateExplicitSourceUrl('https://jobapply.in/apply', 'bel_psu', 'apply');
+  assert.equal(reviewOnly.valid, false);
+  assert.equal(reviewOnly.severity, 'review');
+  assert.equal(reviewOnly.reviewOnlyVendor, true);
+});
+
+test('unsafe notification URLs are rejected before any fetch or publication', () => {
+  const cases = [
+    ['javascript:alert(1)', 'tnpsc', 'UNSAFE_URI_SCHEME'],
+    ['https://user:pass@www.tnpsc.gov.in/notice.pdf', 'tnpsc', 'URL_CREDENTIALS_FORBIDDEN'],
+    ['https://www.tnpsc.gov.in:8443/notice.pdf', 'tnpsc', 'NON_STANDARD_PORT'],
+    ['https://127.0.0.1/notice.pdf', 'tnpsc', 'IP_LITERAL_FORBIDDEN'],
+    ['https://bit.ly/tnpsc-notice', 'tnpsc', 'URL_SHORTENER_FORBIDDEN'],
+    ['https://example.com/notice.pdf', 'unknown_source', 'UNREGISTERED_SOURCE_POLICY']
+  ];
+
+  for (const [url, sourceKey, reason] of cases) {
+    const result = validateExplicitSourceUrl(url, sourceKey, 'notice');
+    assert.equal(result.valid, false, url);
+    assert.equal(result.reason, reason, url);
+  }
+});
