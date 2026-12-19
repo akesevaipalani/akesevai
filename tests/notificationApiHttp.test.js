@@ -281,3 +281,39 @@ test('admin rejection records a revision and rejection reason', async () => {
     await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
   }
 });
+
+
+test('admin-created notification defaults to pending review unless explicitly approved', async () => {
+  let capturedUpdate;
+  const app = express();
+  app.use(express.json());
+  registerNotificationAndIngestionRoutes(app, {
+    Notification: {
+      findOneAndUpdate: async (_filter, update) => {
+        capturedUpdate = update;
+        return { ...update.$set, toObject() { return update.$set; } };
+      }
+    },
+    mongooseConnection: { readyState: 1 },
+    resolveAuthContext: () => ({ isAdmin: true, customerPhone: null }),
+    syncAllVerifiedNotificationsFeed: async () => {},
+    VERIFIED_ALL_EXAM_NOTIFICATIONS: [],
+    env: {}
+  });
+  const server = await new Promise((resolve) => {
+    const instance = app.listen(0, '127.0.0.1', () => resolve(instance));
+  });
+  try {
+    const response = await fetch(`http://127.0.0.1:${server.address().port}/api/notifications`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ id: 'manual-pending-test', service: 'Synthetic manual notice' })
+    });
+    assert.equal(response.status, 200);
+    assert.equal(capturedUpdate.$set.ingestionStatus, 'pending_review');
+    assert.equal(capturedUpdate.$set.ingestionSource, 'manual_admin');
+    assert.equal((await response.json()).success, true);
+  } finally {
+    await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+  }
+});
