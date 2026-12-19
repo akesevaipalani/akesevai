@@ -1,4 +1,4 @@
-name: Safe dependency remediation
+name: Dependency security audit (read-only)
 
 on:
   push:
@@ -6,51 +6,27 @@ on:
       - fix/aadhaar-encryption-and-response-masking-20261217
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  safe-lockfile-remediation:
+  dependency-audit:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout feature branch
         uses: actions/checkout@v4
-        with:
-          ref: fix/aadhaar-encryption-and-response-masking-20261217
-          token: ${{ secrets.GITHUB_TOKEN }}
-
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 22.13.0
           cache: npm
-
-      - name: Apply non-breaking lockfile-only security fixes
-        run: npm audit fix --package-lock-only
-        continue-on-error: true
-
-      - name: Verify clean locked install
+      - name: Install locked dependencies
         run: npm ci
-
       - name: Check backend syntax
         run: node --check server.js
-
       - name: Build frontend
         run: npm run build
-
-      - name: Capture remaining audit findings
+      - name: Report dependency audit findings
         shell: bash
         run: |
           npm audit --json > audit-report.json || true
           node -e "const r=require('./audit-report.json'); console.log(JSON.stringify({metadata:r.metadata?.vulnerabilities, findings:Object.keys(r.vulnerabilities||{})}, null, 2))"
-
-      - name: Commit lockfile-only changes
-        run: |
-          if ! git diff --quiet -- package-lock.json; then
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add package-lock.json
-            git commit -m "fix(deps): apply non-breaking security lockfile updates"
-            git push origin HEAD:fix/aadhaar-encryption-and-response-masking-20261217
-          else
-            echo "No non-breaking lockfile updates were available."
-          fi
