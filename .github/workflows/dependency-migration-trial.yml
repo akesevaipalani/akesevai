@@ -77,7 +77,7 @@ jobs:
             const created = await Model.create({ label: 'mongoose9-smoke', count: 1 });
             const found = await Model.findById(created._id).lean();
             if (!found || found.label !== 'mongoose9-smoke') throw new Error('MongoDB read-after-create failed');
-            const updated = await Model.findByIdAndUpdate(created._id, { $inc: { count: 1 } }, { new: true }).lean();
+            const updated = await Model.findByIdAndUpdate(created._id, { $inc: { count: 1 } }, { returnDocument: 'after' }).lean();
             if (updated?.count !== 2) throw new Error('MongoDB update failed');
             const deleted = await Model.deleteOne({ _id: created._id });
             if (deleted.deletedCount !== 1) throw new Error('MongoDB delete failed');
