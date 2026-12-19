@@ -54,7 +54,7 @@ jobs:
           import grpc from '@grpc/grpc-js';
           console.log('Mongoose runtime version:', mongoose.version);
           console.log('MongoDB driver runtime:', mongoose.mongo?.MongoClient ? 'available' : 'not exposed');
-          console.log('gRPC runtime version:', grpc.version ?? 'version field unavailable');
+          console.log('gRPC package loaded:', typeof grpc.makeClientConstructor === 'function');
           if (!mongoose.version?.startsWith('9.')) throw new Error('Mongoose 9 was not loaded');
           NODE
       - name: Check backend syntax
@@ -69,8 +69,23 @@ jobs:
           fi
       - name: Build frontend
         run: npm run build
-      - name: Audit ephemeral trial dependency tree
+      - name: Create isolated trial manifest and lockfile
         shell: bash
         run: |
+          mkdir -p /tmp/akesevai-dependency-trial
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
+          pkg.name = 'akesevai-dependency-trial';
+          pkg.dependencies = { ...pkg.dependencies, mongoose: '9.13.6', firebase: '13.5.1' };
+          pkg.overrides = { ...(pkg.overrides || {}), '@grpc/grpc-js': '1.14.5' };
+          fs.writeFileSync('/tmp/akesevai-dependency-trial/package.json', JSON.stringify(pkg, null, 2));
+          NODE
+          cd /tmp/akesevai-dependency-trial
+          npm install --package-lock-only --ignore-scripts --no-audit
+      - name: Audit isolated trial manifest and lockfile
+        shell: bash
+        run: |
+          cd /tmp/akesevai-dependency-trial
           npm audit --json > trial-audit.json || true
-          node -e "const r=require('./trial-audit.json'); console.log('EPHEMERAL TRIAL AUDIT (not the lockfile):', JSON.stringify(r.metadata?.vulnerabilities ?? {}, null, 2)); console.log(JSON.stringify(Object.entries(r.vulnerabilities||{}).map(([name,v])=>({name,severity:v.severity,via:v.via?.map(x=>typeof x==='string'?x:x.title),fixAvailable:v.fixAvailable})),null,2))"
+          node -e "const r=require('./trial-audit.json'); console.log('ISOLATED TRIAL LOCKFILE AUDIT:', JSON.stringify(r.metadata?.vulnerabilities ?? {}, null, 2)); console.log(JSON.stringify(Object.entries(r.vulnerabilities||{}).map(([name,v])=>({name,severity:v.severity,via:v.via?.map(x=>typeof x==='string'?x:x.title),fixAvailable:v.fixAvailable})),null,2))"
