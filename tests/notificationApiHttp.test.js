@@ -94,3 +94,32 @@ test('public notification feed never exposes pending, quarantined, or rejected f
     await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
   }
 });
+
+
+test('unauthenticated caller cannot read private notification revision history', async () => {
+  await withServer(async (baseUrl) => {
+    const response = await fetch(`${baseUrl}/api/notifications/synthetic-id/revisions`);
+    assert.equal(response.status, 403);
+    assert.equal((await response.json()).error, 'FORBIDDEN');
+  });
+});
+
+test('unauthenticated caller cannot approve a pending notification', async () => {
+  await withServer(async (baseUrl) => {
+    const response = await fetch(`${baseUrl}/api/notifications/synthetic-id/approve`, { method: 'POST' });
+    assert.equal(response.status, 403);
+    assert.equal((await response.json()).error, 'FORBIDDEN');
+  });
+});
+
+test('unauthenticated caller cannot reject a notification', async () => {
+  await withServer(async (baseUrl) => {
+    const response = await fetch(`${baseUrl}/api/notifications/synthetic-id/reject`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ reason: 'synthetic test' })
+    });
+    assert.equal(response.status, 403);
+    assert.equal((await response.json()).error, 'FORBIDDEN');
+  });
+});
