@@ -257,3 +257,28 @@ test('corrigendum with an impossible calendar date is quarantined', () => {
   assert.equal(result.decision, 'quarantined_corrigendum');
   assert.equal(result.reason, 'CORRIGENDUM_INVALID_CALENDAR_DATE');
 });
+
+
+test('rejected notice with unchanged content is suppressed by rejection memory', () => {
+  const rejected = {
+    ...notice,
+    ingestionStatus: 'rejected',
+    rejectedContentHash: computeContentHash(notice)
+  };
+  const result = isDuplicateNotification({ ...notice }, [rejected]);
+  assert.equal(result.isRejectedHit, true);
+  assert.equal(result.reason, 'REJECTED_MEMORY_SKIP');
+});
+
+test('changed content for a rejected notice is routed to corrigendum review', () => {
+  const rejected = {
+    ...notice,
+    ingestionStatus: 'rejected',
+    rejectedContentHash: computeContentHash(notice)
+  };
+  const corrected = { ...notice, closingDate: '15-01-2027' };
+  const result = isDuplicateNotification(corrected, [rejected]);
+  assert.equal(result.isDuplicate, true);
+  assert.equal(result.isRejectedHit, false);
+  assert.equal(result.isCorrigendumCandidate, true);
+});
