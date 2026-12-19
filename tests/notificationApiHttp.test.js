@@ -60,3 +60,37 @@ test('ingestion endpoint fails closed when no admin or secret is configured', as
     assert.equal((await response.json()).error, 'FORBIDDEN');
   });
 });
+
+
+test('public notification feed never exposes pending, quarantined, or rejected fallback records', async () => {
+  const app = express();
+  app.use(express.json());
+  const registry = [
+    { id: 'published-1', service: 'Published synthetic notice', ingestionStatus: 'published', openingDate: '2026-01-01', closingDate: '2027-01-01' },
+    { id: 'legacy-1', service: 'Legacy synthetic notice', openingDate: '2026-01-01', closingDate: '2027-01-01' },
+    { id: 'pending-1', service: 'Pending synthetic notice', ingestionStatus: 'pending_review' },
+    { id: 'quarantined-1', service: 'Quarantined synthetic notice', ingestionStatus: 'quarantined' },
+    { id: 'rejected-1', service: 'Rejected synthetic notice', ingestionStatus: 'rejected' }
+  ];
+  registerNotificationAndIngestionRoutes(app, {
+    Notification: {},
+    mongooseConnection: { readyState: 0 },
+    resolveAuthContext: () => ({ isAdmin: false, customerPhone: null }),
+    syncAllVerifiedNotificationsFeed: async () => {},
+    VERIFIED_ALL_EXAM_NOTIFICATIONS: registry,
+    env: {}
+  });
+  const server = await new Promise((resolve) => {
+    const instance = app.listen(0, '127.0.0.1', () => resolve(instance));
+  });
+  try {
+    const response = await fetch(`http://127.0.0.1:${server.address().port}/api/notifications`);
+    assert.equal(response.status, 200);
+    const records = await response.json();
+    const ids = records.map((item) => item.id);
+    assert.deepEqual(ids.sort(), ['legacy-1', 'published-1']);
+    assert.equal(ids.some((id) => ['pending-1', 'quarantined-1', 'rejected-1'].includes(id)), false);
+  } finally {
+    await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+  }
+});
