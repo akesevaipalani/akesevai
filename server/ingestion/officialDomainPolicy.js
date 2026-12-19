@@ -337,6 +337,10 @@ export function validateExplicitSourceUrl(rawUrl, sourceKey, linkKind = 'notice'
     return { valid: false, host, protocol, parsedUrl: parsed, reason: 'URL_SHORTENER_FORBIDDEN', severity: 'quarantine' };
   }
 
+  if (linkKind !== 'notice' && linkKind !== 'apply') {
+    return { valid: false, host, protocol, parsedUrl: parsed, reason: 'INVALID_LINK_KIND', severity: 'quarantine' };
+  }
+
   if (!sourceKey) {
     return { valid: false, host, protocol, parsedUrl: parsed, reason: 'MISSING_SOURCE_KEY', severity: 'quarantine' };
   }
