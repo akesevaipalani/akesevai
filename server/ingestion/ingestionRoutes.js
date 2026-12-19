@@ -534,6 +534,26 @@ export function registerNotificationAndIngestionRoutes(app, deps) {
       const now = new Date();
       const rejectedHash = existing.contentHash || computeContentHash(existing);
       const reason = String(req.body?.reason || 'Rejected by Admin review').slice(0, 300);
+      const previousValues = extractSnapshotValues(existing);
+      const newValues = {
+        ...previousValues,
+        ingestionStatus: 'rejected',
+        isVerified: false,
+        status: 'inactive',
+        rejectedReason: reason
+      };
+      const revisionEntry = {
+        revisionNo: (existing.revisionCount || 0) + 1,
+        revisedAt: now,
+        changeType: 'manual_reject',
+        triggerSource: 'admin_panel',
+        verifiedDocUrl: existing.detailsLink || '',
+        summary: reason,
+        changedFields: ['ingestionStatus', 'isVerified', 'status', 'rejectedReason'],
+        previousValues,
+        newValues,
+        actor: 'admin'
+      };
 
       await Notification.findOneAndUpdate(
         { id: req.params.id },
@@ -547,7 +567,9 @@ export function registerNotificationAndIngestionRoutes(app, deps) {
             rejectedReason: reason,
             rejectedContentHash: rejectedHash,
             updatedAt: now
-          }
+          },
+          $inc: { revisionCount: 1 },
+          $push: { revisionHistory: { $each: [revisionEntry], $slice: -20 } }
         },
         { new: true }
       );
