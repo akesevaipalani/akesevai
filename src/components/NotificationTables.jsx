@@ -168,7 +168,8 @@ export default function NotificationTables({ forceAdmin, lang = 'ta' }) {
         setPendingNotifications((prev) => prev.filter((p) => p.id !== id));
         setQuarantinedNotifications((prev) => prev.filter((q) => q.id !== id));
         const fresh = await fetchNotificationsCloud();
-        if (Array.isArray(fresh) && fresh.length > 0) setNotifications(fresh);
+        if (Array.isArray(fresh)) setNotifications(fresh);
+        await loadAdminIngestionQueues();
         setSyncMessage(
           resolvedLang === 'en'
             ? '✅ Notification approved and published to the live board.'
