@@ -1547,7 +1547,7 @@ export function evaluateNotificationDateConsistency(notif = {}, appStatus = {}, 
     requiresCtaBlock = true;
   }
 
-  const hasVerifiedCombinationOverride = notif.dateCombinationVerified === true && !appStatus.isInvalid && !appStatus.hasMissingDeadline && !appStatus.hasInvalidRange;
+  const hasVerifiedCombinationOverride = notif.dateCombinationVerified === true && !appStatus.isInvalid && !appStatus.hasMissingDeadline && !appStatus.hasInvalidRange && !appStatus.hasUnverifiedExtension;
   const finalCtaBlock = requiresCtaBlock && !hasVerifiedCombinationOverride;
   const needsAdminReview = issues.length > 0 && !hasVerifiedCombinationOverride;
 
