@@ -52,18 +52,18 @@ jobs:
           node --input-type=module <<'NODE'
           import mongoose from 'mongoose';
           import grpc from '@grpc/grpc-js';
-          import firebase from 'firebase/app';
+          import { initializeApp } from 'firebase/app';
           import * as firestore from 'firebase/firestore';
           import * as cheerio from 'cheerio';
           console.log('Mongoose runtime version:', mongoose.version);
           console.log('MongoDB driver runtime:', mongoose.mongo?.MongoClient ? 'available' : 'not exposed');
           console.log('gRPC package loaded:', typeof grpc.makeClientConstructor === 'function');
-          console.log('Firebase app API:', typeof firebase.initializeApp === 'function' ? 'available' : 'missing');
+          console.log('Firebase app API:', typeof initializeApp === 'function' ? 'available' : 'missing');
           console.log('Firebase Firestore API:', typeof firestore.getFirestore === 'function' ? 'available' : 'missing');
           console.log('Cheerio version/API:', typeof cheerio.load === 'function' ? 'load available' : 'missing');
           if (!mongoose.version?.startsWith('9.')) throw new Error('Mongoose 9 was not loaded');
           if (typeof grpc.makeClientConstructor !== 'function') throw new Error('gRPC API unavailable');
-          if (typeof firebase.initializeApp !== 'function' || typeof firestore.getFirestore !== 'function') throw new Error('Firebase 13 APIs unavailable');
+          if (typeof initializeApp !== 'function' || typeof firestore.getFirestore !== 'function') throw new Error('Firebase 13 APIs unavailable');
           if (typeof cheerio.load !== 'function') throw new Error('Cheerio load API unavailable');
           NODE
       - name: Run MongoDB 7 CRUD smoke test with Mongoose 9
