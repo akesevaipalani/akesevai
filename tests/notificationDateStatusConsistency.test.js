@@ -2,7 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   enrichNotificationWithDateStatus,
-  getKolkataToday
+  calculateApplicationStatus,
+  calculateExamStatus,
+  getKolkataToday,
+  toKolkataIsoDate
 } from '../src/utils/notificationDateHelper.js';
 
 const today = getKolkataToday(new Date('2026-12-19T06:30:00.000Z'));
@@ -70,4 +73,27 @@ test('Tamil locale shows Tamil date-conflict warnings and status labels', () => 
   assert.equal(notification.needsAdminReview, true);
   assert.equal(notification.canShowApplyCta, false);
   assert.equal(notification.applyCtaState, 'NEEDS_REVIEW_DISABLED');
+});
+
+
+test('application opening and closing dates are inclusive in IST', () => {
+  const openingDay = getKolkataToday(new Date('2026-12-19T06:30:00.000Z'));
+  const closingDay = getKolkataToday(new Date('2026-12-20T06:30:00.000Z'));
+  const afterClosingDay = getKolkataToday(new Date('2026-12-21T06:30:00.000Z'));
+
+  assert.equal(calculateApplicationStatus('2026-12-19', '2026-12-20', openingDay).status, 'OPEN');
+  assert.equal(calculateApplicationStatus('2026-12-19', '2026-12-20', closingDay).status, 'OPEN');
+  assert.equal(calculateApplicationStatus('2026-12-19', '2026-12-20', afterClosingDay).status, 'CLOSED');
+});
+
+test('exam date is TODAY on the scheduled IST calendar date and COMPLETED only afterwards', () => {
+  const examDay = getKolkataToday(new Date('2026-12-19T06:30:00.000Z'));
+  const followingDay = getKolkataToday(new Date('2026-12-20T06:30:00.000Z'));
+
+  assert.equal(calculateExamStatus('19-12-2026', examDay).status, 'TODAY');
+  assert.equal(calculateExamStatus('19-12-2026', followingDay).status, 'COMPLETED');
+});
+
+test('ISO timestamps are projected to the Asia/Kolkata calendar date', () => {
+  assert.equal(toKolkataIsoDate('2026-12-18T20:00:00.000Z'), '2026-12-19');
 });
