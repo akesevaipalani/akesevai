@@ -123,3 +123,62 @@ test('unauthenticated caller cannot reject a notification', async () => {
     assert.equal((await response.json()).error, 'FORBIDDEN');
   });
 });
+
+
+test('admin can read the stored revision history for a notification', async () => {
+  const stored = {
+    id: 'revision-test-1',
+    service: 'Synthetic revision notice',
+    revisionCount: 1,
+    hasCorrigendum: true,
+    corrigendumSummary: 'Closing date extended',
+    manualOverrideLock: false,
+    revisionHistory: [{ revisionNo: 1, changeType: 'deadline_extended', previousValues: { closingDate: '31-12-2026' }, newValues: { closingDate: '15-01-2027' } }]
+  };
+  const app = express();
+  app.use(express.json());
+  registerNotificationAndIngestionRoutes(app, {
+    Notification: { findOne: () => ({ lean: async () => stored }) },
+    mongooseConnection: { readyState: 1 },
+    resolveAuthContext: () => ({ isAdmin: true, customerPhone: null }),
+    syncAllVerifiedNotificationsFeed: async () => {},
+    VERIFIED_ALL_EXAM_NOTIFICATIONS: [],
+    env: {}
+  });
+  const server = await new Promise((resolve) => {
+    const instance = app.listen(0, '127.0.0.1', () => resolve(instance));
+  });
+  try {
+    const response = await fetch(`http://127.0.0.1:${server.address().port}/api/notifications/revision-test-1/revisions`);
+    assert.equal(response.status, 200);
+    const body = await response.json();
+    assert.equal(body.revisionCount, 1);
+    assert.equal(body.revisionHistory[0].previousValues.closingDate, '31-12-2026');
+    assert.equal(body.revisionHistory[0].newValues.closingDate, '15-01-2027');
+  } finally {
+    await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+  }
+});
+
+test('admin revision history endpoint returns 404 for an unknown notification', async () => {
+  const app = express();
+  app.use(express.json());
+  registerNotificationAndIngestionRoutes(app, {
+    Notification: { findOne: () => ({ lean: async () => null }) },
+    mongooseConnection: { readyState: 1 },
+    resolveAuthContext: () => ({ isAdmin: true, customerPhone: null }),
+    syncAllVerifiedNotificationsFeed: async () => {},
+    VERIFIED_ALL_EXAM_NOTIFICATIONS: [],
+    env: {}
+  });
+  const server = await new Promise((resolve) => {
+    const instance = app.listen(0, '127.0.0.1', () => resolve(instance));
+  });
+  try {
+    const response = await fetch(`http://127.0.0.1:${server.address().port}/api/notifications/missing-id/revisions`);
+    assert.equal(response.status, 404);
+    assert.equal((await response.json()).error, 'NOT_FOUND');
+  } finally {
+    await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+  }
+});
