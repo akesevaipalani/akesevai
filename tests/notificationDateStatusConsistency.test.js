@@ -53,3 +53,21 @@ test('exam scheduled before application deadline is flagged for review and block
   assert.equal(notification.canShowApplyCta, false);
   assert.equal(notification.applyCtaState, 'NEEDS_REVIEW_DISABLED');
 });
+
+test('Tamil locale shows Tamil date-conflict warnings and status labels', () => {
+  const notification = enrichNotificationWithDateStatus({
+    id: 'status-tamil-conflict',
+    openingDate: '2026-11-01',
+    closingDate: '2027-01-15',
+    examDate: '2026-12-01',
+    applyLink: 'https://apply.example.gov.in/form'
+  }, today, { lang: 'ta' });
+
+  assert.equal(notification.appStatus.status, 'OPEN');
+  assert.match(notification.appStatus.label, /விண்ணப்பம்/);
+  assert.ok(notification.dateConsistency.issues.includes('EXAM_BEFORE_APPLICATION_CLOSE'));
+  assert.ok(notification.dateConsistency.warnings.some((warning) => warning.includes('நிர்வாக') || warning.includes('தேதி')));
+  assert.equal(notification.needsAdminReview, true);
+  assert.equal(notification.canShowApplyCta, false);
+  assert.equal(notification.applyCtaState, 'NEEDS_REVIEW_DISABLED');
+});
