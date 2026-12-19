@@ -295,10 +295,15 @@ test('admin-created notification defaults to pending review unless explicitly ap
         storedRecord = { ...update.$set };
         return { ...update.$set, toObject() { return update.$set; } };
       },
-      find: () => ({
+      find: (filter) => ({
         sort() { return this; },
         maxTimeMS() { return this; },
-        lean: async () => storedRecord ? [storedRecord] : []
+        lean: async () => {
+          if (!storedRecord) return [];
+          const statusFilter = filter?.$or;
+          if (statusFilter && storedRecord.ingestionStatus !== 'published') return [];
+          return [storedRecord];
+        }
       })
     },
     mongooseConnection: { readyState: 1 },
