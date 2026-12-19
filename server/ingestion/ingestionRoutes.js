@@ -9,6 +9,7 @@ import {
   validateNotificationDateForm
 } from '../../src/utils/notificationDateHelper.js';
 import { OFFICIAL_EXAM_SOURCES } from './sourcesConfig.js';
+import { validateExplicitSourceUrl } from './officialDomainPolicy.js';
 import {
   generateNotificationFingerprint,
   buildIdentityFingerprint,
@@ -468,13 +469,12 @@ export function registerNotificationAndIngestionRoutes(app, deps) {
         return res.status(404).json({ success: false, error: 'NOT_FOUND', message: 'Notification not found' });
       }
 
-      const officialUrl = String(existing.detailsLink || '').trim();
-      let isOfficialHttps = false;
-      try {
-        isOfficialHttps = new URL(officialUrl).protocol === 'https:';
-      } catch {
-        isOfficialHttps = false;
-      }
+      const sourceKey = String(existing.sourceKey || '').trim();
+      const noticePolicy = validateExplicitSourceUrl(existing.detailsLink || '', sourceKey, 'notice');
+      const applyUrl = String(existing.applyLink || '').trim();
+      const applyPolicy = applyUrl
+        ? validateExplicitSourceUrl(applyUrl, sourceKey, 'apply')
+        : { valid: true, reason: '' };
       const openingDateValid = Boolean(parseDateToComponents(existing.openingDate || existing.applicationStartDate));
       const closingDateValid = Boolean(parseDateToComponents(existing.closingDate || existing.applicationEndDate));
       const dateValidation = validateNotificationDateForm(
@@ -483,13 +483,16 @@ export function registerNotificationAndIngestionRoutes(app, deps) {
         existing.examDate || '',
         { lang: 'en' }
       );
-      if (!isOfficialHttps || !openingDateValid || !closingDateValid || !dateValidation.isValid) {
+      if (!noticePolicy.valid || !applyPolicy.valid || !openingDateValid || !closingDateValid || !dateValidation.isValid) {
         return res.status(422).json({
           success: false,
           error: 'APPROVAL_VALIDATION_FAILED',
-          message: 'Cannot publish: verify the official HTTPS notification URL and valid opening/closing dates first.',
+          message: 'Cannot publish: verify the registered source domain, application domain (if provided), and valid opening/closing dates first.',
           validation: {
-            officialHttpsSource: isOfficialHttps,
+            officialNoticeDomain: noticePolicy.valid,
+            noticePolicyReason: noticePolicy.reason || '',
+            applicationDomain: applyPolicy.valid,
+            applicationPolicyReason: applyPolicy.reason || '',
             openingDate: openingDateValid,
             closingDate: closingDateValid,
             dateErrors: dateValidation.errors
