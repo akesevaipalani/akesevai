@@ -45,17 +45,54 @@ jobs:
         run: |
           npm audit --json > baseline-audit.json || true
           node -e "const r=require('./baseline-audit.json'); console.log('BASELINE LOCKFILE AUDIT:', JSON.stringify(r.metadata?.vulnerabilities ?? {}, null, 2)); console.log(JSON.stringify(Object.entries(r.vulnerabilities||{}).map(([name,v])=>({name,severity:v.severity,via:v.via?.map(x=>typeof x==='string'?x:x.title),fixAvailable:v.fixAvailable})),null,2))"
-      - name: Trial Mongoose 9 and patched gRPC without changing repository files
-        run: npm install --no-save --package-lock=false mongoose@9.13.6 @grpc/grpc-js@1.14.5
+      - name: Trial Mongoose 9, Firebase 13 and patched parser dependencies in CI workspace only
+        run: npm install --no-save --package-lock=false mongoose@9.13.6 firebase@13.5.1 @grpc/grpc-js@1.14.5 css-what@8.1.0
       - name: Verify runtime-resolved migration versions
         run: |
           node --input-type=module <<'NODE'
           import mongoose from 'mongoose';
           import grpc from '@grpc/grpc-js';
+          import firebase from 'firebase/app';
+          import * as firestore from 'firebase/firestore';
+          import * as cheerio from 'cheerio';
           console.log('Mongoose runtime version:', mongoose.version);
           console.log('MongoDB driver runtime:', mongoose.mongo?.MongoClient ? 'available' : 'not exposed');
           console.log('gRPC package loaded:', typeof grpc.makeClientConstructor === 'function');
+          console.log('Firebase app API:', typeof firebase.initializeApp === 'function' ? 'available' : 'missing');
+          console.log('Firebase Firestore API:', typeof firestore.getFirestore === 'function' ? 'available' : 'missing');
+          console.log('Cheerio version/API:', typeof cheerio.load === 'function' ? 'load available' : 'missing');
           if (!mongoose.version?.startsWith('9.')) throw new Error('Mongoose 9 was not loaded');
+          if (typeof grpc.makeClientConstructor !== 'function') throw new Error('gRPC API unavailable');
+          if (typeof firebase.initializeApp !== 'function' || typeof firestore.getFirestore !== 'function') throw new Error('Firebase 13 APIs unavailable');
+          if (typeof cheerio.load !== 'function') throw new Error('Cheerio load API unavailable');
+          NODE
+      - name: Run MongoDB 7 CRUD smoke test with Mongoose 9
+        run: |
+          node --input-type=module <<'NODE'
+          import mongoose from 'mongoose';
+          const schema = new mongoose.Schema({ label: { type: String, required: true }, count: { type: Number, default: 0 } });
+          const Model = mongoose.models.MigrationTrialSmoke || mongoose.model('MigrationTrialSmoke', schema);
+          await mongoose.connect(process.env.MONGODB_URI, { serverSelectionTimeoutMS: 10000 });
+          try {
+            const created = await Model.create({ label: 'mongoose9-smoke', count: 1 });
+            const found = await Model.findById(created._id).lean();
+            if (!found || found.label !== 'mongoose9-smoke') throw new Error('MongoDB read-after-create failed');
+            const updated = await Model.findByIdAndUpdate(created._id, { $inc: { count: 1 } }, { new: true }).lean();
+            if (updated?.count !== 2) throw new Error('MongoDB update failed');
+            const deleted = await Model.deleteOne({ _id: created._id });
+            if (deleted.deletedCount !== 1) throw new Error('MongoDB delete failed');
+            console.log('MONGOOSE 9 + MONGODB 7 CRUD: PASS');
+          } finally {
+            await mongoose.disconnect();
+          }
+          NODE
+      - name: Verify Cheerio selectors used by scraper families
+        run: |
+          node --input-type=module <<'NODE'
+          import * as cheerio from 'cheerio';
+          const $ = cheerio.load('<table><tr><th>Header</th></tr><tr><td><a href="/notice">Recruitment Notification</a></td><td>01</td><td>Today</td><td>Tomorrow</td></tr></table><div class="views-row"><a href="/exam">Active Examination</a></div>');
+          if ($('table tr').length !== 2 || $('table tr').eq(1).find('td').length !== 4 || $('.views-row a').text() !== 'Active Examination') throw new Error('Scraper selector fixture failed');
+          console.log('CHEERIO SCRAPER SELECTOR FIXTURE: PASS');
           NODE
       - name: Check backend syntax
         run: node --check server.js
