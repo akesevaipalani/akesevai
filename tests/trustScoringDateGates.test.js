@@ -9,8 +9,8 @@ const today = getKolkataToday(now);
 test('expired recruitment deadline is never date-approved for ingestion', () => {
   const result = validateNoticeDates({
     sourcePublishedAt: '01-12-2026',
-    openingDate: '05-12-2026',
-    closingDate: '18-12-2026'
+    openingDate: '01-12-2026',
+    closingDate: '08-12-2026'
   }, 'recruitment', { now, today });
 
   assert.equal(result.passed, false);
