@@ -1413,10 +1413,25 @@ export default function NotificationTables({ forceAdmin, lang = 'ta' }) {
                         }}
                       >
                         <ShieldAlert size={16} color="#d97706" style={{ flexShrink: 0, marginTop: '2px' }} />
-                        <div>
-                          <div>{notif.dateConsistency.warnings[0]}</div>
+                        <div style={{ minWidth: 0, flex: 1 }}>
+                          <div style={{ fontWeight: 900, marginBottom: '4px' }}>
+                            {notif.dateConsistency.warnings.length > 1
+                              ? `Admin Review Required · ${notif.dateConsistency.warnings.length} checks`
+                              : 'Admin Review Required'}
+                          </div>
+                          <ul
+                            data-testid="admin-date-review-reasons"
+                            data-issue-count={notif.dateConsistency.warnings.length}
+                            style={{ margin: 0, paddingLeft: '17px', display: 'grid', gap: '4px' }}
+                          >
+                            {notif.dateConsistency.warnings.map((warning, index) => (
+                              <li key={`${notif.id}-date-warning-${index}`} style={{ overflowWrap: 'anywhere' }}>
+                                {warning}
+                              </li>
+                            ))}
+                          </ul>
                           {appSt.isOpen && !notif.canShowApplyCta && (
-                            <div style={{ fontSize: '10.5px', color: '#b45309', marginTop: '3px' }}>
+                            <div style={{ fontSize: '10.5px', color: '#b45309', marginTop: '6px' }}>
                               {ui.adminReviewPausedNote}
                             </div>
                           )}
