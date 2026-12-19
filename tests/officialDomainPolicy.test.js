@@ -102,3 +102,9 @@ test('review-only application hosts cannot also be auto-allowed for the same sou
     }
   }
 });
+
+test('unsupported link kinds fail closed instead of using notice policy', () => {
+  const result = validateExplicitSourceUrl('https://www.tnpsc.gov.in/notice', 'tnpsc', 'redirect');
+  assert.equal(result.valid, false);
+  assert.equal(result.reason, 'INVALID_LINK_KIND');
+});
