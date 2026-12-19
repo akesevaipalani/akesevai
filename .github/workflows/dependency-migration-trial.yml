@@ -40,6 +40,11 @@ jobs:
         run: npm ci
       - name: Record baseline dependency tree
         run: npm ls mongoose mongodb @grpc/grpc-js --all || true
+      - name: Audit baseline lockfile dependencies
+        shell: bash
+        run: |
+          npm audit --json > baseline-audit.json || true
+          node -e "const r=require('./baseline-audit.json'); console.log('BASELINE LOCKFILE AUDIT:', JSON.stringify(r.metadata?.vulnerabilities ?? {}, null, 2)); console.log(JSON.stringify(Object.entries(r.vulnerabilities||{}).map(([name,v])=>({name,severity:v.severity,via:v.via?.map(x=>typeof x==='string'?x:x.title),fixAvailable:v.fixAvailable})),null,2))"
       - name: Trial Mongoose 9 and patched gRPC without changing repository files
         run: npm install --no-save --package-lock=false mongoose@9.13.6 @grpc/grpc-js@1.14.5
       - name: Verify runtime-resolved migration versions
@@ -48,7 +53,7 @@ jobs:
           import mongoose from 'mongoose';
           import grpc from '@grpc/grpc-js';
           console.log('Mongoose runtime version:', mongoose.version);
-          console.log('MongoDB driver runtime version:', mongoose.mongo?.MongoClient ? 'available' : 'not exposed');
+          console.log('MongoDB driver runtime:', mongoose.mongo?.MongoClient ? 'available' : 'not exposed');
           console.log('gRPC runtime version:', grpc.version ?? 'version field unavailable');
           if (!mongoose.version?.startsWith('9.')) throw new Error('Mongoose 9 was not loaded');
           NODE
@@ -64,8 +69,8 @@ jobs:
           fi
       - name: Build frontend
         run: npm run build
-      - name: Produce post-trial audit summary
+      - name: Audit ephemeral trial dependency tree
         shell: bash
         run: |
-          npm audit --json > audit-report.json || true
-          node -e "const r=require('./audit-report.json'); console.log(JSON.stringify({metadata:r.metadata?.vulnerabilities, findings:Object.entries(r.vulnerabilities||{}).map(([name,v])=>({name,severity:v.severity,via:v.via?.map(x=>typeof x==='string'?x:x.title),fixAvailable:v.fixAvailable}))}, null, 2))"
+          npm audit --json > trial-audit.json || true
+          node -e "const r=require('./trial-audit.json'); console.log('EPHEMERAL TRIAL AUDIT (not the lockfile):', JSON.stringify(r.metadata?.vulnerabilities ?? {}, null, 2)); console.log(JSON.stringify(Object.entries(r.vulnerabilities||{}).map(([name,v])=>({name,severity:v.severity,via:v.via?.map(x=>typeof x==='string'?x:x.title),fixAvailable:v.fixAvailable})),null,2))"
