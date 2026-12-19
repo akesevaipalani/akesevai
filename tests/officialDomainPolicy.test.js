@@ -32,3 +32,43 @@ test('registered TNPSC application host is accepted', () => {
   const result = validateExplicitSourceUrl('https://apply.tnpscexams.in/form', 'tnpsc', 'apply');
   assert.equal(result.valid, true);
 });
+
+test('every registered official source has an explicit domain policy', async () => {
+  const [{ OFFICIAL_EXAM_SOURCES }, { EXPLICIT_SOURCE_DOMAIN_MAP }] = await Promise.all([
+    import('../server/ingestion/sourcesConfig.js'),
+    import('../server/ingestion/officialDomainPolicy.js')
+  ]);
+
+  const registeredKeys = OFFICIAL_EXAM_SOURCES.map((source) => source.key).sort();
+  const policyKeys = Object.keys(EXPLICIT_SOURCE_DOMAIN_MAP).sort();
+
+  assert.deepEqual(
+    policyKeys,
+    registeredKeys,
+    'Every registered source must have exactly one explicit domain policy; add policy before enabling a new source.'
+  );
+
+  for (const source of OFFICIAL_EXAM_SOURCES) {
+    const policy = EXPLICIT_SOURCE_DOMAIN_MAP[source.key];
+    assert.ok(policy.allowedNoticeHosts?.length, `Missing notice hosts for ${source.key}`);
+    assert.ok(policy.allowedApplyHosts?.length, `Missing apply hosts for ${source.key}`);
+  }
+});
+
+test('every source homepage and ingestion URL host is covered by its notice policy', async () => {
+  const [{ OFFICIAL_EXAM_SOURCES }, { EXPLICIT_SOURCE_DOMAIN_MAP }] = await Promise.all([
+    import('../server/ingestion/sourcesConfig.js'),
+    import('../server/ingestion/officialDomainPolicy.js')
+  ]);
+
+  for (const source of OFFICIAL_EXAM_SOURCES) {
+    const policy = EXPLICIT_SOURCE_DOMAIN_MAP[source.key];
+    for (const rawUrl of [source.url, source.homepage].filter(Boolean)) {
+      const host = new URL(rawUrl).hostname.toLowerCase();
+      assert.ok(
+        policy.allowedNoticeHosts.map((value) => value.toLowerCase()).includes(host),
+        `Notice policy for ${source.key} does not cover configured source host ${host}`
+      );
+    }
+  }
+});
