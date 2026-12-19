@@ -371,9 +371,20 @@ export default function NotificationTables({ forceAdmin, lang = 'ta' }) {
       autoPublished: false
     };
 
-    await saveNotificationCloud(notifPayload);
-    setNotifications((prev) => [notifPayload, ...prev]);
-    setShowAddModal(false);
+    try {
+      const saved = await saveNotificationCloud(notifPayload);
+      if (!saved || saved.success !== true) {
+        throw new Error(saved?.message || (resolvedLang === 'en' ? 'The notification could not be saved.' : 'அறிவிப்பைச் சேமிக்க முடியவில்லை.'));
+      }
+      // Manual entries remain private until an administrator explicitly approves them.
+      await loadAdminIngestionQueues();
+      setShowPendingQueue(true);
+      setSyncMessage(
+        resolvedLang === 'en'
+          ? 'Saved to Pending Review. It will appear publicly only after approval.'
+          : 'Pending Review-ல் சேமிக்கப்பட்டது. நிர்வாக ஒப்புதலுக்குப் பிறகே பொதுப் பக்கத்தில் வெளியாகும்.'
+      );
+      setShowAddModal(false);
     setFormData({
       category: 'banking',
       organization: '',
@@ -389,7 +400,10 @@ export default function NotificationTables({ forceAdmin, lang = 'ta' }) {
       detailsLink: '',
       applyLink: '',
       importantDetails: ''
-    });
+      });
+    } catch (error) {
+      alert((resolvedLang === 'en' ? 'Save failed: ' : 'சேமிப்பதில் பிழை: ') + error.message);
+    }
   };
 
   // Category counts with normalization
