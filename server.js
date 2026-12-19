@@ -344,7 +344,7 @@ const notificationSchema = new mongoose.Schema({
   lastIngestedJobId: { type: String, default: '' },
 
   updatedAt: { type: Date, default: Date.now }
-}, { suppressReservedKeysWarning: true });
+});
 
 notificationSchema.index({ ingestionStatus: 1, updatedAt: -1 });
 notificationSchema.index({ sourceKey: 1, notificationNo: 1 });
