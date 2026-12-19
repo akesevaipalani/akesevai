@@ -1,0 +1,59 @@
+name: Combined major security compatibility trial
+
+on:
+  push:
+    branches:
+      - chore/akesevai-combined-major-security-trial-20261219
+
+permissions:
+  contents: write
+
+jobs:
+  combined-major-trial:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout isolated trial branch
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22.15.0
+          cache: npm
+      - name: Update Firebase and Mongoose in isolated trial
+        run: npm install firebase@13.5.1 mongoose@9.13.6 --package-lock-only --ignore-scripts
+      - name: Install exact trial lockfile
+        run: npm ci
+      - name: Verify installed major versions
+        run: npm ls firebase mongoose mongodb @grpc/grpc-js --depth=2
+      - name: Check backend syntax
+        run: node --check server.js
+      - name: Build frontend
+        run: npm run build
+      - name: Report dependency audit details
+        run: |
+          npm audit --json > audit-report.json || true
+          node <<'NODE'
+          const report = require('./audit-report.json');
+          console.log('AUDIT TOTALS:', JSON.stringify(report.metadata?.vulnerabilities, null, 2));
+          for (const [name, item] of Object.entries(report.vulnerabilities || {})) {
+            console.log(JSON.stringify({
+              package: name,
+              severity: item.severity,
+              direct: item.isDirect,
+              range: item.range,
+              via: (item.via || []).map(v => typeof v === 'string' ? v : ({name:v.name, title:v.title, range:v.range, url:v.url})),
+              fixAvailable: item.fixAvailable
+            }));
+          }
+          NODE
+      - name: Commit isolated trial dependency changes
+        run: |
+          if ! git diff --quiet -- package.json package-lock.json; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add package.json package-lock.json
+            git commit -m "test(deps): combined Firebase 13 and Mongoose 9 trial"
+            git push origin HEAD:chore/akesevai-combined-major-security-trial-20261219
+          else
+            echo "No dependency changes were generated."
+          fi
