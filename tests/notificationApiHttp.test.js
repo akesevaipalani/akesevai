@@ -285,14 +285,21 @@ test('admin rejection records a revision and rejection reason', async () => {
 
 test('admin-created notification defaults to pending review unless explicitly approved', async () => {
   let capturedUpdate;
+  let storedRecord = null;
   const app = express();
   app.use(express.json());
   registerNotificationAndIngestionRoutes(app, {
     Notification: {
       findOneAndUpdate: async (_filter, update) => {
         capturedUpdate = update;
+        storedRecord = { ...update.$set };
         return { ...update.$set, toObject() { return update.$set; } };
-      }
+      },
+      find: () => ({
+        sort() { return this; },
+        maxTimeMS() { return this; },
+        lean: async () => storedRecord ? [storedRecord] : []
+      })
     },
     mongooseConnection: { readyState: 1 },
     resolveAuthContext: () => ({ isAdmin: true, customerPhone: null }),
@@ -313,6 +320,10 @@ test('admin-created notification defaults to pending review unless explicitly ap
     assert.equal(capturedUpdate.$set.ingestionStatus, 'pending_review');
     assert.equal(capturedUpdate.$set.ingestionSource, 'manual_admin');
     assert.equal((await response.json()).success, true);
+
+    const publicResponse = await fetch(`http://127.0.0.1:${server.address().port}/api/notifications`);
+    assert.equal(publicResponse.status, 200);
+    assert.deepEqual(await publicResponse.json(), []);
   } finally {
     await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
   }
