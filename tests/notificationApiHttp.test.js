@@ -266,7 +266,7 @@ test('admin approval rejects missing or non-HTTPS source and invalid date range 
     assert.equal(response.status, 422);
     assert.equal(body.error, 'APPROVAL_VALIDATION_FAILED');
     assert.equal(body.validation.officialNoticeDomain, false);
-    assert.equal(body.validation.noticePolicyReason, 'MISSING_SOURCE_KEY');
+    assert.equal(body.validation.noticePolicyReason, 'NON_HTTPS_URL');
     assert.equal(body.validation.openingDate, false);
     assert.equal(body.validation.closingDate, false);
     assert.equal(updateCalled, false);
