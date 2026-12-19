@@ -275,6 +275,90 @@ test('admin approval rejects missing or non-HTTPS source and invalid date range 
   }
 });
 
+
+test('admin approval rejects an untrusted application domain without publishing', async () => {
+  const existing = {
+    id: 'approval-untrusted-apply',
+    sourceKey: 'tnpsc',
+    service: 'Synthetic notice',
+    ingestionStatus: 'pending_review',
+    detailsLink: 'https://www.tnpsc.gov.in/notice',
+    applyLink: 'https://apply.example.gov.in/form',
+    openingDate: '01-12-2026',
+    closingDate: '31-12-2026'
+  };
+  let updateCalled = false;
+  const app = express();
+  app.use(express.json());
+  registerNotificationAndIngestionRoutes(app, {
+    Notification: {
+      findOne: () => ({ lean: async () => existing }),
+      findOneAndUpdate: async () => { updateCalled = true; }
+    },
+    mongooseConnection: { readyState: 1 },
+    resolveAuthContext: () => ({ isAdmin: true, customerPhone: null }),
+    syncAllVerifiedNotificationsFeed: async () => {},
+    VERIFIED_ALL_EXAM_NOTIFICATIONS: [],
+    env: {}
+  });
+  const server = await new Promise((resolve) => {
+    const instance = app.listen(0, '127.0.0.1', () => resolve(instance));
+  });
+  try {
+    const response = await fetch(`http://127.0.0.1:${server.address().port}/api/notifications/approval-untrusted-apply/approve`, { method: 'POST' });
+    const body = await response.json();
+    assert.equal(response.status, 422);
+    assert.equal(body.error, 'APPROVAL_VALIDATION_FAILED');
+    assert.equal(body.validation.officialNoticeDomain, true);
+    assert.equal(body.validation.applicationDomain, false);
+    assert.equal(body.validation.applicationPolicyReason, 'UNTRUSTED_APPLY_DOMAIN');
+    assert.equal(updateCalled, false);
+  } finally {
+    await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+  }
+});
+
+test('admin approval blocks review-only application vendors until reviewed', async () => {
+  const existing = {
+    id: 'approval-review-vendor',
+    sourceKey: 'bel_psu',
+    service: 'Synthetic BEL notice',
+    ingestionStatus: 'pending_review',
+    detailsLink: 'https://bel-india.in/notice',
+    applyLink: 'https://jobapply.in/bel/form',
+    openingDate: '01-12-2026',
+    closingDate: '31-12-2026'
+  };
+  let updateCalled = false;
+  const app = express();
+  app.use(express.json());
+  registerNotificationAndIngestionRoutes(app, {
+    Notification: {
+      findOne: () => ({ lean: async () => existing }),
+      findOneAndUpdate: async () => { updateCalled = true; }
+    },
+    mongooseConnection: { readyState: 1 },
+    resolveAuthContext: () => ({ isAdmin: true, customerPhone: null }),
+    syncAllVerifiedNotificationsFeed: async () => {},
+    VERIFIED_ALL_EXAM_NOTIFICATIONS: [],
+    env: {}
+  });
+  const server = await new Promise((resolve) => {
+    const instance = app.listen(0, '127.0.0.1', () => resolve(instance));
+  });
+  try {
+    const response = await fetch(`http://127.0.0.1:${server.address().port}/api/notifications/approval-review-vendor/approve`, { method: 'POST' });
+    const body = await response.json();
+    assert.equal(response.status, 422);
+    assert.equal(body.error, 'APPROVAL_VALIDATION_FAILED');
+    assert.equal(body.validation.applicationDomain, false);
+    assert.equal(body.validation.applicationPolicyReason, 'THIRD_PARTY_APPLY_VENDOR_REQUIRES_REVIEW');
+    assert.equal(updateCalled, false);
+  } finally {
+    await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+  }
+});
+
 test('admin rejection records a revision and rejection reason', async () => {
   const existing = {
     id: 'rejection-test-1',
