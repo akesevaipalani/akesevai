@@ -1497,6 +1497,8 @@ export function evaluateNotificationDateConsistency(notif = {}, appStatus = {}, 
         ? '⚠️ Unverified deadline extension detected — Admin Review Required.'
         : '⚠️ சரிபார்க்கப்படாத விண்ணப்ப நீட்டிப்பு தேதி உள்ளது — Admin சரிபார்ப்பு தேவை.'
     );
+    // Never expose an active Apply action while a changed deadline is unverified.
+    requiresCtaBlock = true;
   }
 
   if (appStatus.hasInvalidRange) {
