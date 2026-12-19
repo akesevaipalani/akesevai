@@ -230,3 +230,54 @@ test('admin approval records a revision and applies the 20-entry history cap', a
     await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
   }
 });
+
+
+test('admin rejection records a revision and rejection reason', async () => {
+  const existing = {
+    id: 'rejection-test-1',
+    service: 'Synthetic rejection notice',
+    ingestionStatus: 'pending_review',
+    revisionCount: 2,
+    contentHash: 'synthetic-hash',
+    detailsLink: 'https://www.tnpsc.gov.in/notice',
+    title: 'Synthetic notice',
+    closingDate: '31-12-2026'
+  };
+  let capturedUpdate;
+  const app = express();
+  app.use(express.json());
+  registerNotificationAndIngestionRoutes(app, {
+    Notification: {
+      findOne: () => ({ lean: async () => existing }),
+      findOneAndUpdate: async (_filter, update) => {
+        capturedUpdate = update;
+        return { ...existing, ingestionStatus: 'rejected', revisionCount: 3 };
+      }
+    },
+    mongooseConnection: { readyState: 1 },
+    resolveAuthContext: () => ({ isAdmin: true, customerPhone: null }),
+    syncAllVerifiedNotificationsFeed: async () => {},
+    VERIFIED_ALL_EXAM_NOTIFICATIONS: [],
+    env: {}
+  });
+  const server = await new Promise((resolve) => {
+    const instance = app.listen(0, '127.0.0.1', () => resolve(instance));
+  });
+  try {
+    const response = await fetch(`http://127.0.0.1:${server.address().port}/api/notifications/rejection-test-1/reject`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ reason: 'Duplicate official notice' })
+    });
+    assert.equal(response.status, 200);
+    assert.equal(capturedUpdate.$inc.revisionCount, 1);
+    assert.equal(capturedUpdate.$push.revisionHistory.$slice, -20);
+    const revision = capturedUpdate.$push.revisionHistory.$each[0];
+    assert.equal(revision.revisionNo, 3);
+    assert.equal(revision.changeType, 'manual_reject');
+    assert.equal(revision.summary, 'Duplicate official notice');
+    assert.equal(revision.newValues.ingestionStatus, 'rejected');
+  } finally {
+    await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+  }
+});
