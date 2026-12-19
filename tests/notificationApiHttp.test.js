@@ -187,6 +187,7 @@ test('admin revision history endpoint returns 404 for an unknown notification', 
 test('admin approval records a revision and applies the 20-entry history cap', async () => {
   const existing = {
     id: 'approval-test-1',
+    sourceKey: 'tnpsc',
     service: 'Synthetic approval notice',
     ingestionStatus: 'pending_review',
     revisionCount: 19,
@@ -264,7 +265,8 @@ test('admin approval rejects missing or non-HTTPS source and invalid date range 
     const body = await response.json();
     assert.equal(response.status, 422);
     assert.equal(body.error, 'APPROVAL_VALIDATION_FAILED');
-    assert.equal(body.validation.officialHttpsSource, false);
+    assert.equal(body.validation.officialNoticeDomain, false);
+    assert.equal(body.validation.noticePolicyReason, 'MISSING_SOURCE_KEY');
     assert.equal(body.validation.openingDate, false);
     assert.equal(body.validation.closingDate, false);
     assert.equal(updateCalled, false);
