@@ -158,7 +158,7 @@ export function isDuplicateNotification(candidate, existingList = []) {
   // Check rejection memory FIRST
   if (existing.ingestionStatus === 'rejected') {
     const rejectedHash = existing.rejectedContentHash || existingContentHash;
-    if (rejectedHash === candidateContentHash || matchReason === 'EXACT_ID_MATCH' || matchReason === 'FINGERPRINT_MATCH') {
+    if (rejectedHash === candidateContentHash) {
       return {
         isDuplicate: true,
         isCorrigendumCandidate: false,
@@ -172,7 +172,7 @@ export function isDuplicateNotification(candidate, existingList = []) {
   }
 
   // Exact match (identical content hash or exact legacy duplicate without field changes)
-  if (existingContentHash === candidateContentHash || matchReason === 'EXACT_ID_MATCH' || matchReason === 'FINGERPRINT_MATCH') {
+  if (existingContentHash === candidateContentHash) {
     return {
       isDuplicate: true,
       isCorrigendumCandidate: false,
