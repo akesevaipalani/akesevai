@@ -88,3 +88,48 @@ test('date-only input formats are interpreted consistently in IST calendar dates
   assert.equal(dmy.displayDate, iso.displayDate);
   assert.equal(named.displayDate, iso.displayDate);
 });
+
+
+test('an unverified deadline extension never keeps an expired application open', () => {
+  const result = enrichNotificationWithDateStatus({
+    service: 'Synthetic unverified extension',
+    openingDate: '01-12-2026',
+    closingDate: '10-12-2026',
+    extendedClosingDate: '31-12-2026',
+    isExtensionVerified: false,
+    applyLink: 'https://example.gov.in/apply'
+  }, today, { lang: 'en' });
+
+  assert.equal(result.appStatus.status, 'CLOSED');
+  assert.equal(result.appStatus.hasUnverifiedExtension, true);
+  assert.equal(result.canShowApplyCta, false);
+  assert.equal(result.applyCtaState, 'CLOSED');
+});
+
+test('a verified official deadline extension is used for application status', () => {
+  const result = enrichNotificationWithDateStatus({
+    service: 'Synthetic verified extension',
+    openingDate: '01-12-2026',
+    closingDate: '10-12-2026',
+    extendedClosingDate: '31-12-2026',
+    isExtensionVerified: true,
+    extensionVerified: true,
+    corrigendumVerified: true,
+    applyLink: 'https://example.gov.in/apply'
+  }, today, { lang: 'en' });
+
+  assert.equal(result.appStatus.status, 'OPEN');
+  assert.equal(result.appStatus.hasExtendedDeadline, true);
+  assert.equal(result.formattedClosingDate, '31-12-2026');
+  assert.equal(result.canShowApplyCta, true);
+});
+
+test('a multi-date exam schedule remains upcoming until its final listed date passes', () => {
+  const beforeFinalDate = calculateExamStatus('10-12-2026 & 22-12-2026', today, { lang: 'en' });
+  const afterFinalDate = calculateExamStatus('10-12-2026 & 18-12-2026', today, { lang: 'en' });
+
+  assert.equal(beforeFinalDate.status, 'UPCOMING');
+  assert.equal(beforeFinalDate.isCompleted, false);
+  assert.equal(afterFinalDate.status, 'COMPLETED');
+  assert.equal(afterFinalDate.isCompleted, true);
+});
