@@ -1,0 +1,57 @@
+name: Dependency migration compatibility trial
+
+on:
+  push:
+    branches:
+      - test/dependency-migration-mongoose9-20261219
+  pull_request:
+    branches:
+      - test/dependency-migration-mongoose9-20261219
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  migration-trial:
+    runs-on: ubuntu-latest
+    services:
+      mongodb:
+        image: mongo:7
+        ports:
+          - 27017:27017
+        options: >-
+          --health-cmd "mongosh --eval 'db.adminCommand({ ping: 1 })'"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      NODE_ENV: test
+      MONGODB_URI: mongodb://127.0.0.1:27017/akesevai_migration_test
+    steps:
+      - name: Checkout isolated migration branch
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22.13.0
+          cache: npm
+      - name: Install baseline locked dependencies
+        run: npm ci
+      - name: Record baseline dependency tree
+        run: npm ls mongoose mongodb @grpc/grpc-js --all || true
+      - name: Trial Mongoose 9 and patched gRPC without changing repository files
+        run: npm install --no-save --package-lock=false mongoose@9.13.6 @grpc/grpc-js@1.14.5
+      - name: Verify resolved dependency tree
+        run: npm ls mongoose mongodb @grpc/grpc-js --all
+      - name: Check backend syntax
+        run: node --check server.js
+      - name: Run test suite
+        run: npm test
+      - name: Build frontend
+        run: npm run build
+      - name: Produce post-trial audit summary
+        shell: bash
+        run: |
+          npm audit --json > audit-report.json || true
+          node -e "const r=require('./audit-report.json'); console.log(JSON.stringify({metadata:r.metadata?.vulnerabilities, findings:Object.entries(r.vulnerabilities||{}).map(([name,v])=>({name,severity:v.severity,via:v.via?.map(x=>typeof x==='string'?x:x.title),fixAvailable:v.fixAvailable}))}, null, 2))"
