@@ -1416,8 +1416,8 @@ export default function NotificationTables({ forceAdmin, lang = 'ta' }) {
                         <div style={{ minWidth: 0, flex: 1 }}>
                           <div style={{ fontWeight: 900, marginBottom: '4px' }}>
                             {notif.dateConsistency.warnings.length > 1
-                              ? `Admin Review Required · ${notif.dateConsistency.warnings.length} checks`
-                              : 'Admin Review Required'}
+                              ? (resolvedLang === 'ta' ? `நிர்வாகச் சரிபார்ப்பு தேவை · ${notif.dateConsistency.warnings.length} காரணங்கள்` : `Admin Review Required · ${notif.dateConsistency.warnings.length} checks`)
+                              : (resolvedLang === 'ta' ? 'நிர்வாகச் சரிபார்ப்பு தேவை' : 'Admin Review Required')}
                           </div>
                           <ul
                             data-testid="admin-date-review-reasons"
