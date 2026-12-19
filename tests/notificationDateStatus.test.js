@@ -151,3 +151,21 @@ test('an unverified extension pauses Apply even while the original deadline is s
   assert.equal(result.canShowApplyCta, false);
   assert.equal(result.applyCtaState, 'NEEDS_REVIEW_DISABLED');
 });
+
+
+test('manual date-combination verification cannot bypass an unverified deadline extension', () => {
+  const result = enrichNotificationWithDateStatus({
+    service: 'Synthetic override bypass attempt',
+    openingDate: '01-12-2026',
+    closingDate: '31-12-2026',
+    extendedClosingDate: '15-01-2027',
+    isExtensionVerified: false,
+    dateCombinationVerified: true,
+    applyLink: 'https://example.gov.in/apply'
+  }, today, { lang: 'en' });
+
+  assert.equal(result.dateConsistency.issues.includes('UNVERIFIED_DEADLINE_EXTENSION'), true);
+  assert.equal(result.dateConsistency.needsAdminReview, true);
+  assert.equal(result.canShowApplyCta, false);
+  assert.equal(result.applyCtaState, 'NEEDS_REVIEW_DISABLED');
+});
