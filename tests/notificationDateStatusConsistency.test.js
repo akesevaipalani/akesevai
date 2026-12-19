@@ -97,3 +97,58 @@ test('exam date is TODAY on the scheduled IST calendar date and COMPLETED only a
 test('ISO timestamps are projected to the Asia/Kolkata calendar date', () => {
   assert.equal(toKolkataIsoDate('2026-12-18T20:00:00.000Z'), '2026-12-19');
 });
+
+
+test('active Apply CTA requires an open application and a safe HTTPS URL', () => {
+  const valid = enrichNotificationWithDateStatus({
+    id: 'apply-safe-open',
+    openingDate: '2026-12-01',
+    closingDate: '2026-12-31',
+    applyLink: 'https://apply.example.gov.in/form'
+  }, today, { lang: 'en' });
+
+  assert.equal(valid.appStatus.status, 'OPEN');
+  assert.equal(valid.canShowApplyCta, true);
+  assert.equal(valid.applyCtaState, 'ACTIVE');
+});
+
+test('missing or non-HTTPS application URL never exposes an active Apply CTA', () => {
+  const missing = enrichNotificationWithDateStatus({
+    id: 'apply-missing-url',
+    openingDate: '2026-12-01',
+    closingDate: '2026-12-31'
+  }, today, { lang: 'en' });
+  const insecure = enrichNotificationWithDateStatus({
+    id: 'apply-http-url',
+    openingDate: '2026-12-01',
+    closingDate: '2026-12-31',
+    applyLink: 'http://apply.example.gov.in/form'
+  }, today, { lang: 'en' });
+
+  assert.equal(missing.canShowApplyCta, false);
+  assert.equal(missing.applyCtaState, 'UNAVAILABLE');
+  assert.equal(insecure.canShowApplyCta, false);
+  assert.equal(insecure.applyCtaState, 'UNAVAILABLE');
+});
+
+test('not-started and closed applications cannot expose an active Apply CTA', () => {
+  const notStarted = enrichNotificationWithDateStatus({
+    id: 'apply-not-started',
+    openingDate: '2026-12-20',
+    closingDate: '2026-12-31',
+    applyLink: 'https://apply.example.gov.in/form'
+  }, today, { lang: 'en' });
+  const closed = enrichNotificationWithDateStatus({
+    id: 'apply-closed',
+    openingDate: '2026-12-01',
+    closingDate: '2026-12-18',
+    applyLink: 'https://apply.example.gov.in/form'
+  }, today, { lang: 'en' });
+
+  assert.equal(notStarted.appStatus.status, 'NOT_STARTED');
+  assert.equal(notStarted.canShowApplyCta, false);
+  assert.equal(notStarted.applyCtaState, 'NOT_STARTED');
+  assert.equal(closed.appStatus.status, 'CLOSED');
+  assert.equal(closed.canShowApplyCta, false);
+  assert.equal(closed.applyCtaState, 'CLOSED');
+});
