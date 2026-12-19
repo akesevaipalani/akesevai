@@ -238,7 +238,7 @@ export function registerNotificationAndIngestionRoutes(app, deps) {
         identityFingerprint,
         fingerprint,
         manualOverrideLock: true,
-        ingestionStatus: data.ingestionStatus || 'published',
+        ingestionStatus: data.ingestionStatus || 'pending_review',
         ingestionSource: data.ingestionSource || 'manual_admin',
         updatedAt: new Date()
       };
