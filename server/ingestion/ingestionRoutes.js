@@ -4,7 +4,9 @@
 import crypto from 'crypto';
 import {
   getKolkataToday,
-  enrichNotificationWithDateStatus
+  enrichNotificationWithDateStatus,
+  parseDateToComponents,
+  validateNotificationDateForm
 } from '../../src/utils/notificationDateHelper.js';
 import { OFFICIAL_EXAM_SOURCES } from './sourcesConfig.js';
 import {
@@ -464,6 +466,35 @@ export function registerNotificationAndIngestionRoutes(app, deps) {
       const existing = await Notification.findOne({ id: req.params.id }).lean();
       if (!existing) {
         return res.status(404).json({ success: false, error: 'NOT_FOUND', message: 'Notification not found' });
+      }
+
+      const officialUrl = String(existing.detailsLink || '').trim();
+      let isOfficialHttps = false;
+      try {
+        isOfficialHttps = new URL(officialUrl).protocol === 'https:';
+      } catch {
+        isOfficialHttps = false;
+      }
+      const openingDateValid = Boolean(parseDateToComponents(existing.openingDate || existing.applicationStartDate));
+      const closingDateValid = Boolean(parseDateToComponents(existing.closingDate || existing.applicationEndDate));
+      const dateValidation = validateNotificationDateForm(
+        existing.openingDate || existing.applicationStartDate || '',
+        existing.closingDate || existing.applicationEndDate || '',
+        existing.examDate || '',
+        { lang: 'en' }
+      );
+      if (!isOfficialHttps || !openingDateValid || !closingDateValid || !dateValidation.isValid) {
+        return res.status(422).json({
+          success: false,
+          error: 'APPROVAL_VALIDATION_FAILED',
+          message: 'Cannot publish: verify the official HTTPS notification URL and valid opening/closing dates first.',
+          validation: {
+            officialHttpsSource: isOfficialHttps,
+            openingDate: openingDateValid,
+            closingDate: closingDateValid,
+            dateErrors: dateValidation.errors
+          }
+        });
       }
 
       const now = new Date();
