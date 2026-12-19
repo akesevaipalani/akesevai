@@ -78,7 +78,7 @@ jobs:
           const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
           pkg.name = 'akesevai-dependency-trial';
           pkg.dependencies = { ...pkg.dependencies, mongoose: '9.13.6', firebase: '13.5.1' };
-          pkg.overrides = { ...(pkg.overrides || {}), '@grpc/grpc-js': '1.14.5' };
+          pkg.overrides = { ...(pkg.overrides || {}), '@grpc/grpc-js': '1.14.5', 'css-what': '8.1.0' };
           fs.writeFileSync('/tmp/akesevai-dependency-trial/package.json', JSON.stringify(pkg, null, 2));
           NODE
           cd /tmp/akesevai-dependency-trial
