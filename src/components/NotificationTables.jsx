@@ -358,7 +358,7 @@ export default function NotificationTables({ forceAdmin, lang = 'ta' }) {
       closingDate: formData.closingDate,
       examDate: formData.examDate || '',
       applicationFee: formData.applicationFee || 'Official Fee',
-      notificationDate: today.displayDate,
+      notificationDate: '',
       importantDetails: formData.importantDetails || '',
       detailsLink: officialSourceUrl,
       applyLink: applicationUrl,
