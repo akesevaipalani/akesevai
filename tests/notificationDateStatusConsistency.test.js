@@ -38,3 +38,18 @@ test('application closed with completed exam is not flagged as an open-applicati
   assert.equal(notification.dateConsistency.issues.includes('APPLICATION_OPEN_EXAM_COMPLETED'), false);
   assert.equal(notification.canShowApplyCta, false);
 });
+
+test('exam scheduled before application deadline is flagged for review and blocks Apply CTA', () => {
+  const notification = enrichNotificationWithDateStatus({
+    id: 'status-chronology-conflict',
+    openingDate: '2026-11-01',
+    closingDate: '2027-01-15',
+    examDate: '2026-12-01',
+    applyLink: 'https://apply.example.gov.in/form'
+  }, today, { lang: 'en' });
+
+  assert.ok(notification.dateConsistency.issues.includes('EXAM_BEFORE_APPLICATION_CLOSE'));
+  assert.equal(notification.needsAdminReview, true);
+  assert.equal(notification.canShowApplyCta, false);
+  assert.equal(notification.applyCtaState, 'NEEDS_REVIEW_DISABLED');
+});
