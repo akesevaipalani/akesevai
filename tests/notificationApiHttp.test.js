@@ -192,6 +192,7 @@ test('admin approval records a revision and applies the 20-entry history cap', a
     revisionCount: 19,
     detailsLink: 'https://www.tnpsc.gov.in/notice',
     title: 'Synthetic notice',
+    openingDate: '01-12-2026',
     closingDate: '31-12-2026'
   };
   let capturedFilter;
