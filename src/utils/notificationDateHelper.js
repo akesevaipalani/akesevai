@@ -702,6 +702,17 @@ function isSafeHttpUrl(urlStr) {
   }
 }
 
+function isSafeHttpsUrl(urlStr) {
+  if (!urlStr || typeof urlStr !== 'string') return false;
+  const trimmed = urlStr.trim();
+  if (!trimmed) return false;
+  try {
+    return new URL(trimmed).protocol === 'https:';
+  } catch (e) {
+    return false;
+  }
+}
+
 /**
  * Formats any date input (single date or range) into customer-facing DD-MM-YYYY format.
  * Preserves date ranges (e.g. "10/11/2026 to 25/11/2026" -> "10-11-2026 to 25-11-2026")
@@ -1673,7 +1684,7 @@ export function enrichNotificationWithDateStatus(notif, todayObj = getKolkataTod
   const formattedExamDate = formatDisplayDate(notif.examDate, { lang });
   const formattedNotificationDate = formatDisplayDate(notif.notificationDate || openInput, { lang });
 
-  const hasValidApplyUrl = isSafeHttpUrl(notif.applyLink);
+  const hasValidApplyUrl = isSafeHttpsUrl(notif.applyLink);
   const canShowApplyCta = Boolean(appStatus.isOpen && hasValidApplyUrl && !dateConsistency.requiresCtaBlock);
 
   let applyCtaState = 'UNAVAILABLE';

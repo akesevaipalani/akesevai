@@ -4,6 +4,10 @@ on:
   push:
     branches:
       - test/notification-api-http-regression-20261219
+      - fix/apply-cta-require-https-20261219
+  pull_request:
+    branches:
+      - test/notification-api-http-regression-20261219
 
 permissions:
   contents: read
