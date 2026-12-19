@@ -202,3 +202,58 @@ test('corrigendum never overwrites an administrator manual override', () => {
   assert.equal(result.decision, 'pending_corrigendum_review');
   assert.equal(result.reason, 'MANUAL_OVERRIDE_LOCKED');
 });
+
+
+test('corrigendum exact duplicate does not create an unnecessary revision', () => {
+  const result = evaluateCorrigendumUpdate({
+    existing: corrigendumExisting,
+    candidate: { ...corrigendumExisting }
+  });
+  assert.equal(result.decision, 'exact_duplicate');
+  assert.equal(result.reason, 'CONTENT_HASH_MATCH');
+});
+
+test('corrigendum with multiple possible parent notices is held for review', () => {
+  const result = evaluateCorrigendumUpdate({
+    existing: corrigendumExisting,
+    candidate: corrigendumCandidate(),
+    ambiguousMatchCount: 2,
+    ...corrigendumOptions
+  });
+  assert.equal(result.decision, 'pending_corrigendum_review');
+  assert.equal(result.reason, 'AMBIGUOUS_PARENT_MATCH');
+});
+
+test('same-job retry is idempotent and does not create another revision', () => {
+  const result = evaluateCorrigendumUpdate({
+    existing: { ...corrigendumExisting, originJobId: 'job-123' },
+    candidate: corrigendumCandidate(),
+    jobId: 'job-123',
+    ...corrigendumOptions
+  });
+  assert.equal(result.decision, 'exact_duplicate');
+  assert.equal(result.reason, 'SAME_JOB_IDEMPOTENT_RETRY');
+});
+
+test('verified corrigendum remains a review proposal when auto-publish is disabled', () => {
+  const result = evaluateCorrigendumUpdate({
+    existing: corrigendumExisting,
+    candidate: corrigendumCandidate(),
+    ...corrigendumOptions,
+    env: { AUTO_PUBLISH_ENABLED: 'false' }
+  });
+  assert.equal(result.decision, 'pending_corrigendum_review');
+  assert.equal(result.reason, 'AUTO_PUBLISH_DISABLED_PROPOSAL');
+  assert.equal(result.revisionEntry.revisionNo, 3);
+  assert.equal(result.proposedFields.closingDate, '15-01-2027');
+});
+
+test('corrigendum with an impossible calendar date is quarantined', () => {
+  const result = evaluateCorrigendumUpdate({
+    existing: corrigendumExisting,
+    candidate: corrigendumCandidate({ closingDate: '31-02-2027' }),
+    ...corrigendumOptions
+  });
+  assert.equal(result.decision, 'quarantined_corrigendum');
+  assert.equal(result.reason, 'CORRIGENDUM_INVALID_CALENDAR_DATE');
+});
