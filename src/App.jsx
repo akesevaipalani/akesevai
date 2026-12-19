@@ -1286,7 +1286,12 @@ function App() {
 
       const custName = regDetails?.name || (isExistingProfileComplete ? (existingRecord.name || existingRecord.profile?.name) : '');
       const custDob = regDetails?.dob || (isExistingProfileComplete ? (existingRecord.dob || existingRecord.profile?.dob) : '');
-      const custAadhaar = regDetails?.aadhaarNo || (isExistingProfileComplete ? (existingRecord.aadhaarNo || existingRecord.profile?.aadhaarNo || existingRecord.aadhar) : '');
+      const rawAadhaar = regDetails?.aadhaarNo || (isExistingProfileComplete ? (existingRecord.aadhaarNo || existingRecord.profile?.aadhaarNo || existingRecord.aadhar) : '');
+      const rawAadhaarText = String(rawAadhaar || '').trim();
+      const rawAadhaarDigits = rawAadhaarText.replace(/\D/g, '');
+      const custAadhaar = /^[xX*•]{4}\s?[xX*•]{4}\s?\d{4}$/.test(rawAadhaarText)
+        ? rawAadhaarText
+        : (rawAadhaarDigits.length === 12 ? `XXXX XXXX ${rawAadhaarDigits.slice(-4)}` : '');
       const isComplete = Boolean(regDetails || isExistingProfileComplete);
 
       const record = isComplete ? {

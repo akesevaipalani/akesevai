@@ -8,7 +8,7 @@ export default function AdminAutoFillProfileDrawer({ notify }) {
   const [profile, setProfile] = useState({
     name: 'கந்தசாமி K (Kanthasamy K)',
     phone: '9342318844',
-    aadhaar: '8492 1039 4821',
+    aadhaar: 'XXXX XXXX 0000',
     rationCard: '33/048/019284',
     dob: '15-08-1988',
     income: '72,000 (ரூபாய் எழுபத்திரண்டாயிரம்)',
