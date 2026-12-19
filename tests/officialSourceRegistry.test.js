@@ -39,3 +39,31 @@ test('each official source has a human-readable name and category', () => {
     assert.ok(source.category && source.category.trim(), `${source.key} needs a category`);
   }
 });
+
+import {
+  EXPLICIT_SOURCE_DOMAIN_MAP,
+  validateExplicitSourceUrl
+} from '../server/ingestion/officialDomainPolicy.js';
+
+test('every enabled source URL is approved by its explicit source-domain policy', () => {
+  for (const source of OFFICIAL_EXAM_SOURCES.filter((item) => item.enabled)) {
+    const result = validateExplicitSourceUrl(source.url, source.key, 'notice');
+    assert.equal(result.valid, true, `${source.key} source URL rejected: ${result.reason || result.host}`);
+  }
+});
+
+test('every enabled source has an explicit notice and application domain policy', () => {
+  for (const source of OFFICIAL_EXAM_SOURCES.filter((item) => item.enabled)) {
+    const policy = EXPLICIT_SOURCE_DOMAIN_MAP[source.key];
+    assert.ok(policy, `${source.key} missing explicit domain policy`);
+    assert.ok(policy.allowedNoticeHosts?.length, `${source.key} missing notice host allowlist`);
+    assert.ok(policy.allowedApplyHosts?.length, `${source.key} missing apply host allowlist`);
+  }
+});
+
+test('domain policies do not contain source keys absent from the registry', () => {
+  const registeredKeys = new Set(OFFICIAL_EXAM_SOURCES.map((source) => source.key));
+  for (const key of Object.keys(EXPLICIT_SOURCE_DOMAIN_MAP)) {
+    assert.ok(registeredKeys.has(key), `domain policy references unregistered source: ${key}`);
+  }
+});
