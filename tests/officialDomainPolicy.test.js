@@ -72,3 +72,33 @@ test('every source homepage and ingestion URL host is covered by its notice poli
     }
   }
 });
+
+test('source domain policies contain no duplicate host entries', async () => {
+  const { EXPLICIT_SOURCE_DOMAIN_MAP } = await import('../server/ingestion/officialDomainPolicy.js');
+
+  for (const [sourceKey, policy] of Object.entries(EXPLICIT_SOURCE_DOMAIN_MAP)) {
+    for (const field of ['allowedNoticeHosts', 'allowedApplyHosts', 'reviewOnlyApplyHosts']) {
+      const hosts = (policy[field] || []).map((host) => host.toLowerCase());
+      assert.equal(
+        new Set(hosts).size,
+        hosts.length,
+        `Duplicate host in ${sourceKey}.${field}`
+      );
+    }
+  }
+});
+
+test('review-only application hosts cannot also be auto-allowed for the same source', async () => {
+  const { EXPLICIT_SOURCE_DOMAIN_MAP } = await import('../server/ingestion/officialDomainPolicy.js');
+
+  for (const [sourceKey, policy] of Object.entries(EXPLICIT_SOURCE_DOMAIN_MAP)) {
+    const autoAllowed = new Set((policy.allowedApplyHosts || []).map((host) => host.toLowerCase()));
+    for (const host of policy.reviewOnlyApplyHosts || []) {
+      assert.equal(
+        autoAllowed.has(host.toLowerCase()),
+        false,
+        `Review-only host ${host} is also auto-allowed for ${sourceKey}`
+      );
+    }
+  }
+});
