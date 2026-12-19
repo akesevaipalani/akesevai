@@ -182,3 +182,51 @@ test('admin revision history endpoint returns 404 for an unknown notification', 
     await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
   }
 });
+
+
+test('admin approval records a revision and applies the 20-entry history cap', async () => {
+  const existing = {
+    id: 'approval-test-1',
+    service: 'Synthetic approval notice',
+    ingestionStatus: 'pending_review',
+    revisionCount: 19,
+    detailsLink: 'https://www.tnpsc.gov.in/notice',
+    title: 'Synthetic notice',
+    closingDate: '31-12-2026'
+  };
+  let capturedFilter;
+  let capturedUpdate;
+  const app = express();
+  app.use(express.json());
+  registerNotificationAndIngestionRoutes(app, {
+    Notification: {
+      findOne: () => ({ lean: async () => existing }),
+      findOneAndUpdate: async (filter, update) => {
+        capturedFilter = filter;
+        capturedUpdate = update;
+        return { ...existing, ingestionStatus: 'published', isVerified: true, revisionCount: 20, manualOverrideLock: true };
+      }
+    },
+    mongooseConnection: { readyState: 1 },
+    resolveAuthContext: () => ({ isAdmin: true, customerPhone: null }),
+    syncAllVerifiedNotificationsFeed: async () => {},
+    VERIFIED_ALL_EXAM_NOTIFICATIONS: [],
+    env: {}
+  });
+  const server = await new Promise((resolve) => {
+    const instance = app.listen(0, '127.0.0.1', () => resolve(instance));
+  });
+  try {
+    const response = await fetch(`http://127.0.0.1:${server.address().port}/api/notifications/approval-test-1/approve`, { method: 'POST' });
+    assert.equal(response.status, 200);
+    assert.equal(capturedFilter.id, 'approval-test-1');
+    assert.equal(capturedUpdate.$inc.revisionCount, 1);
+    assert.equal(capturedUpdate.$set.ingestionStatus, 'published');
+    assert.equal(capturedUpdate.$set.manualOverrideLock, true);
+    assert.equal(capturedUpdate.$push.revisionHistory.$slice, -20);
+    assert.equal(capturedUpdate.$push.revisionHistory.$each[0].revisionNo, 20);
+    assert.equal(capturedUpdate.$push.revisionHistory.$each[0].changeType, 'manual_approve');
+  } finally {
+    await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+  }
+});
