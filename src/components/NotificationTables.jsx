@@ -152,6 +152,16 @@ export default function NotificationTables({ forceAdmin, lang = 'ta' }) {
   }, [isAdmin]);
 
   const handleApprovePending = async (id) => {
+    const isQuarantinedOverride = quarantinedNotifications.some((item) => item.id === id);
+    const confirmationMessage = resolvedLang === 'en'
+      ? (isQuarantinedOverride
+          ? 'WARNING: This notification is quarantined. Approving will override the safety hold and publish it to the public board. Have you verified the official source, dates, and application link?'
+          : 'Approving will publish this notification to the public board. Have you verified the official source, dates, and application link?')
+      : (isQuarantinedOverride
+          ? 'எச்சரிக்கை: இந்த அறிவிப்பு பாதுகாப்பு காரணமாக Quarantine-ல் வைக்கப்பட்டுள்ளது. ஒப்புதல் அளித்தால் பொதுப் பக்கத்தில் வெளியிடப்படும். அதிகாரப்பூர்வ மூலம், தேதிகள், விண்ணப்ப இணைப்பு ஆகியவற்றைச் சரிபார்த்துவிட்டீர்களா?'
+          : 'ஒப்புதல் அளித்தால் இந்த அறிவிப்பு பொதுப் பக்கத்தில் வெளியிடப்படும். அதிகாரப்பூர்வ மூலம், தேதிகள், விண்ணப்ப இணைப்பு ஆகியவற்றைச் சரிபார்த்துவிட்டீர்களா?');
+    if (!window.confirm(confirmationMessage)) return;
+
     try {
       const res = await approveNotificationCloud(id);
       if (res?.success) {
