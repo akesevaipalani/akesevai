@@ -27,6 +27,8 @@ jobs:
         run: npm ls firebase mongoose mongodb @grpc/grpc-js --depth=2
       - name: Check backend syntax
         run: node --check server.js
+      - name: Run database isolation regression tests
+        run: npm test
       - name: Build frontend
         run: npm run build
       - name: Report dependency audit details
