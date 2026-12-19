@@ -61,3 +61,30 @@ test('missing application deadline never enables Apply CTA', () => {
   assert.equal(result.appStatus.hasMissingDeadline, true);
   assert.equal(result.canShowApplyCta, false);
 });
+
+test('Kolkata date boundary changes at midnight IST, not UTC midnight', () => {
+  const beforeMidnightIst = getKolkataToday(new Date('2026-12-18T18:29:59.999Z'));
+  const atMidnightIst = getKolkataToday(new Date('2026-12-18T18:30:00.000Z'));
+
+  assert.equal(beforeMidnightIst.isoDate, '2026-12-18');
+  assert.equal(atMidnightIst.isoDate, '2026-12-19');
+});
+
+test('impossible calendar dates are rejected instead of rolling into another month', () => {
+  const impossible = calculateApplicationStatus('01-02-2026', '31-02-2026', today, { lang: 'en' });
+  assert.equal(impossible.status, 'INVALID_DATE');
+  assert.equal(impossible.isOpen, false);
+  assert.equal(impossible.isExpired, false);
+});
+
+test('date-only input formats are interpreted consistently in IST calendar dates', () => {
+  const iso = calculateExamStatus('2026-12-20', today, { lang: 'en' });
+  const dmy = calculateExamStatus('20-12-2026', today, { lang: 'en' });
+  const named = calculateExamStatus('20 Dec 2026', today, { lang: 'en' });
+
+  assert.equal(iso.status, 'UPCOMING');
+  assert.equal(dmy.status, iso.status);
+  assert.equal(named.status, iso.status);
+  assert.equal(dmy.displayDate, iso.displayDate);
+  assert.equal(named.displayDate, iso.displayDate);
+});
