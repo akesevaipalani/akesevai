@@ -133,3 +133,21 @@ test('a multi-date exam schedule remains upcoming until its final listed date pa
   assert.equal(afterFinalDate.status, 'COMPLETED');
   assert.equal(afterFinalDate.isCompleted, true);
 });
+
+
+test('an unverified extension pauses Apply even while the original deadline is still active', () => {
+  const result = enrichNotificationWithDateStatus({
+    service: 'Synthetic unverified future extension',
+    openingDate: '01-12-2026',
+    closingDate: '31-12-2026',
+    extendedClosingDate: '15-01-2027',
+    isExtensionVerified: false,
+    applyLink: 'https://example.gov.in/apply'
+  }, today, { lang: 'en' });
+
+  assert.equal(result.appStatus.status, 'OPEN');
+  assert.equal(result.appStatus.hasUnverifiedExtension, true);
+  assert.equal(result.dateConsistency.requiresCtaBlock, true);
+  assert.equal(result.canShowApplyCta, false);
+  assert.equal(result.applyCtaState, 'NEEDS_REVIEW_DISABLED');
+});
