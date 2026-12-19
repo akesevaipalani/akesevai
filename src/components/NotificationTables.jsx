@@ -316,10 +316,32 @@ export default function NotificationTables({ forceAdmin, lang = 'ta' }) {
 
   const handleAddSubmit = async (e) => {
     e.preventDefault();
-    if (!formData.service.trim()) return;
+    if (!formData.service.trim()) {
+      alert(resolvedLang === 'en' ? 'Enter the notification title.' : 'அறிவிப்பு தலைப்பை உள்ளிடவும்.');
+      return;
+    }
 
     if (!adminValidation.isValid) {
       alert(adminValidation.errors.join('\n'));
+      return;
+    }
+
+    const officialSourceUrl = String(formData.detailsLink || '').trim();
+    const applicationUrl = String(formData.applyLink || '').trim();
+    if (!officialSourceUrl || !/^https:\/\//i.test(officialSourceUrl)) {
+      alert(resolvedLang === 'en'
+        ? 'Enter the HTTPS URL of the official notification/source. The record will not be published without it.'
+        : 'அதிகாரப்பூர்வ அறிவிப்பு / மூலத்தின் HTTPS இணைப்பை உள்ளிடவும். இது இல்லாமல் பதிவு வெளியிடப்படாது.');
+      return;
+    }
+    if (!formData.openingDate || !formData.closingDate) {
+      alert(resolvedLang === 'en'
+        ? 'Enter the official application opening and closing dates. Do not use estimated dates.'
+        : 'அதிகாரப்பூர்வ விண்ணப்ப தொடக்க மற்றும் கடைசி தேதிகளை உள்ளிடவும். ஊகத் தேதிகளைப் பயன்படுத்த வேண்டாம்.');
+      return;
+    }
+    if (applicationUrl && !/^https:\/\//i.test(applicationUrl)) {
+      alert(resolvedLang === 'en' ? 'Application URL must use HTTPS.' : 'விண்ணப்ப இணைப்பு HTTPS ஆக இருக்க வேண்டும்.');
       return;
     }
 
@@ -332,19 +354,21 @@ export default function NotificationTables({ forceAdmin, lang = 'ta' }) {
       qualification: formData.qualification || 'Any Graduation / Relevant Qualification',
       ageLimit: formData.ageLimit || 'As per official rules',
       posts: formData.posts || 'Multiple Vacancies',
-      openingDate: formData.openingDate || today.displayDate,
-      closingDate: formData.closingDate || '31-12-2026',
+      openingDate: formData.openingDate,
+      closingDate: formData.closingDate,
       examDate: formData.examDate || '',
       applicationFee: formData.applicationFee || 'Official Fee',
-      notificationDate: formData.openingDate || today.displayDate,
-      importantDetails: formData.importantDetails || 'Official Verified Government Exam Notification',
-      detailsLink: formData.detailsLink || 'https://www.india.gov.in/',
-      applyLink: formData.applyLink || 'https://www.india.gov.in/',
-      isVerified: true,
-      source: 'Verified Admin Entry',
+      notificationDate: today.displayDate,
+      importantDetails: formData.importantDetails || '',
+      detailsLink: officialSourceUrl,
+      applyLink: applicationUrl,
+      isVerified: false,
+      source: 'Admin Entry — Awaiting Official Verification',
       isNew: true,
-      ingestionStatus: 'published',
-      ingestionSource: 'manual_admin'
+      ingestionStatus: 'pending_review',
+      ingestionSource: 'manual_admin',
+      trustTier: 'review_required',
+      autoPublished: false
     };
 
     await saveNotificationCloud(notifPayload);
