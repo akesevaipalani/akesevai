@@ -114,8 +114,7 @@ jobs:
           node --input-type=module <<'NODE'
           import fs from 'node:fs';
           const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
-          pkg.name = 'akesevai-dependency-trial';
-          pkg.dependencies = { ...pkg.dependencies, mongoose: '9.13.6', firebase: '13.5.1' };
+                  pkg.dependencies = { ...pkg.dependencies, mongoose: '9.13.6', firebase: '13.5.1' };
           pkg.overrides = { ...(pkg.overrides || {}), '@grpc/grpc-js': '1.14.5', 'css-what': '8.1.0' };
           fs.writeFileSync('/tmp/akesevai-dependency-trial/package.json', JSON.stringify(pkg, null, 2));
           NODE
@@ -136,3 +135,14 @@ jobs:
           cd /tmp/akesevai-dependency-trial
           npm audit --json > trial-audit.json || true
           node -e "const r=require('./trial-audit.json'); console.log('ISOLATED TRIAL LOCKFILE AUDIT:', JSON.stringify(r.metadata?.vulnerabilities ?? {}, null, 2)); console.log(JSON.stringify(Object.entries(r.vulnerabilities||{}).map(([name,v])=>({name,severity:v.severity,via:v.via?.map(x=>typeof x==='string'?x:x.title),fixAvailable:v.fixAvailable})),null,2))"
+      - name: Print audited dependency files for branch synchronization
+        shell: bash
+        run: |
+          echo "AK_ESEVAI_PACKAGE_JSON_BASE64_BEGIN"
+          base64 -w0 /tmp/akesevai-dependency-trial/package.json
+          echo
+          echo "AK_ESEVAI_PACKAGE_JSON_BASE64_END"
+          echo "AK_ESEVAI_PACKAGE_LOCK_BASE64_BEGIN"
+          base64 -w0 /tmp/akesevai-dependency-trial/package-lock.json
+          echo
+          echo "AK_ESEVAI_PACKAGE_LOCK_BASE64_END"
