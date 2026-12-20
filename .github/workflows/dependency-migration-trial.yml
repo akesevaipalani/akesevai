@@ -121,6 +121,15 @@ jobs:
           NODE
           cd /tmp/akesevai-dependency-trial
           npm install --package-lock-only --ignore-scripts --no-audit
+      - name: Upload verified isolated dependency manifest and lockfile
+        uses: actions/upload-artifact@v4
+        with:
+          name: akesevai-dependency-trial-lockfile
+          path: |
+            /tmp/akesevai-dependency-trial/package.json
+            /tmp/akesevai-dependency-trial/package-lock.json
+          if-no-files-found: error
+          retention-days: 7
       - name: Audit isolated trial manifest and lockfile
         shell: bash
         run: |
