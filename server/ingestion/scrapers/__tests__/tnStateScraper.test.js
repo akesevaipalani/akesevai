@@ -27,6 +27,11 @@ test('parses TNPSC recruitment row and preserves application dates', () => {
   assert.equal(items[0].openingDate, '15-01-2027');
   assert.equal(items[0].closingDate, '14-02-2027');
   assert.equal(items[0].detailsLink, 'https://www.tnpsc.gov.in/files/notification-12-2027.pdf');
+  assert.equal(items[0].qualification, 'As per the official notification');
+  assert.equal(items[0].ageLimit, 'As per the official notification');
+  assert.equal(items[0].applicationFee, 'As per the official notification');
+  assert.equal(items[0].applyLink, '');
+  assert.equal(items[0].examDate, '');
 });
 
 test('does not mislabel a future application opening date as publication date', () => {
