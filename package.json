@@ -1,0 +1,39 @@
+{
+  "name": "akesevai-customer-portal",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "start": "node --max-old-space-size=4096 server.js",
+    "server": "node --max-old-space-size=4096 server.js",
+    "build": "vite build",
+    "preview": "vite preview",
+    "predeploy": "npm run build",
+    "deploy": "gh-pages -d dist",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "@vitejs/plugin-react": "latest",
+    "cheerio": "^1.2.0",
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "firebase": "13.5.1",
+    "jspdf": "^4.2.1",
+    "lucide-react": "latest",
+    "mongoose": "9.13.6",
+    "pdf-lib": "^1.17.1",
+    "pdfjs-dist": "^6.5.438",
+    "react": "latest",
+    "react-dom": "latest",
+    "vite": "latest"
+  },
+  "devDependencies": {
+    "gh-pages": "^6.3.0"
+  },
+  "overrides": {
+    "@grpc/grpc-js": "1.14.5",
+    "css-what": "8.1.0"
+  }
+}
