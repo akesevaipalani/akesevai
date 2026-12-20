@@ -1536,7 +1536,7 @@ const inFlightSmsLocks = new Map(); // cleanPhone -> Promise<responsePayload>
 const recentDispatches = new Map(); // cleanPhone -> { timestamp, responsePayload, otpHash }
 
 // Clean up recentDispatches periodically (every 5 minutes)
-setInterval(() => {
+const recentDispatchCleanupTimer = setInterval(() => {
   const now = Date.now();
   for (const [phone, data] of recentDispatches.entries()) {
     if (now - data.timestamp > 10 * 60 * 1000) {
@@ -1544,6 +1544,8 @@ setInterval(() => {
     }
   }
 }, 5 * 60 * 1000);
+// Do not keep one-off test processes alive; the timer remains active in the server.
+recentDispatchCleanupTimer.unref?.();
 
 // Real SMS Gateway Dispatcher (Guaranteed Single Execution)
 async function dispatchSmsOtp(phone, otp, purpose = 'verification') {
