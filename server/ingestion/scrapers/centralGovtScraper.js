@@ -4,6 +4,55 @@ import { safeFetchHtml } from '../fetchHelper.js';
 import { toKolkataIsoDate } from '../../../src/utils/notificationDateHelper.js';
 
 /**
+ * Parse only UPSC recruitment/examination notices. Result, admit-card and
+ * administrative updates are deliberately excluded from the job feed.
+ */
+export function parseUpscNotificationsHtml(html, url, sourceKey = 'upsc_active') {
+  const $ = cheerio.load(html || '');
+  const items = [];
+  const seenTitles = new Set();
+  const recruitmentTerms = /\b(recruitment|vacanc(?:y|ies)|advertisement|notification|application|civil services|nda|cds|capf|engineering services|combined medical services|geologist|forest service|economic service|statistical service|combined defence services|national defence academy)\b/i;
+  const nonRecruitmentTerms = /\b(result|marks|score card|admit card|e-?summon|interview schedule|answer key|cut.?off|annual calendar|tender|press release|seniority|promotion|deputation|appointment)\b/i;
+
+  $('.views-row').each((_, row) => {
+    const anchor = $(row).find('a').first();
+    const rawTitle = $(row).text().replace(/\\s+/g, ' ').trim();
+    const href = anchor.attr('href') || '';
+    if (!rawTitle || !href || !recruitmentTerms.test(rawTitle) || nonRecruitmentTerms.test(rawTitle)) return;
+    if (seenTitles.has(rawTitle)) return;
+    seenTitles.add(rawTitle);
+
+    let detailsLink;
+    try {
+      detailsLink = new URL(href, url || 'https://upsc.gov.in/').toString();
+    } catch {
+      return;
+    }
+
+    items.push({
+      sourceKey,
+      category: 'upsc',
+      organization: 'Union Public Service Commission (UPSC)',
+      service: rawTitle,
+      postName: rawTitle,
+      notificationNo: '',
+      openingDate: '',
+      closingDate: '',
+      examDate: '',
+      qualification: 'As per the official notification',
+      ageLimit: 'As per the official notification',
+      applicationFee: 'As per the official notification',
+      detailsLink,
+      applyLink: '',
+      source: 'Official UPSC Examination Portal (upsc.gov.in)',
+      sourceUrl: url
+    });
+  });
+
+  return items.slice(0, 8);
+}
+
+/**
  * Scrapes UPSC Active Examinations & Notices
  */
 export async function scrapeUpscNotifications(sourceConfig) {
@@ -13,50 +62,11 @@ export async function scrapeUpscNotifications(sourceConfig) {
     return { success: false, source: sourceConfig.key, error: res.error, items: [] };
   }
 
-  const $ = cheerio.load(res.html);
-  const items = [];
-  const seenTitles = new Set();
-
-  $('.views-row').each((_, row) => {
-    const a = $(row).find('a').first();
-    const rawTitle = $(row).text().replace(/\s+/g, ' ').trim();
-    let href = a.attr('href') || '';
-    if (!rawTitle || !href) return;
-
-    const lower = rawTitle.toLowerCase();
-    // Exclude final marks, archived lists if not an active notice/exam
-    if (lower.startsWith('final result:') || lower.includes('marks of recommended candidates')) {
-      return;
-    }
-
-    if (seenTitles.has(rawTitle)) return;
-    seenTitles.add(rawTitle);
-
-    let absLink = href.startsWith('http')
-      ? href
-      : `https://upsc.gov.in/${href.startsWith('/') ? href.slice(1) : href}`;
-
-    items.push({
-      sourceKey: 'upsc_active',
-      category: 'upsc',
-      organization: 'Union Public Service Commission (UPSC)',
-      service: rawTitle,
-      postName: rawTitle.replace(/^(Notice:|Written Result:|Interview Schedule:)\s*/i, '').trim(),
-      notificationNo: '',
-      openingDate: '',
-      closingDate: '',
-      examDate: '',
-      qualification: 'As per the official notification',
-      ageLimit: 'As per the official notification',
-      applicationFee: 'As per the official notification',
-      detailsLink: absLink,
-      applyLink: '',
-      source: 'Official UPSC Examination Portal (upsc.gov.in)',
-      sourceUrl: url
-    });
-  });
-
-  return { success: true, source: sourceConfig.key, items: items.slice(0, 8) };
+  return {
+    success: true,
+    source: sourceConfig.key,
+    items: parseUpscNotificationsHtml(res.html, url, sourceConfig.key)
+  };
 }
 
 /**
