@@ -35,12 +35,12 @@ export function parseTnpscNotificationsHtml(html, url, sourceKey = 'tnpsc') {
         notificationNo: notifNo || '',
         openingDate: openingDate || '',
         closingDate: closingDate || '',
-        examDate: 'Announced Soon',
-        qualification: 'SSLC / HSC / Degree as per official rules',
-        ageLimit: '18 - 32 Years (Relaxations Applicable)',
-        applicationFee: '₹100 (One Time Registration ₹150)',
+        examDate: '',
+        qualification: 'As per the official notification',
+        ageLimit: 'As per the official notification',
+        applicationFee: 'As per the official notification',
         detailsLink: link || url,
-        applyLink: 'https://apply.tnpscexams.in/',
+        applyLink: '',
         source: 'Official TNPSC Portal (tnpsc.gov.in)',
         sourceUrl: url
       });
@@ -146,10 +146,10 @@ export function parseTrbNotificationsHtml(html, url) {
         organization: 'Teachers Recruitment Board (TRB Tamil Nadu)',
         service, postName: service, notificationNo: notifNo || '',
         openingDate: openingDate || '', closingDate: closingDate || '',
-        examDate: examDate || 'Announced Soon',
-        qualification: 'B.Ed / D.T.Ed / Post Graduation / NET / SLET',
-        ageLimit: 'Up to 50 Years', applicationFee: '₹500 (SC/ST ₹250)',
-        detailsLink: link || url, applyLink: link || url,
+        examDate: examDate || '',
+        qualification: 'As per the official notification',
+        ageLimit: 'As per the official notification', applicationFee: 'As per the official notification',
+        detailsLink: link || url, applyLink: '',
         source: 'Official TRB Portal', sourceUrl: url
       });
     }
@@ -193,11 +193,11 @@ export function parseMrbNotificationsHtml(html, url) {
         organization: 'Medical Services Recruitment Board (MRB Tamil Nadu)',
         service: `MRB ${notifNo}: ${postName}`, postName: `MRB ${postName}`,
         notificationNo: notifNo, openingDate: '', closingDate: '',
-        examDate: 'Announced Soon',
-        qualification: 'MBBS / BDS / Diploma in Pharmacy / B.Sc Nursing (as per post)',
-        ageLimit: '18 - 35 Years (Relaxations as per Rules)',
-        applicationFee: '₹1000 (SC/ST/SCA/DAP ₹500)',
-        detailsLink: link || url, applyLink: url,
+        examDate: '',
+        qualification: 'As per the official notification',
+        ageLimit: 'As per the official notification',
+        applicationFee: 'As per the official notification',
+        detailsLink: link || url, applyLink: '',
         source: 'Official MRB Portal (mrb.tn.gov.in)', sourceUrl: url
       });
     }
