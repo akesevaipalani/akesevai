@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - test/dependency-migration-mongoose9-20261219
+      - fix/tnpsc-publication-date-and-scraper-tests-20261220
   pull_request:
     branches:
       - test/dependency-migration-mongoose9-20261219
