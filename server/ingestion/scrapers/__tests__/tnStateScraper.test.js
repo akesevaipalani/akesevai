@@ -9,7 +9,7 @@ const fixture = `
   <tr>
     <td>1</td>
     <td>12/2027</td>
-    <td><a href="/files/notification-12-2027.pdf">Combined Civil Services Examination</a></td>
+    <td><a href="/files/notification-12-2027.pdf">Combined   Civil Services\n      Examination</a></td>
     <td>15-01-2027</td>
     <td>14-02-2027</td>
     <td><a href="/files/notification-12-2027.pdf">PDF</a></td>
@@ -23,6 +23,7 @@ test('parses TNPSC recruitment row and preserves application dates', () => {
   const items = parseTnpscNotificationsHtml(fixture, sourceUrl);
   assert.equal(items.length, 1);
   assert.equal(items[0].notificationNo, '12/2027');
+  assert.equal(items[0].service, 'Combined Civil Services Examination');
   assert.equal(items[0].openingDate, '15-01-2027');
   assert.equal(items[0].closingDate, '14-02-2027');
   assert.equal(items[0].detailsLink, 'https://www.tnpsc.gov.in/files/notification-12-2027.pdf');
