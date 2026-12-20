@@ -2,6 +2,16 @@
 import * as cheerio from 'cheerio';
 import { safeFetchHtml } from '../fetchHelper.js';
 
+const nonRecruitmentNotice = /\\b(result|merit list|shortlist|selected candidates|selection list|admit card|call letter|answer key|cut.?off|marks|score card|document verification|medical examination|interview schedule|tender|press release|corrigendum|seniority|promotion)\\b/i;
+
+function toAbsoluteUrl(href, baseUrl) {
+  try {
+    return new URL(href, baseUrl).toString();
+  } catch {
+    return '';
+  }
+}
+
 /**
  * Scrapes Indian Army / Defence Notifications (with CAPTCHA detection)
  */
@@ -39,7 +49,7 @@ export async function scrapeIndianArmyNotifications(sourceConfig) {
   $('a').each((_, a) => {
     const text = $(a).text().trim().replace(/\s+/g, ' ');
     const href = $(a).attr('href');
-    if (!href || !text || text.length < 8) return;
+    if (!href || !text || text.length < 8 || nonRecruitmentNotice.test(text)) return;
 
     const lower = text.toLowerCase();
     if (
@@ -49,7 +59,7 @@ export async function scrapeIndianArmyNotifications(sourceConfig) {
       lower.includes('soldier') ||
       lower.includes('recruitment')
     ) {
-      let absLink = href.startsWith('http') ? href : new URL(href, url).toString();
+      let absLink = toAbsoluteUrl(href, url);\n      if (!absLink) return;
       items.push({
         sourceKey: 'indian_army',
         category: 'police_defence',
@@ -91,7 +101,7 @@ export async function scrapeIndianNavyNotifications(sourceConfig) {
   $('a').each((_, a) => {
     const text = $(a).text().trim().replace(/\s+/g, ' ');
     const href = $(a).attr('href') || '';
-    if (!href || href === '#' || href.startsWith('javascript') || text.length < 10) return;
+    if (!href || href === '#' || href.startsWith('javascript') || text.length < 10 || nonRecruitmentNotice.test(text)) return;
 
     const lower = text.toLowerCase();
     const isNavyRecruit =
@@ -105,7 +115,7 @@ export async function scrapeIndianNavyNotifications(sourceConfig) {
 
     if (isNavyRecruit && !seenHeadings.has(text)) {
       seenHeadings.add(text);
-      let absLink = href.startsWith('http') ? href : new URL(href, url).toString();
+      let absLink = toAbsoluteUrl(href, url);\n      if (!absLink) return;
       items.push({
         sourceKey: 'indian_navy',
         category: 'police_defence',
@@ -154,12 +164,12 @@ export async function scrapeIndianAirforceNotifications(sourceConfig) {
     if (
       href &&
       text &&
-      (text.toLowerCase().includes('agniveervayu') ||
+      !nonRecruitmentNotice.test(text) &&\n      (text.toLowerCase().includes('agniveervayu') ||
         text.toLowerCase().includes('intake') ||
         text.toLowerCase().includes('recruitment') ||
         text.toLowerCase().includes('notification'))
     ) {
-      let absLink = href.startsWith('http') ? href : new URL(href, url).toString();
+      let absLink = toAbsoluteUrl(href, url);\n      if (!absLink) return;
       items.push({
         sourceKey: 'indian_airforce',
         category: 'police_defence',
@@ -214,7 +224,7 @@ export async function scrapeCtetNotifications(sourceConfig) {
       if (seenTitles.has(text)) return;
       seenTitles.add(text);
 
-      let absLink = href.startsWith('http') ? href : new URL(href, url).toString();
+      let absLink = toAbsoluteUrl(href, url);\n      if (!absLink) return;
       items.push({
         sourceKey: 'ctet_cbse',
         category: 'teaching',
@@ -272,7 +282,7 @@ export async function scrapeKvsNotifications(sourceConfig) {
           service: title,
           postName: title,
           notificationNo: '',
-          openingDate: publishDate || '',
+          openingDate: '',\n          sourcePublishedAt: publishDate || '',
           closingDate: '',
           examDate: '',
           qualification: 'As per the official notification',
