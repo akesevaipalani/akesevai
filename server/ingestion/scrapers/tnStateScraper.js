@@ -3,60 +3,63 @@ import * as cheerio from 'cheerio';
 import { safeFetchHtml } from '../fetchHelper.js';
 
 /**
- * Scrapes TNPSC Official Notification Table
+ * Pure TNPSC HTML parser, exported for deterministic fixture tests.
+ * Application opening date is not the official publication date.
  */
-export async function scrapeTnpscNotifications(sourceConfig) {
-  const url = sourceConfig.url;
-  const res = await safeFetchHtml(url);
-  if (!res.ok) {
-    return { success: false, source: sourceConfig.key, error: res.error, items: [] };
-  }
-
-  const $ = cheerio.load(res.html);
+export function parseTnpscNotificationsHtml(html, url, sourceKey = 'tnpsc') {
+  const $ = cheerio.load(html);
   const items = [];
 
-  // Table structure parsing (Standard TNPSC Notification.aspx)
   $('table tr').each((i, row) => {
     if (i === 0) return;
     const cols = $(row).find('td');
-    if (cols.length >= 5) {
-      const notifNo = $(cols[1]).text().trim();
-      const serviceEl = $(cols[2]);
-      const rawService = serviceEl.clone().children().remove().end().text().trim() || serviceEl.text().trim();
-      const cleanService = rawService.replace(/APPLY ONLINE|Download Hall Ticket|ADDENDUM_[0-9A-Z]+/gi, '').replace(/\s+/g, ' ').trim();
-      const openingDate = $(cols[3]).text().trim();
-      const closingDate = $(cols[4]).text().trim();
+    if (cols.length < 5) return;
 
-      let link = serviceEl.find('a').attr('href') || $(cols[1]).find('a').attr('href') || $(cols[cols.length - 1]).find('a').attr('href') || '';
-      if (link && !link.startsWith('http')) {
-        link = new URL(link, url).toString();
-      }
+    const notifNo = $(cols[1]).text().trim();
+    const serviceEl = $(cols[2]);
+    const rawService = serviceEl.clone().children().remove().end().text().trim() || serviceEl.text().trim();
+    const cleanService = rawService.replace(/APPLY ONLINE|Download Hall Ticket|ADDENDUM_[0-9A-Z]+/gi, '').replace(/\\s+/g, ' ').trim();
+    const openingDate = $(cols[3]).text().trim();
+    const closingDate = $(cols[4]).text().trim();
 
-      if (cleanService && cleanService.length > 3) {
-        items.push({
-          sourceKey: 'tnpsc',
-          category: 'tnpsc',
-          organization: 'Tamil Nadu Public Service Commission (TNPSC)',
-          service: cleanService,
-          postName: cleanService,
-          notificationNo: notifNo || '',
-          openingDate: openingDate || '',
-          closingDate: closingDate || '',
-          examDate: 'Announced Soon',
-          qualification: 'SSLC / HSC / Degree as per official rules',
-          ageLimit: '18 - 32 Years (Relaxations Applicable)',
-          applicationFee: '₹100 (One Time Registration ₹150)',
-          detailsLink: link || url,
-          applyLink: 'https://apply.tnpscexams.in/',
-          source: 'Official TNPSC Portal (tnpsc.gov.in)',
-          sourceUrl: url,
-          sourcePublishedAt: openingDate || ''
-        });
-      }
+    let link = serviceEl.find('a').attr('href') || $(cols[1]).find('a').attr('href') || $(cols[cols.length - 1]).find('a').attr('href') || '';
+    if (link && !link.startsWith('http')) link = new URL(link, url).toString();
+
+    if (cleanService && cleanService.length > 3) {
+      items.push({
+        sourceKey,
+        category: 'tnpsc',
+        organization: 'Tamil Nadu Public Service Commission (TNPSC)',
+        service: cleanService,
+        postName: cleanService,
+        notificationNo: notifNo || '',
+        openingDate: openingDate || '',
+        closingDate: closingDate || '',
+        examDate: 'Announced Soon',
+        qualification: 'SSLC / HSC / Degree as per official rules',
+        ageLimit: '18 - 32 Years (Relaxations Applicable)',
+        applicationFee: '₹100 (One Time Registration ₹150)',
+        detailsLink: link || url,
+        applyLink: 'https://apply.tnpscexams.in/',
+        source: 'Official TNPSC Portal (tnpsc.gov.in)',
+        sourceUrl: url
+      });
     }
   });
 
-  return { success: true, source: sourceConfig.key, items: items.slice(0, 8) };
+  return items.slice(0, 8);
+}
+
+export async function scrapeTnpscNotifications(sourceConfig) {
+  const url = sourceConfig.url;
+  const res = await safeFetchHtml(url);
+  if (!res.ok) return { success: false, source: sourceConfig.key, error: res.error, items: [] };
+
+  return {
+    success: true,
+    source: sourceConfig.key,
+    items: parseTnpscNotificationsHtml(res.html, url, sourceConfig.key)
+  };
 }
 
 /**
