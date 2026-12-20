@@ -151,9 +151,12 @@ export async function scrapeRrbNotifications(sourceConfig) {
   $('a').each((_, a) => {
     const rawText = $(a).text().trim().replace(/\s+/g, ' ');
     const href = $(a).attr('href') || '';
-    if (!href || seenLinks.has(href)) return;
+    if (!href || seenLinks.has(href) || rawText.length < 6) return;
 
-    // Filter for CEN Notifications, Indicative Notices, or Application announcements
+    // Exclude RRB outcomes and administrative notices from the recruitment feed.
+    const nonRecruitmentText = /\b(result|panel|answer.?key|admit.?card|e.?call.?letter|cut.?off|score.?card|marks|document verification|medical examination|appointment|tender)\b/i;
+    if (nonRecruitmentText.test(rawText)) return;
+
     const isCenLink = href.includes('cenum=');
     const isRecruitmentCat =
       href.includes('category=Notification') ||
@@ -228,14 +231,22 @@ export async function scrapeIndiaPostNotifications(sourceConfig) {
     if (!href || href === '#' || href === 'javascript:void(0)' || seenHrefs.has(href)) return;
 
     const lower = text.toLowerCase();
-    if (
+    // "Special drive" alone is too broad and may refer to unrelated notices.
+    const recruitmentNotice =
       lower.includes('descriptive notification') ||
       lower.includes('gds online engagement') ||
-      lower.includes('gramin dak sevak') ||
-      lower.includes('special drive')
-    ) {
-      seenHrefs.add(href);
-      let absLink = href.startsWith('http') ? href : new URL(href, url).toString();
+      lower.includes('gramin dak sevak');
+    const nonRecruitmentNotice = /\b(result|merit list|shortlist|selection list|document verification|engagement status|schedule|corrigendum|answer key|admit card|press release|tender|transfer|promotion)\b/i.test(lower);
+    if (!recruitmentNotice || nonRecruitmentNotice) return;
+
+    let absLink;
+    try {
+      absLink = new URL(href, url).toString();
+    } catch {
+      return;
+    }
+    if (seenHrefs.has(absLink)) return;
+    seenHrefs.add(absLink);
       items.push({
         sourceKey: 'india_post_gds',
         category: 'psu',
