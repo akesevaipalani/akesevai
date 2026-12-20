@@ -2,8 +2,6 @@ name: AK E-Sevai CI
 
 on:
   pull_request:
-    branches:
-      - staging/rc-seo03
   push:
     branches:
       - staging/rc-seo03
