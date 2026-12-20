@@ -1842,12 +1842,8 @@ const isAdminAuthorized = (req) => {
     return true;
   }
 
-  // 2. Server Master Token (for automated server-to-server operations if configured)
-  const masterSecret = process.env.ADMIN_MASTER_TOKEN;
-  if (masterSecret && clean === masterSecret) {
-    return true;
-  }
-
+  // Server-to-server jobs must use their dedicated scoped secret and endpoint.
+  // A master secret is not accepted as a general Admin API credential.
   return false;
 };
 
@@ -2069,8 +2065,7 @@ function sanitizeCustomerForResponse(customer) {
 const resolveAuthContext = (req, adminTokensSet = activeAdminTokensSet) => {
   const rawAdminHeader = req.headers['x-admin-token'] || req.headers['authorization'];
   const cleanAdmin = rawAdminHeader ? String(rawAdminHeader).replace(/^Bearer\s+/i, '').trim() : '';
-  const masterSecret = process.env.ADMIN_MASTER_TOKEN;
-  const isAdmin = Boolean(cleanAdmin && ((adminTokensSet.has(cleanAdmin) && isAdminSessionTokenValid(cleanAdmin)) || (masterSecret && cleanAdmin === masterSecret)));
+  const isAdmin = Boolean(cleanAdmin && adminTokensSet.has(cleanAdmin) && isAdminSessionTokenValid(cleanAdmin));
 
   // Verify Customer Token Cryptographically (DO NOT TRUST RAW CLIENT PHONE HEADERS)
   const customerToken = req.headers['x-customer-token'] || req.headers['x-auth-token'];
