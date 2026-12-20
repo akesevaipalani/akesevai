@@ -16,6 +16,7 @@ permissions:
 jobs:
   migration-trial:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     services:
       mongodb:
         image: mongo:7
