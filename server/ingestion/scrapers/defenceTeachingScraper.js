@@ -2,7 +2,9 @@
 import * as cheerio from 'cheerio';
 import { safeFetchHtml } from '../fetchHelper.js';
 
-export function isDefenceNonRecruitmentNotice(text) {\n  return /\\b(result|merit list|shortlist|selected candidates|selection list|admit card|call letter|answer key|cut.?off|marks|score card|document verification|medical examination|interview schedule|tender|press release|corrigendum|seniority|promotion)\\b/i.test(String(text || ''));\n}
+export function isDefenceNonRecruitmentNotice(text) {
+  return /\b(result|merit list|shortlist|selected candidates|selection list|admit card|call letter|answer key|cut.?off|marks|score card|document verification|medical examination|interview schedule|tender|press release|corrigendum|seniority|promotion)\b/i.test(String(text || ''));
+}
 
 function toAbsoluteUrl(href, baseUrl) {
   try {
