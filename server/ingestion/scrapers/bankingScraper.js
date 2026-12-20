@@ -51,7 +51,7 @@ export async function scrapeIbpsNotifications(sourceConfig) {
         ageLimit: 'As per the official notification',
         applicationFee: 'As per the official notification',
         detailsLink: absLink,
-        applyLink: absLink,
+        applyLink: '',
         source: 'Official IBPS Examination Portal (ibps.in)',
         sourceUrl: url
       });
@@ -135,7 +135,6 @@ export async function scrapeSbiNotifications(sourceConfig) {
     });
 
     if (!detailsLink) detailsLink = applyLink || url;
-    if (!applyLink) applyLink = detailsLink;
 
     items.push({
       sourceKey: 'sbi_careers',
@@ -208,7 +207,7 @@ export async function scrapeRbiNotifications(sourceConfig) {
           ageLimit: 'As per the official notification',
           applicationFee: 'As per the official notification',
           detailsLink: link || url,
-          applyLink: link || url,
+          applyLink: '',
           source: 'Official RBI Portal',
           sourceUrl: url
         });
