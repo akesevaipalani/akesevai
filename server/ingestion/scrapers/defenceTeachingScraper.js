@@ -2,7 +2,7 @@
 import * as cheerio from 'cheerio';
 import { safeFetchHtml } from '../fetchHelper.js';
 
-const nonRecruitmentNotice = /\\b(result|merit list|shortlist|selected candidates|selection list|admit card|call letter|answer key|cut.?off|marks|score card|document verification|medical examination|interview schedule|tender|press release|corrigendum|seniority|promotion)\\b/i;
+const nonRecruitmentNotice = /\b(result|merit list|shortlist|selected candidates|selection list|admit card|call letter|answer key|cut.?off|marks|score card|document verification|medical examination|interview schedule|tender|press release|corrigendum|seniority|promotion)\b/i;
 
 function toAbsoluteUrl(href, baseUrl) {
   try {
