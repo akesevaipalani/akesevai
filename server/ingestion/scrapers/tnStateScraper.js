@@ -18,7 +18,7 @@ export function parseTnpscNotificationsHtml(html, url, sourceKey = 'tnpsc') {
     const notifNo = $(cols[1]).text().trim();
     const serviceEl = $(cols[2]);
     const rawService = serviceEl.clone().children().remove().end().text().trim() || serviceEl.text().trim();
-    const cleanService = rawService.replace(/APPLY ONLINE|Download Hall Ticket|ADDENDUM_[0-9A-Z]+/gi, '').replace(/\\s+/g, ' ').trim();
+    const cleanService = rawService.replace(/APPLY ONLINE|Download Hall Ticket|ADDENDUM_[0-9A-Z]+/gi, '').replace(/\s+/g, ' ').trim();
     const openingDate = $(cols[3]).text().trim();
     const closingDate = $(cols[4]).text().trim();
 
