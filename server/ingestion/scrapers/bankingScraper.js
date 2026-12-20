@@ -31,7 +31,7 @@ export async function scrapeIbpsNotifications(sourceConfig) {
       lower.includes('recruitment');
 
     // Exclude results, scores, marks
-    const isPastResult = /\b(result|score.?card|scores of|marks obtained|candidature cancelled|admit card|call letter|answer key|cut.?off|shortlist|selected candidates|document verification|interview schedule|wait.?list|corrigendum|tender|press release|archive)\b/i.test(lower);
+    const isPastResult = isBankingNonRecruitmentNotice(lower);
 
     if (isRecruitment && !isPastResult && !seenTitles.has(text)) {
       seenTitles.add(text);
