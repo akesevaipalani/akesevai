@@ -1741,6 +1741,21 @@ const sanitizeInput = (str) => {
 
 // --- ADMIN AUTHENTICATION, CRYPTOGRAPHIC HASHING & SESSION ENGINE ---
 const activeAdminTokensSet = new Set();
+const ADMIN_SESSION_TTL_MS = 8 * 60 * 60 * 1000;
+
+function createAdminSessionToken(now = Date.now()) {
+  return `admin_sess_${now}_${crypto.randomBytes(32).toString('hex')}`;
+}
+
+function isAdminSessionTokenValid(token, now = Date.now()) {
+  if (typeof token !== 'string') return false;
+  const match = token.match(/^admin_sess_(\d{13})_([a-f0-9]{64})$/);
+  if (!match) return false; // Legacy tokens without a verifiable issue time are rejected.
+  const issuedAt = Number(match[1]);
+  const age = now - issuedAt;
+  return Number.isSafeInteger(issuedAt) && age >= 0 && age < ADMIN_SESSION_TTL_MS;
+}
+
 const HASH_ITERATIONS = 100000;
 const HASH_KEYLEN = 64;
 const HASH_DIGEST = 'sha512';
@@ -1809,7 +1824,7 @@ async function initializeAdminAuth() {
     // Populate in-memory active tokens
     activeAdminTokensSet.clear();
     (adminRecord.activeSessionTokens || []).forEach((t) => {
-      if (t && typeof t === 'string') activeAdminTokensSet.add(t);
+      if (isAdminSessionTokenValid(t)) activeAdminTokensSet.add(t);
     });
   } catch (err) {
     console.error('Admin Auth init error:', err.message);
@@ -1823,7 +1838,7 @@ const isAdminAuthorized = (req) => {
   if (!clean) return false;
 
   // 1. Dynamic In-Memory / DB Active Session Token check
-  if (activeAdminTokensSet.has(clean)) {
+  if (activeAdminTokensSet.has(clean) && isAdminSessionTokenValid(clean)) {
     return true;
   }
 
@@ -2055,7 +2070,7 @@ const resolveAuthContext = (req, adminTokensSet = activeAdminTokensSet) => {
   const rawAdminHeader = req.headers['x-admin-token'] || req.headers['authorization'];
   const cleanAdmin = rawAdminHeader ? String(rawAdminHeader).replace(/^Bearer\s+/i, '').trim() : '';
   const masterSecret = process.env.ADMIN_MASTER_TOKEN;
-  const isAdmin = Boolean(cleanAdmin && (adminTokensSet.has(cleanAdmin) || (masterSecret && cleanAdmin === masterSecret)));
+  const isAdmin = Boolean(cleanAdmin && ((adminTokensSet.has(cleanAdmin) && isAdminSessionTokenValid(cleanAdmin)) || (masterSecret && cleanAdmin === masterSecret)));
 
   // Verify Customer Token Cryptographically (DO NOT TRUST RAW CLIENT PHONE HEADERS)
   const customerToken = req.headers['x-customer-token'] || req.headers['x-auth-token'];
@@ -2095,7 +2110,7 @@ async function resolveAuthContextAsync(req, AdminAuthModel = AdminAuth, adminTok
   if (cleanAdmin && AdminAuthModel && typeof AdminAuthModel.findOne === 'function') {
     try {
       const adminRecord = await AdminAuthModel.findOne({ username: 'admin' }).lean();
-      if (adminRecord && Array.isArray(adminRecord.activeSessionTokens) && adminRecord.activeSessionTokens.includes(cleanAdmin)) {
+      if (adminRecord && Array.isArray(adminRecord.activeSessionTokens) && adminRecord.activeSessionTokens.includes(cleanAdmin) && isAdminSessionTokenValid(cleanAdmin)) {
         adminTokensSet.add(cleanAdmin);
         return {
           ...auth,
@@ -2442,7 +2457,7 @@ app.post('/api/admin/login', adminAuthLimiter, async (req, res) => {
     }
 
     // Generate secure dynamic session token
-    const sessionToken = `admin_sess_${crypto.randomBytes(32).toString('hex')}`;
+    const sessionToken = createAdminSessionToken();
 
     // Keep up to 5 concurrent active admin sessions
     const updatedTokens = [...(adminRecord.activeSessionTokens || []).slice(-4), sessionToken];
@@ -2516,7 +2531,7 @@ app.post('/api/admin/change-password', adminAuthLimiter, async (req, res) => {
 
     // 4. Invalidate all previous session tokens and issue new session token
     activeAdminTokensSet.clear();
-    const newSessionToken = `admin_sess_${crypto.randomBytes(32).toString('hex')}`;
+    const newSessionToken = createAdminSessionToken();
     activeAdminTokensSet.add(newSessionToken);
 
     adminRecord.passwordSalt = newSalt;
@@ -5043,6 +5058,9 @@ export {
   mergeCustomerDocumentsOnSave,
   isCanonicalDocumentId,
   isSafeHttpsUrl,
-  activeAdminTokensSet
+  activeAdminTokensSet,
+  createAdminSessionToken,
+  isAdminSessionTokenValid,
+  ADMIN_SESSION_TTL_MS
 };
 
