@@ -31,3 +31,16 @@ test('admin session tokens with future issue time or malformed signature are rej
   assert.equal(isAdminSessionTokenValid(createAdminSessionToken(now + 1000), now), false);
   assert.equal(isAdminSessionTokenValid(`admin_sess_${now}_not-a-signature`, now), false);
 });
+
+
+test('ADMIN_MASTER_TOKEN is not accepted as a general Admin API credential', async () => {
+  const { isAdminAuthorized, resolveAuthContext } = await import('../../../../server.js');
+  const masterToken = 'test-only-master-secret';
+  process.env.ADMIN_MASTER_TOKEN = masterToken;
+  const req = { headers: { 'x-admin-token': masterToken } };
+
+  assert.equal(isAdminAuthorized(req), false);
+  assert.equal(resolveAuthContext(req).isAdmin, false);
+
+  delete process.env.ADMIN_MASTER_TOKEN;
+});
