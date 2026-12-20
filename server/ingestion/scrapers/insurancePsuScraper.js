@@ -51,7 +51,7 @@ export async function scrapeLicNotifications(sourceConfig) {
         ageLimit: 'As per the official notification',
         applicationFee: 'As per the official notification',
         detailsLink: absLink,
-        applyLink: absLink,
+        applyLink: '' ,
         source: 'Official LIC India Careers Portal (licindia.in)',
         sourceUrl: url
       });
@@ -170,7 +170,7 @@ export async function scrapeBelNotifications(sourceConfig) {
       ageLimit: 'As per the official notification',
       applicationFee: 'As per the official notification',
       detailsLink: pdfLink || applyLink || url,
-      applyLink: applyLink || pdfLink || url,
+      applyLink, 
       source: 'Official BEL Careers Portal (bel-india.in)',
       sourceUrl: url
     });
