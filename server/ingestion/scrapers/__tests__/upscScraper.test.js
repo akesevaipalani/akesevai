@@ -37,3 +37,10 @@ test('UPSC parser deduplicates repeated titles and ignores rows without links', 
   assert.equal(items.length, 1);
   assert.equal(items[0].detailsLink, 'https://upsc.gov.in/notice-a');
 });
+
+test('UPSC parser normalizes multiline and repeated whitespace in titles', () => {
+  const html = '<div class="views-row"><a href="/notice-space">Civil Services\\n     Examination   Notification</a></div>';
+  const items = parseUpscNotificationsHtml(html, baseUrl);
+  assert.equal(items.length, 1);
+  assert.equal(items[0].service, 'Civil Services Examination Notification');
+});
