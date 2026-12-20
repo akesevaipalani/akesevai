@@ -179,12 +179,14 @@ const createRateLimiter = ({ windowMs = 60 * 1000, max = 100, message = 'Too man
 };
 
 // Periodic Rate Limit Cleanup (every 10 minutes)
-setInterval(() => {
+const rateLimitCleanupTimer = setInterval(() => {
   const now = Date.now();
   for (const [k, v] of rateLimitStore.entries()) {
     if (now > v.resetAt) rateLimitStore.delete(k);
   }
 }, 10 * 60 * 1000);
+// Keep the cleanup active while the server runs, but do not keep test processes alive.
+rateLimitCleanupTimer.unref?.();
 
 // Specific Rate Limiters
 const otpSendLimiter = createRateLimiter({ windowMs: 5 * 60 * 1000, max: 8, message: 'Too many OTP requests. Please wait a few minutes before trying again.' });
