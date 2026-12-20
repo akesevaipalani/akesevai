@@ -25,6 +25,8 @@ jobs:
           cache: npm
       - name: Install locked dependencies
         run: npm ci
+      - name: Run automated regression tests
+        run: npm test
       - name: Check server JavaScript syntax
         run: node --check server.js
       - name: Build frontend
