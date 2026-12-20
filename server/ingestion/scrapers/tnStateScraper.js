@@ -63,55 +63,65 @@ export async function scrapeTnpscNotifications(sourceConfig) {
 }
 
 /**
- * Scrapes TNUSRB Official Recruitment Portal
+ * Pure TNUSRB recruitment-link parser. It intentionally does not invent
+ * application dates, eligibility, fees, or an application URL from a notice PDF.
  */
+export function parseTnusrbNotificationsHtml(html, url) {
+  const $ = cheerio.load(html);
+  const items = [];
+  const seen = new Set();
+  const positive = /\b(recruitment|joint recruitment|common recruitment|sub[- ]?inspector|constable|police|grade[- ]?ii|fireman|jail warder|band|technical staff)\b/i;
+  const excluded = /\b(result|rank list|selection list|provisional selection|answer key|hall ticket|admit card|certificate verification|cut.?off|tender|quotation|seniority|promotion|departmental test|press release|news)\b/i;
+
+  $('a').each((_, a) => {
+    const label = $(a).text().replace(/\s+/g, ' ').trim();
+    const href = ($(a).attr('href') || '').trim();
+    if (!label || !href || href === '#' || /^(javascript:|mailto:|tel:)/i.test(href)) return;
+    if (!positive.test(label) || excluded.test(label)) return;
+
+    let detailsLink;
+    try {
+      detailsLink = new URL(href, url).toString();
+    } catch {
+      return;
+    }
+    if (!/^https?:$/i.test(new URL(detailsLink).protocol) || seen.has(detailsLink)) return;
+    seen.add(detailsLink);
+
+    items.push({
+      sourceKey: 'tnusrb',
+      category: 'police_defence',
+      organization: 'Tamil Nadu Uniformed Services Recruitment Board (TNUSRB)',
+      service: label,
+      postName: label,
+      notificationNo: '',
+      openingDate: '',
+      closingDate: '',
+      examDate: '',
+      qualification: 'As per the official notification',
+      ageLimit: 'As per the official notification',
+      applicationFee: 'As per the official notification',
+      detailsLink,
+      applyLink: '',
+      source: 'Official TNUSRB Portal',
+      sourceUrl: url
+    });
+  });
+
+  return items.slice(0, 10);
+}
+
 export async function scrapeTnusrbNotifications(sourceConfig) {
   const url = sourceConfig.url;
   const res = await safeFetchHtml(url);
   if (!res.ok) {
     return { success: false, source: sourceConfig.key, error: res.error, items: [] };
   }
-
-  const $ = cheerio.load(res.html);
-  const items = [];
-
-  $('a').each((_, a) => {
-    const text = $(a).text().trim().replace(/\s+/g, ' ');
-    const href = $(a).attr('href');
-    if (
-      href &&
-      text &&
-      href !== '#' &&
-      !href.startsWith('javascript:') &&
-      (text.toLowerCase().includes('joint recruitment') ||
-        text.toLowerCase().includes('common recruitment') ||
-        text.toLowerCase().includes('sub-inspector') ||
-        text.toLowerCase().includes('constable') ||
-        text.toLowerCase().includes('police recruitment'))
-    ) {
-      let absLink = href.startsWith('http') ? href : new URL(href, url).toString();
-      items.push({
-        sourceKey: 'tnusrb',
-        category: 'police_defence',
-        organization: 'Tamil Nadu Uniformed Services Recruitment Board (TNUSRB)',
-        service: text,
-        postName: text,
-        notificationNo: '',
-        openingDate: '',
-        closingDate: '',
-        examDate: 'Written Test & Physical Efficiency Test',
-        qualification: '10th / 12th / Any Degree (as per post)',
-        ageLimit: '18 - 26 Years (Relaxation for BC/MBC/SC/ST)',
-        applicationFee: '₹500',
-        detailsLink: absLink,
-        applyLink: absLink,
-        source: 'Official TNUSRB Portal',
-        sourceUrl: url
-      });
-    }
-  });
-
-  return { success: true, source: sourceConfig.key, items: items.slice(0, 6) };
+  return {
+    success: true,
+    source: sourceConfig.key,
+    items: parseTnusrbNotificationsHtml(res.html, url)
+  };
 }
 
 /**
