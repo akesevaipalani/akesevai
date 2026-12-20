@@ -7,7 +7,7 @@ const {
   createAdminSessionToken,
   isAdminSessionTokenValid,
   ADMIN_SESSION_TTL_MS
-} = await import('../../../server.js');
+} = await import('../../../../server.js');
 
 test('admin session token is valid immediately after issue', () => {
   const now = Date.now();
