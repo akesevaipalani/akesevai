@@ -201,4 +201,3 @@ export async function scrapeMrbNotifications(sourceConfig) {
   if (!res.ok) return { success: false, source: sourceConfig.key, error: res.error, items: [] };
   return { success: true, source: sourceConfig.key, items: parseMrbNotificationsHtml(res.html, url) };
 }
-}
