@@ -16,7 +16,7 @@ export function parseUpscNotificationsHtml(html, url, sourceKey = 'upsc_active')
 
   $('.views-row').each((_, row) => {
     const anchor = $(row).find('a').first();
-    const rawTitle = $(row).text().replace(/\\s+/g, ' ').trim();
+    const rawTitle = $(row).text().replace(/\s+/g, ' ').trim();
     const href = anchor.attr('href') || '';
     if (!rawTitle || !href || !recruitmentTerms.test(rawTitle) || nonRecruitmentTerms.test(rawTitle)) return;
     if (seenTitles.has(rawTitle)) return;
