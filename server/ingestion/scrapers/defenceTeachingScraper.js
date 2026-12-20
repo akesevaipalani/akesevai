@@ -59,7 +59,8 @@ export async function scrapeIndianArmyNotifications(sourceConfig) {
       lower.includes('soldier') ||
       lower.includes('recruitment')
     ) {
-      let absLink = toAbsoluteUrl(href, url);\n      if (!absLink) return;
+      let absLink = toAbsoluteUrl(href, url);
+      if (!absLink) return;
       items.push({
         sourceKey: 'indian_army',
         category: 'police_defence',
@@ -115,7 +116,8 @@ export async function scrapeIndianNavyNotifications(sourceConfig) {
 
     if (isNavyRecruit && !seenHeadings.has(text)) {
       seenHeadings.add(text);
-      let absLink = toAbsoluteUrl(href, url);\n      if (!absLink) return;
+      let absLink = toAbsoluteUrl(href, url);
+      if (!absLink) return;
       items.push({
         sourceKey: 'indian_navy',
         category: 'police_defence',
@@ -164,12 +166,14 @@ export async function scrapeIndianAirforceNotifications(sourceConfig) {
     if (
       href &&
       text &&
-      !nonRecruitmentNotice.test(text) &&\n      (text.toLowerCase().includes('agniveervayu') ||
+      !nonRecruitmentNotice.test(text) &&
+      (text.toLowerCase().includes('agniveervayu') ||
         text.toLowerCase().includes('intake') ||
         text.toLowerCase().includes('recruitment') ||
         text.toLowerCase().includes('notification'))
     ) {
-      let absLink = toAbsoluteUrl(href, url);\n      if (!absLink) return;
+      let absLink = toAbsoluteUrl(href, url);
+      if (!absLink) return;
       items.push({
         sourceKey: 'indian_airforce',
         category: 'police_defence',
@@ -224,7 +228,8 @@ export async function scrapeCtetNotifications(sourceConfig) {
       if (seenTitles.has(text)) return;
       seenTitles.add(text);
 
-      let absLink = toAbsoluteUrl(href, url);\n      if (!absLink) return;
+      let absLink = toAbsoluteUrl(href, url);
+      if (!absLink) return;
       items.push({
         sourceKey: 'ctet_cbse',
         category: 'teaching',
@@ -282,7 +287,8 @@ export async function scrapeKvsNotifications(sourceConfig) {
           service: title,
           postName: title,
           notificationNo: '',
-          openingDate: '',\n          sourcePublishedAt: publishDate || '',
+          openingDate: '',
+          sourcePublishedAt: publishDate || '',
           closingDate: '',
           examDate: '',
           qualification: 'As per the official notification',
