@@ -265,7 +265,6 @@ export async function scrapeIndiaPostNotifications(sourceConfig) {
         source: 'Official India Post GDS Online Portal',
         sourceUrl: url
       });
-    }
   });
 
   return { success: true, source: sourceConfig.key, items: items.slice(0, 4) };
