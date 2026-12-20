@@ -27,12 +27,7 @@ export async function scrapeIbpsNotifications(sourceConfig) {
       lower.includes('recruitment');
 
     // Exclude results, scores, marks
-    const isPastResult =
-      lower.includes('score card') ||
-      lower.includes('scores of') ||
-      lower.includes('marks obtained') ||
-      lower.includes('result of') ||
-      lower.includes('candidature cancelled');
+    const isPastResult = /\\b(result|score.?card|scores of|marks obtained|candidature cancelled|admit card|call letter|answer key|cut.?off|shortlist|selected candidates|document verification|interview schedule|wait.?list|corrigendum|tender|press release|archive)\\b/i.test(lower);
 
     if (isRecruitment && !isPastResult && !seenTitles.has(text)) {
       seenTitles.add(text);
@@ -200,7 +195,7 @@ export async function scrapeRbiNotifications(sourceConfig) {
           service: title,
           postName: title,
           notificationNo: '',
-          openingDate: currentDate || '',
+          openingDate: '',\n          sourcePublishedAt: currentDate || '',
           closingDate: '',
           examDate: '',
           qualification: 'As per the official notification',
