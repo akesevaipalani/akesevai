@@ -2,6 +2,29 @@
 import * as cheerio from 'cheerio';
 import { safeFetchHtml } from '../fetchHelper.js';
 
+
+/**
+ * Keep LIC links focused on actual recruitment/engagement notices.
+ * "Assistant" alone is too broad and can match unrelated site content.
+ */
+export function isLicRecruitmentTitle(title = '') {
+  const lower = String(title).toLowerCase().replace(/\s+/g, ' ').trim();
+  if (!lower || /archive|privacy policy|disclaimer|recruitment results/.test(lower)) return false;
+  return /\b(recruitment|engagement|apprentice|aao|ado)\b/.test(lower) ||
+    /\blic\s+assistant(?:\s+recruitment)?\b/.test(lower);
+}
+
+/**
+ * NIACL links must identify recruitment/advertisement or a named recruitment
+ * role; generic "assistant" or "officer" navigation links are not notices.
+ */
+export function isNiaclRecruitmentTitle(title = '') {
+  const lower = String(title).toLowerCase().replace(/\s+/g, ' ').trim();
+  if (!lower || /archive|final result announced|privacy policy|disclaimer/.test(lower)) return false;
+  return /\b(recruitment|advertisement)\b/.test(lower) ||
+    /\b(administrative officer|assistant recruitment|assistant (?:class iii|grade iii))\b/.test(lower);
+}
+
 /**
  * Scrapes LIC India Careers (Life Insurance Corporation)
  */
