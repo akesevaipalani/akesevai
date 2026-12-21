@@ -24,7 +24,7 @@ test('Admin authentication routes enforce login, expiry, password rotation and l
   const { app, activeAdminTokensSet, ADMIN_SESSION_TTL_MS } = await import('../../../server.js');
 
   await mongoose.connect(mongoUri, { serverSelectionTimeoutMS: 10000, maxPoolSize: 3 });
-  const adminCollection = mongoose.connection.collection('adminauth');
+  const adminCollection = mongoose.model('AdminAuth').collection;
   const existingAdmin = await adminCollection.findOne({ username: 'admin' });
   assert.equal(existingAdmin, null,
     'Refusing to modify an existing admin account in the shared integration database');
