@@ -138,21 +138,60 @@ const allowedOriginPatterns = [
   ...(rawAllowedOriginSuffixes ? rawAllowedOriginSuffixes.split(',') : [])
 ].map((entry) => entry.trim()).filter(Boolean);
 
-const matchesAllowedCorsOrigin = (origin, pattern) => {
+const SAFE_CORS_HOST_RE = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*$/;
+
+const matchesAllowedCorsOrigin = (origin, rawPattern) => {
+  const cleanOrigin = String(origin || '').trim().replace(/\/+$/, '');
+  const pattern = String(rawPattern || '').trim().replace(/\/+$/, '');
+  if (!cleanOrigin || !pattern) return false;
   if (pattern === '*') return true;
-  if (origin === pattern) return true;
-  if (pattern.startsWith('https://*.') || pattern.startsWith('http://*.')) {
-    try {
-      const parsedOrigin = new URL(origin);
-      const [scheme, wildcardSuffix] = pattern.split('*.');
-      const expectedProto = scheme.slice(0, -1); // "https:" or "http:"
-      const suffix = String(wildcardSuffix || '').toLowerCase();
-      const host = parsedOrigin.hostname.toLowerCase();
-      return parsedOrigin.protocol === expectedProto && (host === suffix || host.endsWith(`.${suffix}`));
-    } catch {
-      return false;
-    }
+  if (cleanOrigin === pattern) return true;
+
+  let parsedOrigin;
+  try {
+    parsedOrigin = new URL(cleanOrigin);
+  } catch {
+    return false;
   }
+  if (parsedOrigin.protocol !== 'https:' && parsedOrigin.protocol !== 'http:') return false;
+  const host = parsedOrigin.hostname.toLowerCase();
+  if (!host || !SAFE_CORS_HOST_RE.test(host)) return false;
+
+  // 1. Scheme + subdomain wildcard: "https://*.example.com" or "http://*.example.com"
+  if (pattern.startsWith('https://*.') || pattern.startsWith('http://*.')) {
+    const expectedProto = pattern.startsWith('https://') ? 'https:' : 'http:';
+    const suffix = pattern.slice(expectedProto.length + 4).toLowerCase(); // strip "https://*."
+    if (!suffix || !suffix.includes('.')) return false;
+    return parsedOrigin.protocol === expectedProto && (host === suffix || host.endsWith(`.${suffix}`));
+  }
+
+  // 2. Scheme + single-wildcard host pattern (e.g. "https://akesevai-w9pv-*-akesevaipalanis-projects.vercel.app")
+  if (/^https?:\/\/[^/]*\*[^/]*$/i.test(pattern)) {
+    const expectedProto = pattern.toLowerCase().startsWith('https://') ? 'https:' : 'http:';
+    const hostPattern = pattern.slice(expectedProto.length + 2).toLowerCase();
+    const parts = hostPattern.split('*');
+    if (parts.length !== 2) return false;
+    const [prefix, suffix] = parts;
+    if (!suffix || !suffix.includes('.')) return false;
+    return (
+      parsedOrigin.protocol === expectedProto &&
+      host.startsWith(prefix) &&
+      host.endsWith(suffix) &&
+      host.length >= prefix.length + suffix.length
+    );
+  }
+
+  // 3. Bare HTTPS host suffix (for ALLOWED_ORIGIN_SUFFIXES, e.g. "-akesevaipalanis-projects.vercel.app")
+  if (!pattern.includes('://') && !pattern.includes('/') && !pattern.includes('*')) {
+    const suffix = pattern.toLowerCase();
+    if (!suffix.includes('.')) return false;
+    if (parsedOrigin.protocol !== 'https:') return false;
+    if (suffix.startsWith('-') || suffix.startsWith('.')) {
+      return host.endsWith(suffix) && host.length > suffix.length;
+    }
+    return host === suffix || host.endsWith(`.${suffix}`);
+  }
+
   return false;
 };
 
@@ -329,9 +368,10 @@ const tokenSchema = new mongoose.Schema({
 });
 
 // Database-level unique UTR constraint across active and pending payment records
+// Note: MongoDB rejects mixing `sparse` with `partialFilterExpression` AND rejects `$ne` inside partial indexes (code 67).
 tokenSchema.index(
   { utr: 1 },
-  { unique: true, sparse: true, partialFilterExpression: { utr: { $gt: '' }, paymentStatus: { $ne: 'REJECTED' } } }
+  { unique: true, partialFilterExpression: { utr: { $gt: '' }, paymentStatus: { $in: ['PENDING_VERIFICATION', 'VERIFIED'] } } }
 );
 
 // 5. Deleted Customer Schema
@@ -6898,6 +6938,8 @@ if (isMainModule && process.env.DISABLE_AUTO_START !== 'true') {
 export {
   app,
   notificationSchema,
+  tokenSchema,
+  matchesAllowedCorsOrigin,
   extractSafeShortGitCommit,
   buildHealthStatusPayload,
   createVaultRouteHandlers,

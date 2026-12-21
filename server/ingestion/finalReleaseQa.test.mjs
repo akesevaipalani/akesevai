@@ -35,6 +35,8 @@ import { PAGE_SEO_MAP, BASE_URL, resolveRouteSeo } from '../../src/data/seoRoute
 import { PHOTO_TOOLS_CATALOG } from '../../src/data/photoToolsData.js';
 import {
   app as mainApp,
+  tokenSchema,
+  matchesAllowedCorsOrigin,
   createOtpRouteHandlers,
   signCustomerToken,
   resolveAuthContext,
@@ -685,4 +687,43 @@ test('7. Bilingual translations, accessibility markup, responsive grids, and 78-
   const notifTablesSrc = fs.readFileSync(path.join(rootDir, 'src', 'components', 'NotificationTables.jsx'), 'utf8');
   assert.ok(notifTablesSrc.includes('minmax(min(100%, 320px), 1fr)'), 'NotificationTables grid must avoid mobile overflow');
   assert.ok(notifTablesSrc.includes('lifecycle-view-upcoming-applications'), 'NotificationTables must expose Upcoming Applications filter');
+});
+
+// ============================================================================
+// 8. STAGING QA REGRESSION: CORS WILDCARD/SUFFIX MATCHING & TOKEN UTR INDEX
+// ============================================================================
+test('8. CORS matcher supports Vercel preview wildcards/suffixes safely and Token utr index avoids MongoDB code 67', () => {
+  const commitPreview = 'https://akesevai-w9pv-qpncqmbfx-akesevaipalanis-projects.vercel.app';
+  const branchPreview = 'https://akesevai-w9pv-git-integration-s-2940d8-akesevaipalanis-projects.vercel.app';
+  const attacker = 'https://evil-attacker.example.com';
+  const lookalike = 'https://akesevai-w9pv-abc-akesevaipalanis-projects.vercel.app.attacker.com';
+
+  // Exact match (with or without trailing slash)
+  assert.equal(matchesAllowedCorsOrigin(branchPreview, branchPreview), true);
+  assert.equal(matchesAllowedCorsOrigin(branchPreview, `${branchPreview}/`), true);
+
+  // Subdomain wildcard https://*.vercel.app (fixes e31ece9 protocol off-by-one bug)
+  assert.equal(matchesAllowedCorsOrigin(commitPreview, 'https://*.vercel.app'), true);
+  assert.equal(matchesAllowedCorsOrigin('http://akesevai.vercel.app', 'https://*.vercel.app'), false);
+  assert.equal(matchesAllowedCorsOrigin(attacker, 'https://*.vercel.app'), false);
+  assert.equal(matchesAllowedCorsOrigin(lookalike, 'https://*.vercel.app'), false);
+
+  // Project-scoped single wildcard & bare HTTPS suffix (ALLOWED_ORIGIN_SUFFIXES)
+  assert.equal(matchesAllowedCorsOrigin(commitPreview, 'https://akesevai-w9pv-*-akesevaipalanis-projects.vercel.app'), true);
+  assert.equal(matchesAllowedCorsOrigin(commitPreview, 'https://*-akesevaipalanis-projects.vercel.app'), true);
+  assert.equal(matchesAllowedCorsOrigin(commitPreview, '-akesevaipalanis-projects.vercel.app'), true);
+  assert.equal(matchesAllowedCorsOrigin('https://other-project.vercel.app', '-akesevaipalanis-projects.vercel.app'), false);
+  assert.equal(matchesAllowedCorsOrigin('http://akesevai-w9pv-abc-akesevaipalanis-projects.vercel.app', '-akesevaipalanis-projects.vercel.app'), false);
+  assert.equal(matchesAllowedCorsOrigin(lookalike, '-akesevaipalanis-projects.vercel.app'), false);
+
+  // Token utr_1 index specification must never mix sparse + partialFilterExpression or use unsupported $ne
+  const tokenIndexes = tokenSchema.indexes();
+  const utrIndex = tokenIndexes.find(([fields]) => fields && fields.utr === 1);
+  assert.ok(utrIndex, 'Token schema must define utr index');
+  const [, utrOpts] = utrIndex;
+  assert.equal(utrOpts.unique, true);
+  assert.equal(utrOpts.sparse, undefined, 'sparse must not be mixed with partialFilterExpression (MongoDB code 67)');
+  assert.ok(utrOpts.partialFilterExpression, 'partialFilterExpression must be defined');
+  assert.equal(JSON.stringify(utrOpts.partialFilterExpression).includes('$ne'), false, 'partialFilterExpression must not use $ne (MongoDB code 67)');
+  assert.deepEqual(utrOpts.partialFilterExpression.paymentStatus, { $in: ['PENDING_VERIFICATION', 'VERIFIED'] });
 });
