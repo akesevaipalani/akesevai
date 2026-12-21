@@ -18,6 +18,6 @@ test('NIACL filter keeps recruitment notices and rejects generic navigation link
   assert.equal(isNiaclRecruitmentTitle('Detailed Advertisement - Assistant Recruitment'), true);
   assert.equal(isNiaclRecruitmentTitle('Assistant Login'), false);
   assert.equal(isNiaclRecruitmentTitle('Officer Login'), false);
-  assert.equal(isNiaclRecruitmentTitle('Investor Advertisement'), true);
+  assert.equal(isNiaclRecruitmentTitle('Investor Advertisement'), false);
   assert.equal(isNiaclRecruitmentTitle('Final Result Announced - Archive'), false);
 });
