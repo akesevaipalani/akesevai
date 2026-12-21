@@ -21,18 +21,7 @@ export async function scrapeLicNotifications(sourceConfig) {
     const href = $(a).attr('href') || '';
     if (!href || href === '#' || href.startsWith('javascript') || text.length < 8) return;
 
-    const lower = text.toLowerCase();
-    const isLicRecruit =
-      (lower.includes('recruitment') ||
-        lower.includes('engagement') ||
-        lower.includes('apprentice') ||
-        lower.includes('aao') ||
-        lower.includes('ado') ||
-        lower.includes('assistant')) &&
-      !lower.includes('recruitment results') &&
-      !lower.includes('archive') &&
-      !lower.includes('privacy policy') &&
-      !lower.includes('disclaimer');
+    const isLicRecruit = isLicRecruitmentTitle(text);
 
     if (isLicRecruit && !seenTitles.has(text)) {
       seenTitles.add(text);
@@ -80,17 +69,9 @@ export async function scrapeNiaclNotifications(sourceConfig) {
     const href = $(a).attr('href') || '';
     if (!href || href === '#' || text.length < 10) return;
 
-    const lower = text.toLowerCase();
-    const isNiaclJob =
-      lower.includes('recruitment') ||
-      lower.includes('advertisement') ||
-      lower.includes('administrative officer') ||
-      lower.includes('assistant') ||
-      lower.includes('officer');
+    const isNiaclJob = isNiaclRecruitmentTitle(text);
 
-    const isPast = lower.includes('archive') || lower.includes('final result announced');
-
-    if (isNiaclJob && !isPast && !seenTitles.has(text)) {
+    if (isNiaclJob && !seenTitles.has(text)) {
       seenTitles.add(text);
       let absLink = href.startsWith('http') ? href : new URL(href, url).toString();
       items.push({
