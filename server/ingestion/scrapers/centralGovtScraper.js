@@ -212,21 +212,17 @@ export async function scrapeRrbNotifications(sourceConfig) {
 }
 
 /**
- * Scrapes India Post GDS
+ * India Post recruitment notice filter. Corrigenda that revise an existing
+ * GDS engagement notice must remain visible; result/status notices stay out.
  */
-export async function scrapeIndiaPostNotifications(sourceConfig) {
-  const url = sourceConfig.url;
-  const res = await safeFetchHtml(url);
-  if (!res.ok) {
-    return { success: false, source: sourceConfig.key, error: res.error, items: [] };
-  }
-
-  const $ = cheerio.load(res.html);
-  const items = [];
-  const seenHrefs = new Set();
-
-  $('a').each((_, a) => {
-    const text = $(a).text().trim().replace(/\s+/g, ' ');
+export function isIndiaPostRecruitmentNotice(title = '') {
+  const lower = String(title).toLowerCase().replace(/\s+/g, ' ').trim();
+  const recruitmentNotice =
+    lower.includes('descriptive notification') ||
+    lower.includes('gds online engagement') ||
+    lower.includes('gramin dak sevak');
+  const nonRecruitmentNotice = /\b(result|merit list|shortlist|selection list|document verification|engagement status|schedule|answe    // "Special drive" alone is too broad; preserve GDS corrigenda.
+    if (!isIndiaPostRecruitmentNotice(text)) return;).replace(/\s+/g, ' ');
     const href = $(a).attr('href') || '';
     if (!href || href === '#' || href === 'javascript:void(0)' || seenHrefs.has(href)) return;
 
