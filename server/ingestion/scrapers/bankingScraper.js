@@ -2,7 +2,7 @@ import * as cheerio from 'cheerio';
 import { safeFetchHtml } from '../fetchHelper.js';
 
 export function isBankingNonRecruitmentNotice(text) {
-  return /\b(result|score.?card|scores of|marks obtained|candidature cancelled|candidates provisionally selected|admit card|call letter|answer key|cut.?off|shortlist|selected candidates|document verification|interview schedule|wait.?list|corrigendum|tender|press release|archive)\b/i.test(String(text || ''));
+  return /\b(result|score.?card|scores of|marks obtained|candidature cancelled|candidates provisionally selected|admit card|call letter|answer key|cut.?off|shortlist|selected candidates|document verification|interview schedule|wait.?list|tender|press release|archive)\b/i.test(String(text || ''));
 }
 
 export async function scrapeIbpsNotifications(sourceConfig) {
