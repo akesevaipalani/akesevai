@@ -1,6 +1,10 @@
 import * as cheerio from 'cheerio';
 import { safeFetchHtml } from '../fetchHelper.js';
 
+export function isBankingNonRecruitmentNotice(text) {
+  return /\b(result|score.?card|scores of|marks obtained|candidature cancelled|candidates provisionally selected|admit card|call letter|answer key|cut.?off|shortlist|selected candidates|document verification|interview schedule|wait.?list|tender|press release|archive)\b/i.test(String(text || ''));
+}
+
 export async function scrapeIbpsNotifications(sourceConfig) {
   const url = sourceConfig.url;
   const res = await safeFetchHtml(url);
@@ -27,12 +31,7 @@ export async function scrapeIbpsNotifications(sourceConfig) {
       lower.includes('recruitment');
 
     // Exclude results, scores, marks
-    const isPastResult =
-      lower.includes('score card') ||
-      lower.includes('scores of') ||
-      lower.includes('marks obtained') ||
-      lower.includes('result of') ||
-      lower.includes('candidature cancelled');
+    const isPastResult = isBankingNonRecruitmentNotice(lower);
 
     if (isRecruitment && !isPastResult && !seenTitles.has(text)) {
       seenTitles.add(text);
@@ -46,12 +45,12 @@ export async function scrapeIbpsNotifications(sourceConfig) {
         notificationNo: text.match(/CRP[\s\w\-\/]+/i)?.[0] || '',
         openingDate: '',
         closingDate: '',
-        examDate: 'Announced Soon',
-        qualification: 'Bachelor’s Degree in any discipline from a recognized University',
-        ageLimit: '20 - 30 Years (Relaxation for SC/ST/OBC)',
-        applicationFee: '₹850 (SC/ST/PwBD ₹175)',
+        examDate: '',
+        qualification: 'As per the official notification',
+        ageLimit: 'As per the official notification',
+        applicationFee: 'As per the official notification',
         detailsLink: absLink,
-        applyLink: absLink,
+        applyLink: '',
         source: 'Official IBPS Examination Portal (ibps.in)',
         sourceUrl: url
       });
@@ -135,7 +134,6 @@ export async function scrapeSbiNotifications(sourceConfig) {
     });
 
     if (!detailsLink) detailsLink = applyLink || url;
-    if (!applyLink) applyLink = detailsLink;
 
     items.push({
       sourceKey: 'sbi_careers',
@@ -146,10 +144,10 @@ export async function scrapeSbiNotifications(sourceConfig) {
       notificationNo: notifNo,
       openingDate,
       closingDate,
-      examDate: 'Announced Soon',
-      qualification: 'Graduation in any discipline from a recognized University',
-      ageLimit: '21 - 30 Years (Post wise relaxations apply)',
-      applicationFee: '₹750 (SC/ST/PwBD Nil)',
+      examDate: '',
+      qualification: 'As per the official notification',
+      ageLimit: 'As per the official notification',
+      applicationFee: 'As per the official notification',
       detailsLink,
       applyLink,
       source: 'Official SBI Careers Portal',
@@ -201,14 +199,15 @@ export async function scrapeRbiNotifications(sourceConfig) {
           service: title,
           postName: title,
           notificationNo: '',
-          openingDate: currentDate || '',
+          openingDate: '',
+          sourcePublishedAt: currentDate || '',
           closingDate: '',
-          examDate: 'Announced Soon',
-          qualification: 'Graduation with min 60% marks (Grade B) / Any Degree (Assistant) / As per post',
-          ageLimit: '21 - 30 Years',
-          applicationFee: '₹850 (SC/ST ₹100)',
+          examDate: '',
+          qualification: 'As per the official notification',
+          ageLimit: 'As per the official notification',
+          applicationFee: 'As per the official notification',
           detailsLink: link || url,
-          applyLink: link || url,
+          applyLink: '',
           source: 'Official RBI Portal',
           sourceUrl: url
         });

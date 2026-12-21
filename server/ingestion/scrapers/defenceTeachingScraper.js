@@ -2,6 +2,18 @@
 import * as cheerio from 'cheerio';
 import { safeFetchHtml } from '../fetchHelper.js';
 
+export function isDefenceNonRecruitmentNotice(text) {
+  return /\b(result|merit list|shortlist|selected candidates|selection list|admit card|call letter|answer key|cut.?off|marks|score card|document verification|medical examination|interview schedule|tender|press release|seniority|promotion)\b/i.test(String(text || ''));
+}
+
+function toAbsoluteUrl(href, baseUrl) {
+  try {
+    return new URL(href, baseUrl).toString();
+  } catch {
+    return '';
+  }
+}
+
 /**
  * Scrapes Indian Army / Defence Notifications (with CAPTCHA detection)
  */
@@ -39,7 +51,7 @@ export async function scrapeIndianArmyNotifications(sourceConfig) {
   $('a').each((_, a) => {
     const text = $(a).text().trim().replace(/\s+/g, ' ');
     const href = $(a).attr('href');
-    if (!href || !text || text.length < 8) return;
+    if (!href || !text || text.length < 8 || isDefenceNonRecruitmentNotice(text)) return;
 
     const lower = text.toLowerCase();
     if (
@@ -49,7 +61,8 @@ export async function scrapeIndianArmyNotifications(sourceConfig) {
       lower.includes('soldier') ||
       lower.includes('recruitment')
     ) {
-      let absLink = href.startsWith('http') ? href : new URL(href, url).toString();
+      let absLink = toAbsoluteUrl(href, url);
+      if (!absLink) return;
       items.push({
         sourceKey: 'indian_army',
         category: 'police_defence',
@@ -59,12 +72,12 @@ export async function scrapeIndianArmyNotifications(sourceConfig) {
         notificationNo: '',
         openingDate: '',
         closingDate: '',
-        examDate: 'Online CEE & Physical Fitness Test',
-        qualification: '8th / 10th / 10+2 / Degree (as per trade)',
-        ageLimit: '17.5 - 21 Years (Agniveer)',
-        applicationFee: '₹250 (CEE Fee)',
+        examDate: '',
+        qualification: 'As per the official notification',
+        ageLimit: 'As per the official notification',
+        applicationFee: 'As per the official notification',
         detailsLink: absLink,
-        applyLink: 'https://joinindianarmy.nic.in/',
+        applyLink: '',
         source: 'Official Join Indian Army Portal',
         sourceUrl: url
       });
@@ -91,7 +104,7 @@ export async function scrapeIndianNavyNotifications(sourceConfig) {
   $('a').each((_, a) => {
     const text = $(a).text().trim().replace(/\s+/g, ' ');
     const href = $(a).attr('href') || '';
-    if (!href || href === '#' || href.startsWith('javascript') || text.length < 10) return;
+    if (!href || href === '#' || href.startsWith('javascript') || text.length < 10 || isDefenceNonRecruitmentNotice(text)) return;
 
     const lower = text.toLowerCase();
     const isNavyRecruit =
@@ -105,7 +118,8 @@ export async function scrapeIndianNavyNotifications(sourceConfig) {
 
     if (isNavyRecruit && !seenHeadings.has(text)) {
       seenHeadings.add(text);
-      let absLink = href.startsWith('http') ? href : new URL(href, url).toString();
+      let absLink = toAbsoluteUrl(href, url);
+      if (!absLink) return;
       items.push({
         sourceKey: 'indian_navy',
         category: 'police_defence',
@@ -115,12 +129,12 @@ export async function scrapeIndianNavyNotifications(sourceConfig) {
         notificationNo: '',
         openingDate: '',
         closingDate: '',
-        examDate: 'INET / SSB Interview as per schedule',
-        qualification: '10th (MR) / 10+2 with Maths & Physics (SSR) / B.E/B.Tech (Officer)',
-        ageLimit: '17.5 - 21 Years (Agniveer) / 19 - 24 Years (Officer)',
-        applicationFee: '₹550 (Agniveer/Officer as applicable)',
+        examDate: '',
+        qualification: 'As per the official notification',
+        ageLimit: 'As per the official notification',
+        applicationFee: 'As per the official notification',
         detailsLink: absLink,
-        applyLink: 'https://www.joinindiannavy.gov.in/en/account/login',
+        applyLink: '',
         source: 'Official Join Indian Navy Portal (Current Events)',
         sourceUrl: url
       });
@@ -154,12 +168,14 @@ export async function scrapeIndianAirforceNotifications(sourceConfig) {
     if (
       href &&
       text &&
+      !isDefenceNonRecruitmentNotice(text) &&
       (text.toLowerCase().includes('agniveervayu') ||
         text.toLowerCase().includes('intake') ||
         text.toLowerCase().includes('recruitment') ||
         text.toLowerCase().includes('notification'))
     ) {
-      let absLink = href.startsWith('http') ? href : new URL(href, url).toString();
+      let absLink = toAbsoluteUrl(href, url);
+      if (!absLink) return;
       items.push({
         sourceKey: 'indian_airforce',
         category: 'police_defence',
@@ -169,12 +185,12 @@ export async function scrapeIndianAirforceNotifications(sourceConfig) {
         notificationNo: '',
         openingDate: '',
         closingDate: '',
-        examDate: 'Phase I Online Test',
-        qualification: '10+2 with Mathematics, Physics and English (min 50%) or 3-yr Diploma',
-        ageLimit: '17.5 - 21 Years',
-        applicationFee: '₹550',
+        examDate: '',
+        qualification: 'As per the official notification',
+        ageLimit: 'As per the official notification',
+        applicationFee: 'As per the official notification',
         detailsLink: absLink,
-        applyLink: 'https://agnipathvayu.cdac.in/',
+        applyLink: '',
         source: 'Official Agnipath Vayu Portal',
         sourceUrl: url
       });
@@ -214,7 +230,8 @@ export async function scrapeCtetNotifications(sourceConfig) {
       if (seenTitles.has(text)) return;
       seenTitles.add(text);
 
-      let absLink = href.startsWith('http') ? href : new URL(href, url).toString();
+      let absLink = toAbsoluteUrl(href, url);
+      if (!absLink) return;
       items.push({
         sourceKey: 'ctet_cbse',
         category: 'teaching',
@@ -224,12 +241,12 @@ export async function scrapeCtetNotifications(sourceConfig) {
         notificationNo: '',
         openingDate: '',
         closingDate: '',
-        examDate: 'As per CBSE CTET Schedule',
-        qualification: 'Senior Secondary with min 50% + D.El.Ed / Graduation + B.Ed',
-        ageLimit: 'No Upper Age Limit',
-        applicationFee: '₹1000 (Paper 1 or 2) / ₹1200 (Both)',
+        examDate: '',
+        qualification: 'As per the official notification',
+        ageLimit: 'As per the official notification',
+        applicationFee: 'As per the official notification',
         detailsLink: absLink,
-        applyLink: 'https://ctet.nic.in/',
+        applyLink: '',
         source: 'Official CTET Examination Portal (ctet.nic.in)',
         sourceUrl: url
       });
@@ -272,14 +289,15 @@ export async function scrapeKvsNotifications(sourceConfig) {
           service: title,
           postName: title,
           notificationNo: '',
-          openingDate: publishDate || '',
+          openingDate: '',
+          sourcePublishedAt: publishDate || '',
           closingDate: '',
-          examDate: 'As per KVS Schedule',
-          qualification: 'B.Ed / CTET / Post Graduate / As per post recruitment rules',
-          ageLimit: 'PRT: 30 Yrs, TGT: 35 Yrs, PGT: 40 Yrs (Relaxations Apply)',
-          applicationFee: '₹1500 (SC/ST/PwD Exempted)',
+          examDate: '',
+          qualification: 'As per the official notification',
+          ageLimit: 'As per the official notification',
+          applicationFee: 'As per the official notification',
           detailsLink: link || url,
-          applyLink: 'https://kvs.gov.in/',
+          applyLink: '',
           source: 'Official Kendriya Vidyalaya Sangathan Portal (kvs.gov.in)',
           sourceUrl: url
         });

@@ -2,8 +2,6 @@ name: AK E-Sevai CI
 
 on:
   pull_request:
-    branches:
-      - staging/rc-seo03
   push:
     branches:
       - staging/rc-seo03
@@ -15,6 +13,17 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      mongodb:
+        image: mongo:7
+        ports:
+          - 27017:27017
+        options: >-
+          --health-cmd "mongosh --quiet --eval 'db.adminCommand({ ping: 1 })'"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -25,6 +34,11 @@ jobs:
           cache: npm
       - name: Install locked dependencies
         run: npm ci
+      - name: Run automated regression and isolated MongoDB integration tests
+        run: npm test
+        env:
+          NODE_ENV: test
+          MONGODB_URI: mongodb://127.0.0.1:27017/akesevai_migration_test
       - name: Check server JavaScript syntax
         run: node --check server.js
       - name: Build frontend

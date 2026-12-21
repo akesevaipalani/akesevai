@@ -2,6 +2,30 @@
 import * as cheerio from 'cheerio';
 import { safeFetchHtml } from '../fetchHelper.js';
 
+
+/**
+ * Keep LIC links focused on actual recruitment/engagement notices.
+ * "Assistant" alone is too broad and can match unrelated site content.
+ */
+export function isLicRecruitmentTitle(title = '') {
+  const lower = String(title).toLowerCase().replace(/\s+/g, ' ').trim();
+  if (!lower || /archive|privacy policy|disclaimer|recruitment results/.test(lower)) return false;
+  return /\b(recruitment|engagement|apprentice|aao|ado)\b/.test(lower) ||
+    /\blic\s+assistant(?:\s+recruitment)?\b/.test(lower);
+}
+
+/**
+ * NIACL links must identify recruitment/advertisement or a named recruitment
+ * role; generic "assistant" or "officer" navigation links are not notices.
+ */
+export function isNiaclRecruitmentTitle(title = '') {
+  const lower = String(title).toLowerCase().replace(/\s+/g, ' ').trim();
+  if (!lower || /archive|final result announced|privacy policy|disclaimer/.test(lower)) return false;
+  return /\brecruitment\b/.test(lower) ||
+    (/\badvertisement\b/.test(lower) && /\b(officer|assistant|aao|ao|recruitment)\b/.test(lower)) ||
+    /\b(administrative officer|assistant (?:class iii|grade iii))\b/.test(lower);
+}
+
 /**
  * Scrapes LIC India Careers (Life Insurance Corporation)
  */
@@ -21,18 +45,7 @@ export async function scrapeLicNotifications(sourceConfig) {
     const href = $(a).attr('href') || '';
     if (!href || href === '#' || href.startsWith('javascript') || text.length < 8) return;
 
-    const lower = text.toLowerCase();
-    const isLicRecruit =
-      (lower.includes('recruitment') ||
-        lower.includes('engagement') ||
-        lower.includes('apprentice') ||
-        lower.includes('aao') ||
-        lower.includes('ado') ||
-        lower.includes('assistant')) &&
-      !lower.includes('recruitment results') &&
-      !lower.includes('archive') &&
-      !lower.includes('privacy policy') &&
-      !lower.includes('disclaimer');
+    const isLicRecruit = isLicRecruitmentTitle(text);
 
     if (isLicRecruit && !seenTitles.has(text)) {
       seenTitles.add(text);
@@ -46,12 +59,12 @@ export async function scrapeLicNotifications(sourceConfig) {
         notificationNo: '',
         openingDate: '',
         closingDate: '',
-        examDate: 'Announced Soon',
-        qualification: 'Bachelor’s Degree in any discipline / Relevant Professional Qualification',
-        ageLimit: '21 - 30 Years (Relaxation as per norms)',
-        applicationFee: '₹700 - ₹850 (SC/ST/PwBD Concessional)',
+        examDate: '',
+        qualification: 'As per the official notification',
+        ageLimit: 'As per the official notification',
+        applicationFee: 'As per the official notification',
         detailsLink: absLink,
-        applyLink: absLink,
+        applyLink: '' ,
         source: 'Official LIC India Careers Portal (licindia.in)',
         sourceUrl: url
       });
@@ -80,17 +93,9 @@ export async function scrapeNiaclNotifications(sourceConfig) {
     const href = $(a).attr('href') || '';
     if (!href || href === '#' || text.length < 10) return;
 
-    const lower = text.toLowerCase();
-    const isNiaclJob =
-      lower.includes('recruitment') ||
-      lower.includes('advertisement') ||
-      lower.includes('administrative officer') ||
-      lower.includes('assistant') ||
-      lower.includes('officer');
+    const isNiaclJob = isNiaclRecruitmentTitle(text);
 
-    const isPast = lower.includes('archive') || lower.includes('final result announced');
-
-    if (isNiaclJob && !isPast && !seenTitles.has(text)) {
+    if (isNiaclJob && !seenTitles.has(text)) {
       seenTitles.add(text);
       let absLink = href.startsWith('http') ? href : new URL(href, url).toString();
       items.push({
@@ -102,12 +107,12 @@ export async function scrapeNiaclNotifications(sourceConfig) {
         notificationNo: '',
         openingDate: '',
         closingDate: '',
-        examDate: 'Phase I / Phase II as per NIACL Schedule',
-        qualification: 'Graduate / Post Graduate in any discipline with min 60% marks',
-        ageLimit: '21 - 30 Years',
-        applicationFee: '₹850 (SC/ST/PwBD ₹100)',
+        examDate: '',
+        qualification: 'As per the official notification',
+        ageLimit: 'As per the official notification',
+        applicationFee: 'As per the official notification',
         detailsLink: absLink,
-        applyLink: 'https://www.newindia.co.in/recruitment/list',
+        applyLink: '',
         source: 'Official NIACL Recruitment Portal (newindia.co.in)',
         sourceUrl: url
       });
@@ -165,12 +170,12 @@ export async function scrapeBelNotifications(sourceConfig) {
       notificationNo: '',
       openingDate: '',
       closingDate: '',
-      examDate: 'Written Test / Interview as per BEL schedule',
-      qualification: 'B.E. / B.Tech / Diploma / ITI / Relevant Degree as per trade',
-      ageLimit: 'Upper Age Limit 28 - 32 Years (Relaxations apply)',
-      applicationFee: '₹400 - ₹500 (SC/ST/PwBD Exempted)',
+      examDate: '',
+      qualification: 'As per the official notification',
+      ageLimit: 'As per the official notification',
+      applicationFee: 'As per the official notification',
       detailsLink: pdfLink || applyLink || url,
-      applyLink: applyLink || pdfLink || url,
+      applyLink, 
       source: 'Official BEL Careers Portal (bel-india.in)',
       sourceUrl: url
     });
@@ -232,10 +237,10 @@ export async function scrapeBhelNotifications(sourceConfig) {
         notificationNo: '',
         openingDate: '',
         closingDate: '',
-        examDate: 'Computer Based Examination (CBE) / Skill Test',
-        qualification: 'ITI / Diploma / B.E/B.Tech / Degree as per post',
-        ageLimit: '27 - 30 Years (Relaxation as per Govt directives)',
-        applicationFee: '₹300 - ₹500 (SC/ST/PwD Exempted)',
+        examDate: '',
+        qualification: 'As per the official notification',
+        ageLimit: 'As per the official notification',
+        applicationFee: 'As per the official notification',
         detailsLink: absLink,
         applyLink: href.includes('login.html') ? absLink : 'https://careers.bhel.in/',
         source: 'Official BHEL Careers Portal (careers.bhel.in)',

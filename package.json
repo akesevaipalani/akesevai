@@ -10,7 +10,8 @@
     "build": "vite build",
     "preview": "vite preview",
     "predeploy": "npm run build",
-    "deploy": "gh-pages -d dist"
+    "deploy": "gh-pages -d dist",
+    "test": "node --test"
   },
   "dependencies": {
     "@vitejs/plugin-react": "latest",
@@ -18,10 +19,10 @@
     "cors": "^2.8.5",
     "dotenv": "^16.4.7",
     "express": "^4.21.2",
-    "firebase": "^12.16.0",
+    "firebase": "13.5.1",
     "jspdf": "^4.2.1",
     "lucide-react": "latest",
-    "mongoose": "^8.10.1",
+    "mongoose": "9.13.6",
     "pdf-lib": "^1.17.1",
     "pdfjs-dist": "^6.5.438",
     "react": "latest",
@@ -30,5 +31,9 @@
   },
   "devDependencies": {
     "gh-pages": "^6.3.0"
+  },
+  "overrides": {
+    "@grpc/grpc-js": "1.14.5",
+    "css-what": "8.1.0"
   }
 }
