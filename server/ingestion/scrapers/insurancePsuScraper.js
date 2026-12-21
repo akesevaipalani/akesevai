@@ -21,8 +21,9 @@ export function isLicRecruitmentTitle(title = '') {
 export function isNiaclRecruitmentTitle(title = '') {
   const lower = String(title).toLowerCase().replace(/\s+/g, ' ').trim();
   if (!lower || /archive|final result announced|privacy policy|disclaimer/.test(lower)) return false;
-  return /\b(recruitment|advertisement)\b/.test(lower) ||
-    /\b(administrative officer|assistant recruitment|assistant (?:class iii|grade iii))\b/.test(lower);
+  return /\brecruitment\b/.test(lower) ||
+    (/\badvertisement\b/.test(lower) && /\b(officer|assistant|aao|ao|recruitment)\b/.test(lower)) ||
+    /\b(administrative officer|assistant (?:class iii|grade iii))\b/.test(lower);
 }
 
 /**
