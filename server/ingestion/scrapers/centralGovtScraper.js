@@ -225,7 +225,7 @@ export function isIndiaPostRecruitmentNotice(title = '') {
     lower.includes('descriptive notification') ||
     lower.includes('gds online engagement') ||
     lower.includes('gramin dak sevak');
-  const nonRecruitmentNotice = /\b(result|merit list|shortlist|selection list|document verification|engagement status|schedule|answer key|admit card|press release|tender|transfer|promotion)\b/i.test(lower);
+  const nonRecruitmentNotice = /\b(result|merit list|shortlist|selection list|document verification|engagement status|answer key|admit card|press release|tender|transfer|promotion)\b/i.test(lower);
   return Boolean(recruitmentNotice && !nonRecruitmentNotice);
 }
 
