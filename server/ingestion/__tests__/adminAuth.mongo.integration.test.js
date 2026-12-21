@@ -21,7 +21,7 @@ test('Admin authentication routes enforce login, expiry, password rotation and l
   assertIsolatedMongoTarget(mongoUri);
   process.env.DISABLE_AUTO_START = 'true';
   process.env.ADMIN_PASSWORD = 'Initial-Test-Password-2026';
-  const { app, activeAdminTokensSet, ADMIN_SESSION_TTL_MS } = await import('../../../../server.js');
+  const { app, activeAdminTokensSet, ADMIN_SESSION_TTL_MS } = await import('../../../server.js');
 
   await mongoose.connect(mongoUri, { serverSelectionTimeoutMS: 10000, maxPoolSize: 3 });
   const adminCollection = mongoose.connection.collection('adminauth');
