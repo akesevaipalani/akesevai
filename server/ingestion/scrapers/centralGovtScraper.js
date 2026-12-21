@@ -215,25 +215,39 @@ export async function scrapeRrbNotifications(sourceConfig) {
  * India Post recruitment notice filter. Corrigenda that revise an existing
  * GDS engagement notice must remain visible; result/status notices stay out.
  */
+/**
+ * India Post GDS recruitment notice title filter. Keep corrigenda because
+ * they may revise dates or eligibility for an active recruitment.
+ */
 export function isIndiaPostRecruitmentNotice(title = '') {
   const lower = String(title).toLowerCase().replace(/\s+/g, ' ').trim();
   const recruitmentNotice =
     lower.includes('descriptive notification') ||
     lower.includes('gds online engagement') ||
     lower.includes('gramin dak sevak');
-  const nonRecruitmentNotice = /\b(result|merit list|shortlist|selection list|document verification|engagement status|schedule|answe    // "Special drive" alone is too broad; preserve GDS corrigenda.
-    if (!isIndiaPostRecruitmentNotice(text)) return;).replace(/\s+/g, ' ');
+  const nonRecruitmentNotice = /\b(result|merit list|shortlist|selection list|document verification|engagement status|schedule|answer key|admit card|press release|tender|transfer|promotion)\b/i.test(lower);
+  return Boolean(recruitmentNotice && !nonRecruitmentNotice);
+}
+
+/**
+ * Scrapes India Post GDS
+ */
+export async function scrapeIndiaPostNotifications(sourceConfig) {
+  const url = sourceConfig.url;
+  const res = await safeFetchHtml(url);
+  if (!res.ok) {
+    return { success: false, source: sourceConfig.key, error: res.error, items: [] };
+  }
+
+  const $ = cheerio.load(res.html);
+  const items = [];
+  const seenHrefs = new Set();
+
+  $('a').each((_, a) => {
+    const text = $(a).text().trim().replace(/\s+/g, ' ');
     const href = $(a).attr('href') || '';
     if (!href || href === '#' || href === 'javascript:void(0)' || seenHrefs.has(href)) return;
-
-    const lower = text.toLowerCase();
-    // "Special drive" alone is too broad and may refer to unrelated notices.
-    const recruitmentNotice =
-      lower.includes('descriptive notification') ||
-      lower.includes('gds online engagement') ||
-      lower.includes('gramin dak sevak');
-    const nonRecruitmentNotice = /\b(result|merit list|shortlist|selection list|document verification|engagement status|schedule|corrigendum|answer key|admit card|press release|tender|transfer|promotion)\b/i.test(lower);
-    if (!recruitmentNotice || nonRecruitmentNotice) return;
+    if (!isIndiaPostRecruitmentNotice(text)) return;
 
     let absLink;
     try {
@@ -243,24 +257,24 @@ export function isIndiaPostRecruitmentNotice(title = '') {
     }
     if (seenHrefs.has(absLink)) return;
     seenHrefs.add(absLink);
-      items.push({
-        sourceKey: 'india_post_gds',
-        category: 'psu',
-        organization: 'India Post (Department of Posts)',
-        service: text,
-        postName: 'Gramin Dak Sevak (BPM / ABPM / Dak Sevak)',
-        notificationNo: '',
-        openingDate: '',
-        closingDate: '',
-        examDate: '',
-        qualification: 'As per the official notification',
-        ageLimit: 'As per the official notification',
-        applicationFee: 'As per the official notification',
-        detailsLink: absLink,
-        applyLink: '',
-        source: 'Official India Post GDS Online Portal',
-        sourceUrl: url
-      });
+    items.push({
+      sourceKey: 'india_post_gds',
+      category: 'psu',
+      organization: 'India Post (Department of Posts)',
+      service: text,
+      postName: 'Gramin Dak Sevak (BPM / ABPM / Dak Sevak)',
+      notificationNo: '',
+      openingDate: '',
+      closingDate: '',
+      examDate: '',
+      qualification: 'As per the official notification',
+      ageLimit: 'As per the official notification',
+      applicationFee: 'As per the official notification',
+      detailsLink: absLink,
+      applyLink: '',
+      source: 'Official India Post GDS Online Portal',
+      sourceUrl: url
+    });
   });
 
   return { success: true, source: sourceConfig.key, items: items.slice(0, 4) };
