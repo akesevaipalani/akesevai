@@ -76,8 +76,18 @@ export default function NotificationCard({ notification, lang }) {
       <p style={{ fontSize: '12px', color: '#64748b', margin: '0 0 10px' }}>{org}</p>
 
       {/* Date Tiles */}
-      {(notification.openingDate || notification.closingDate || notification.extendedClosingDate || notification.examDate) && (
+      {(notification.notificationDate || notification.sourcePublishedAt || notification.openingDate || notification.closingDate || notification.extendedClosingDate || notification.examDate) && (
         <div style={{ display: 'grid', gap: '4px', fontSize: '11.5px', background: '#f8fafc', padding: '8px 10px', borderRadius: '8px', margin: '8px 0' }}>
+          {(notification.notificationDate || notification.sourcePublishedAt) && enriched.formattedNotificationDate && (
+            <div style={{ color: '#475569', fontWeight: 600 }}>
+              {ui.cardPublishedPrefix || ui.publishedPrefix} {enriched.formattedNotificationDate}
+            </div>
+          )}
+          {notification.openingDate && enriched.formattedOpeningDate && (
+            <div style={{ color: '#0369a1', fontWeight: 700 }}>
+              {ui.cardOpeningPrefix || '🟢 Opening:'} {enriched.formattedOpeningDate}
+            </div>
+          )}
           {(notification.closingDate || notification.extendedClosingDate) && (
             <div style={{ color: appStatus.tagColor, fontWeight: 700 }}>
               {ui.cardClosingPrefix} {formattedClosingDate} ({appStatus.countdown})

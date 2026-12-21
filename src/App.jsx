@@ -1103,9 +1103,19 @@ function App() {
       if (lang) {
         localStorage.setItem('akesevai-lang', lang);
         document.cookie = `akesevai-lang=${lang}; path=/; max-age=31536000; SameSite=Lax`;
+        document.documentElement.lang = lang === 'en' ? 'en' : 'ta';
       }
     } catch (e) {}
   }, [lang]);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const handleEscClose = (e) => {
+      if (e.key === 'Escape') setMenuOpen(false);
+    };
+    window.addEventListener('keydown', handleEscClose);
+    return () => window.removeEventListener('keydown', handleEscClose);
+  }, [menuOpen]);
 
   const toggleLang = () => {
     const nextLang = lang === 'ta' ? 'en' : 'ta';
@@ -1491,6 +1501,9 @@ function App() {
 
     return (
       <div className={`app-shell ${isDark ? 'dark' : 'light'}`}>
+        <a href="#main-content" className="skip-to-content-link">
+          {lang === 'ta' ? 'முதன்மை உள்ளடக்கத்திற்குச் செல்லவும்' : 'Skip to main content'}
+        </a>
         <SEOHeadManager activeTab={page} currentToolId={page.startsWith('tools/') ? page.replace('tools/', '') : ''} />
         <CustomerLogoutModal
           isOpen={showLogoutModal}
@@ -1524,7 +1537,11 @@ function App() {
             </SpaLink>
 
             {/* MAIN NAVIGATION (DESKTOP & MOBILE DRAWER) */}
-            <nav className={menuOpen ? 'main-nav nav-open' : 'main-nav'} id="site-navigation-drawer">
+            <nav
+              className={menuOpen ? 'main-nav nav-open' : 'main-nav'}
+              id="site-navigation-drawer"
+              aria-label={lang === 'ta' ? 'முதன்மை வழிசெலுத்தல்' : 'Main navigation'}
+            >
               {/* MOBILE DRAWER TOP BAR (Visible only when mobile drawer is open) */}
               <div className="mobile-drawer-header">
                 <div className="mobile-drawer-brand">
@@ -1718,6 +1735,8 @@ function App() {
                 id="header-hamburger-menu-btn"
                 onClick={() => setMenuOpen(!menuOpen)}
                 aria-label="Toggle menu"
+                aria-expanded={menuOpen}
+                aria-controls="site-navigation-drawer"
                 title="Toggle mobile menu"
               >
                 {menuOpen ? <X size={24} /> : <Menu size={24} />}
@@ -1729,7 +1748,7 @@ function App() {
           <div className="announcement-track"><span>AK ESEVAI • PALANI'S DIGITAL SERVICE PARTNER</span><span>APPOINTMENTS OPEN TODAY • 10:00 AM - 8:00 PM</span><span>DOCUMENTS • CERTIFICATES • WELFARE SCHEMES</span><span>AK ESEVAI • PALANI'S DIGITAL SERVICE PARTNER</span></div>
         </div>
 
-        <main>
+        <main id="main-content" tabIndex={-1}>
           <Suspense fallback={<PageLoadingFallback lang={lang} />}>
             {page === 'home' && <HomePage navigate={navigate} notify={notify} lang={lang} visitorCount={visitorCount} />}
             {page === 'services' && <ServicesPage navigate={navigate} lang={lang} />}
@@ -1787,13 +1806,13 @@ function App() {
             </SpaLink>
             <p>{t.footerDesc}</p>
             <div className="footer-social-links" style={{ display: 'flex', gap: '10px', marginTop: '12px', flexWrap: 'wrap', alignItems: 'center' }}>
-              <a href={siteConfig.youtube} target="_blank" rel="noreferrer" title="YouTube: @AkEsevai" style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', background: '#FF0000', color: 'white', padding: '6px 14px', borderRadius: '20px', fontSize: '11px', fontWeight: 800, textDecoration: 'none', boxShadow: '0 3px 10px rgba(255,0,0,0.3)' }}>
+              <a href={siteConfig.youtube} target="_blank" rel="noopener noreferrer" title="YouTube: @AkEsevai" style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', background: '#FF0000', color: 'white', padding: '6px 14px', borderRadius: '20px', fontSize: '11px', fontWeight: 800, textDecoration: 'none', boxShadow: '0 3px 10px rgba(255,0,0,0.3)' }}>
                 <YoutubeIcon size={15} color="white" /> YouTube
               </a>
-              <a href={siteConfig.instagram} target="_blank" rel="noreferrer" title="Instagram: @akesevai" style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', background: 'linear-gradient(45deg, #f09433 0%, #e6683c 25%, #dc2743 50%, #cc2366 75%, #bc1888 100%)', color: 'white', padding: '6px 14px', borderRadius: '20px', fontSize: '11px', fontWeight: 800, textDecoration: 'none', boxShadow: '0 3px 10px rgba(225,48,108,0.3)' }}>
+              <a href={siteConfig.instagram} target="_blank" rel="noopener noreferrer" title="Instagram: @akesevai" style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', background: 'linear-gradient(45deg, #f09433 0%, #e6683c 25%, #dc2743 50%, #cc2366 75%, #bc1888 100%)', color: 'white', padding: '6px 14px', borderRadius: '20px', fontSize: '11px', fontWeight: 800, textDecoration: 'none', boxShadow: '0 3px 10px rgba(225,48,108,0.3)' }}>
                 <InstagramIcon size={15} color="white" /> Instagram
               </a>
-              <a href={siteConfig.facebook} target="_blank" rel="noreferrer" title="Facebook Page" style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', background: '#1877F2', color: 'white', padding: '6px 14px', borderRadius: '20px', fontSize: '11px', fontWeight: 800, textDecoration: 'none', boxShadow: '0 3px 10px rgba(24,119,242,0.3)' }}>
+              <a href={siteConfig.facebook} target="_blank" rel="noopener noreferrer" title="Facebook Page" style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', background: '#1877F2', color: 'white', padding: '6px 14px', borderRadius: '20px', fontSize: '11px', fontWeight: 800, textDecoration: 'none', boxShadow: '0 3px 10px rgba(24,119,242,0.3)' }}>
                 <FacebookIcon size={15} color="white" /> Facebook
               </a>
             </div>

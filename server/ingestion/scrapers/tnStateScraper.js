@@ -3,7 +3,7 @@ import * as cheerio from 'cheerio';
 import { safeFetchHtml } from '../fetchHelper.js';
 import { EXPLICIT_SOURCE_DOMAIN_MAP, validateExplicitSourceUrl } from '../officialDomainPolicy.js';
 import { parseDateDetailed, isGenericRootHomepage } from '../../../src/utils/notificationDateHelper.js';
-import { isGenericListingOrDirectoryUrl } from '../trustScoringEngine.js';
+import { isGenericListingOrDirectoryUrl, isNonRecruitmentNotice } from '../trustScoringEngine.js';
 
 function withSourceKey(sourceConfig, options = {}, fallbackKey = '') {
   const canonicalFallback = String(fallbackKey || '').trim();
@@ -87,7 +87,19 @@ export function resolveUrlSafe(href, baseUrl) {
 
 function normalizeUrlForCompare(rawUrl) {
   if (!rawUrl || typeof rawUrl !== 'string') return '';
-  return rawUrl.trim().split('#')[0].replace(/\/+$/, '').toLowerCase();
+  const trimmed = rawUrl.trim().split('#')[0];
+  try {
+    const u = new URL(trimmed);
+    const host = u.hostname.toLowerCase().replace(/^www\./, '');
+    const pathname = (u.pathname || '/').replace(/\/+$/, '').toLowerCase() || '/';
+    const sortedParams = [...u.searchParams.entries()]
+      .sort(([ak, av], [bk, bv]) => ak.localeCompare(bk) || av.localeCompare(bv))
+      .map(([k, v]) => `${k.toLowerCase()}=${v}`)
+      .join('&');
+    return `${host}${pathname}${sortedParams ? `?${sortedParams}` : ''}`;
+  } catch {
+    return trimmed.replace(/\/+$/, '').toLowerCase();
+  }
 }
 
 function isPdfUrl(rawUrl) {
@@ -614,7 +626,7 @@ export async function scrapeTnpscNotifications(sourceConfig, options = {}) {
         const deptIdx = colMap.department;
 
         const postCol = $(cols[postIdx]).text().replace(/\s+/g, ' ').trim();
-        if (!postCol || postCol.length <= 5 || postCol.toLowerCase().includes('name of the post')) {
+        if (!postCol || postCol.length <= 5 || postCol.toLowerCase().includes('name of the post') || isNonRecruitmentNotice(postCol)) {
           continue;
         }
 
@@ -694,7 +706,7 @@ export async function scrapeTnpscNotifications(sourceConfig, options = {}) {
         .replace(/\s+/g, ' ')
         .trim();
 
-      if (!cleanService || cleanService.length <= 3 || cleanService.toLowerCase().includes('name of the post')) {
+      if (!cleanService || cleanService.length <= 3 || cleanService.toLowerCase().includes('name of the post') || isNonRecruitmentNotice(cleanService)) {
         continue;
       }
 
@@ -1067,7 +1079,7 @@ export async function scrapeTrbNotifications(sourceConfig, options = {}) {
 
       const rowText = $(row).text().replace(/\s+/g, ' ').trim();
       const service = $(cols[serviceIdx]).text().replace(/\s+/g, ' ').trim();
-      if (!service || service.length <= 5 || service.toLowerCase().includes('name of the post')) {
+      if (!service || service.length <= 5 || service.toLowerCase().includes('name of the post') || isNonRecruitmentNotice(service)) {
         continue;
       }
 
@@ -1221,7 +1233,7 @@ export async function scrapeMrbNotifications(sourceConfig, options = {}) {
         postName = titleSource.split(/[\(\.\n]/)[0].trim().slice(0, 100);
       }
 
-      if (!postName || postName.length < 3 || postName.toLowerCase().includes('name of the post')) {
+      if (!postName || postName.length < 3 || postName.toLowerCase().includes('name of the post') || isNonRecruitmentNotice(postName) || isNonRecruitmentNotice(descText)) {
         continue;
       }
 

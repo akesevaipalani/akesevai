@@ -1157,16 +1157,23 @@ export function registerNotificationAndIngestionRoutes(app, deps) {
 
   // 1. GET all notifications (Public only sees 'published' or legacy; pending/quarantined/rejected isolated)
   app.get('/api/notifications', async (req, res) => {
-    const { category, status, search, includePending } = req.query || {};
+    const rawQuery = req.query || {};
+    const safeQueryStr = (val) => (typeof val === 'string' ? val.trim() : '');
+    const category = safeQueryStr(rawQuery.category);
+    const status = safeQueryStr(rawQuery.status);
+    const search = safeQueryStr(rawQuery.search);
+    const includePending = safeQueryStr(rawQuery.includePending);
+    const includeExpired = safeQueryStr(rawQuery.includeExpired);
+    const ingestionStatusQuery = safeQueryStr(rawQuery.ingestionStatus);
     const today = getKolkataToday();
     const auth = resolveAuthContext(req);
     const parsedAdminAuth = parseAdminAuthHeaders(req.headers);
-    const isAdminViewRequested = String(req.query?.adminView || '').trim().toLowerCase() === 'true';
+    const isAdminViewRequested = safeQueryStr(rawQuery.adminView).toLowerCase() === 'true';
 
     // H-R1 / L-201: Never silently downgrade invalid, expired, or malformed Admin auth headers to public seed fallback
     if (
       !auth.isAdmin &&
-      (isAdminViewRequested || (parsedAdminAuth.hasAuthHeader && (req.query?.includeExpired === 'true' || includePending === 'true')))
+      (isAdminViewRequested || (parsedAdminAuth.hasAuthHeader && (includeExpired === 'true' || includePending === 'true')))
     ) {
       return res.status(401).json({
         success: false,
@@ -1236,7 +1243,9 @@ export function registerNotificationAndIngestionRoutes(app, deps) {
       return res.json(pendingProcessed);
     }
 
-    const isAdminFullListing = Boolean(auth.isAdmin && (req.query?.includeExpired === 'true' || isAdminViewRequested));
+    const isAdminFullListing = Boolean(auth.isAdmin && (includeExpired === 'true' || isAdminViewRequested));
+
+    const ALLOWED_INGESTION_STATUSES = new Set(['published', 'pending_review', 'quarantined', 'rejected']);
 
     let rawList = [];
     let dbReadFailed = false;
@@ -1263,8 +1272,8 @@ export function registerNotificationAndIngestionRoutes(app, deps) {
           } else {
             filter.$or = publishedCondition.$or;
           }
-        } else if (req.query.ingestionStatus && req.query.ingestionStatus !== 'all') {
-          filter.ingestionStatus = req.query.ingestionStatus;
+        } else if (ingestionStatusQuery && ingestionStatusQuery !== 'all' && ALLOWED_INGESTION_STATUSES.has(ingestionStatusQuery)) {
+          filter.ingestionStatus = ingestionStatusQuery;
         }
 
         rawList = await Notification.find(filter).sort({ updatedAt: -1, _id: -1 }).maxTimeMS(4000).lean();
@@ -1348,6 +1357,8 @@ export function registerNotificationAndIngestionRoutes(app, deps) {
       processedList = processedList.filter((n) => n.isActivePublicOpportunity === true);
     } else if (normStatusLower === 'active' || normStatusLower === 'active_app' || normStatusLower === 'active_jobs' || normStatusLower === 'open' || normStatusQuery === NOTIFICATION_LIFECYCLE_STATUS.APPLICATION_OPEN) {
       processedList = processedList.filter((n) => n.isActiveApplication === true);
+    } else if (normStatusLower === 'upcoming_applications' || normStatusLower === 'not_started' || normStatusQuery === NOTIFICATION_LIFECYCLE_STATUS.APPLICATION_UPCOMING) {
+      processedList = processedList.filter((n) => n.lifecycleStatus === NOTIFICATION_LIFECYCLE_STATUS.APPLICATION_UPCOMING || n.isUpcomingApplication === true);
     } else if (normStatusLower === 'closed_applications') {
       processedList = processedList.filter((n) => n.appStatus.isExpired || n.lifecycleStatus === NOTIFICATION_LIFECYCLE_STATUS.APPLICATION_CLOSED);
     } else if (normStatusLower === 'upcoming_exams' || normStatusLower === 'upcoming_exam' || normStatusLower === 'upcoming' || normStatusQuery === NOTIFICATION_LIFECYCLE_STATUS.EXAM_SCHEDULED || normStatusQuery === RECRUITMENT_AUDIT_STATUS.UPCOMING_EXAM) {
@@ -1402,7 +1413,7 @@ export function registerNotificationAndIngestionRoutes(app, deps) {
       processedList = processedList.filter((n) => n.auditClassification === RECRUITMENT_AUDIT_STATUS.EXPIRED || n.isArchived === true || n.isApplicationArchived || !n.isNotificationActive);
     } else if (normStatusLower === 'app_closed' || normStatusQuery === NOTIFICATION_LIFECYCLE_STATUS.APPLICATION_CLOSED) {
       processedList = processedList.filter((n) => n.lifecycleStatus === NOTIFICATION_LIFECYCLE_STATUS.APPLICATION_CLOSED || n.lifecycleStatus === NOTIFICATION_LIFECYCLE_STATUS.CANCELLED || n.isApplicationArchived || !n.isNotificationActive || n.appStatus.isExpired);
-    } else if (req.query.includeExpired !== 'true') {
+    } else if (includeExpired !== 'true') {
       // By default for public feed, show active opportunities, upcoming exams, postponed exams,
       // completed exams awaiting results, and published verified results (excluding closed/archived & cancelled)
       processedList = processedList.filter((n) => n.isNotificationActive);
@@ -1450,7 +1461,8 @@ export function registerNotificationAndIngestionRoutes(app, deps) {
         ...auditReport
       });
     } catch (err) {
-      return res.status(500).json({ success: false, error: 'LIFECYCLE_AUDIT_ERROR', message: err.message });
+      console.error('Lifecycle audit error:', err?.message || 'Unknown error');
+      return res.status(500).json({ success: false, error: 'LIFECYCLE_AUDIT_ERROR', message: 'Failed to execute lifecycle audit.' });
     }
   });
 
@@ -1491,7 +1503,8 @@ export function registerNotificationAndIngestionRoutes(app, deps) {
         notifications: all
       });
     } catch (err) {
-      res.status(500).json({ success: false, error: 'SYNC_ERROR', message: err.message });
+      console.error('Master notification sync error:', err?.message || 'Unknown error');
+      res.status(500).json({ success: false, error: 'SYNC_ERROR', message: 'Failed to sync notifications.' });
     }
   });
 
@@ -1532,7 +1545,8 @@ export function registerNotificationAndIngestionRoutes(app, deps) {
         notifications: all
       });
     } catch (err) {
-      res.status(500).json({ success: false, error: 'SYNC_ERROR', message: err.message });
+      console.error('Master notification sync error:', err?.message || 'Unknown error');
+      res.status(500).json({ success: false, error: 'SYNC_ERROR', message: 'Failed to sync notifications.' });
     }
   });
 

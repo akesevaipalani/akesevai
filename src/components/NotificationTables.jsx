@@ -1149,6 +1149,7 @@ export default function NotificationTables({ forceAdmin, lang = 'ta' }) {
     )).length;
     return {
       openApplications: list.filter((n) => n.isActiveApplication).length,
+      upcomingApplications: list.filter((n) => n.lifecycleStatus === 'APPLICATION_UPCOMING' || n.isUpcomingApplication === true).length,
       closedApplications: list.filter((n) => n.appStatus.isExpired || n.lifecycleStatus === 'APPLICATION_CLOSED').length,
       upcomingExams: list.filter((n) => n.lifecycleStatus === 'EXAM_SCHEDULED' || n.examStatus.isUpcoming || n.examStatus.isToday).length,
       completedExams: list.filter((n) => n.examLifecycleStatus === 'EXAM_COMPLETED' || n.examStatus.isCompleted).length,
@@ -2855,6 +2856,15 @@ export default function NotificationTables({ forceAdmin, lang = 'ta' }) {
           </button>
 
           <button
+            data-testid="lifecycle-view-upcoming-applications"
+            className={`status-pill-btn ${statusFilter === 'upcoming_applications' ? 'pill-active' : ''}`}
+            onClick={() => setStatusFilter('upcoming_applications')}
+            style={statusFilter === 'upcoming_applications' ? { background: '#b45309', color: '#ffffff', borderColor: '#b45309' } : {}}
+          >
+            {ui.filterUpcomingApp || (resolvedLang === 'en' ? '⏳ Upcoming Applications' : '⏳ விரைவில் தொடங்கும் விண்ணப்பங்கள்')} ({lifecycleViewCounts.upcomingApplications})
+          </button>
+
+          <button
             data-testid="lifecycle-view-closed-applications"
             className={`status-pill-btn ${statusFilter === 'closed_applications' ? 'pill-active' : ''}`}
             onClick={() => setStatusFilter('closed_applications')}
@@ -3063,7 +3073,7 @@ export default function NotificationTables({ forceAdmin, lang = 'ta' }) {
             </button>
           </div>
         ) : (
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(360px, 1fr))', gap: '20px' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 320px), 1fr))', gap: '20px' }}>
             {filteredNotifications.map((notif) => {
               const catCfg = CATEGORY_CONFIG[notif.category] || CATEGORY_CONFIG.all;
               const Icon = catCfg.icon || Building2;
@@ -3176,7 +3186,7 @@ export default function NotificationTables({ forceAdmin, lang = 'ta' }) {
                       </div>
 
                       <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '2px' }}>
-                        {notif.notificationDate && (
+                        {(notif.notificationDate || notif.sourcePublishedAt) && notif.formattedNotificationDate && (
                           <span style={{ fontSize: '11px', color: '#64748b', fontWeight: 700 }}>
                             {ui.publishedPrefix} {notif.formattedNotificationDate}
                           </span>

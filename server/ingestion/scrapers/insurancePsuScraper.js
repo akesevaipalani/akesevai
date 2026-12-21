@@ -2,6 +2,7 @@
 import * as cheerio from 'cheerio';
 import { safeFetchHtml } from '../fetchHelper.js';
 import { EXPLICIT_SOURCE_DOMAIN_MAP } from '../officialDomainPolicy.js';
+import { isNonRecruitmentNotice } from '../trustScoringEngine.js';
 
 function withSourceKey(sourceConfig, options = {}, fallbackKey = '') {
   const canonicalFallback = String(fallbackKey || '').trim();
@@ -87,7 +88,7 @@ export async function scrapeLicNotifications(sourceConfig, options = {}) {
       !lower.includes('privacy policy') &&
       !lower.includes('disclaimer');
 
-    if (isLicRecruit && !seenTitles.has(text)) {
+    if (isLicRecruit && !isNonRecruitmentNotice(text) && !seenTitles.has(text)) {
       seenTitles.add(text);
       items.push({
         sourceKey: 'lic_careers',
@@ -144,7 +145,7 @@ export async function scrapeNiaclNotifications(sourceConfig, options = {}) {
 
     const isPast = lower.includes('archive') || lower.includes('final result announced');
 
-    if (isNiaclJob && !isPast && !seenTitles.has(text)) {
+    if (isNiaclJob && !isPast && !isNonRecruitmentNotice(text) && !seenTitles.has(text)) {
       seenTitles.add(text);
       items.push({
         sourceKey: 'niacl_careers',
@@ -193,6 +194,7 @@ export async function scrapeBelNotifications(sourceConfig, options = {}) {
     if (!title) {
       title = $(box).find('h2, h3, h4, h5, strong, b').first().text().trim() || rawText.slice(0, 100);
     }
+    if (isNonRecruitmentNotice(title)) return;
 
     let pdfLink = '';
     let applyLink = '';
@@ -275,7 +277,7 @@ export async function scrapeBhelNotifications(sourceConfig, options = {}) {
       if (href.includes('archives/') || href.includes('format') || href.includes('taclaim')) return;
 
       const title = currentGroup ? `${currentGroup} - ${text}` : text;
-      if (seenHeadings.has(title) || text.length < 3) return;
+      if (seenHeadings.has(title) || text.length < 3 || isNonRecruitmentNotice(title)) return;
       seenHeadings.add(title);
 
       items.push({

@@ -6,7 +6,8 @@
 import * as cheerio from 'cheerio';
 import { safeFetchHtml, classifyPdfBuffer } from '../fetchHelper.js';
 import { validateExplicitSourceUrl } from '../officialDomainPolicy.js';
-import { isGenericListingOrDirectoryUrl } from '../trustScoringEngine.js';
+import { isGenericListingOrDirectoryUrl, isNonRecruitmentNotice } from '../trustScoringEngine.js';
+import { extractInlineDateFields } from './tnStateScraper.js';
 import { TAMIL_NADU_38_DISTRICTS } from '../districtSourcesInventory.js';
 import {
   parseDateDetailed,
@@ -286,6 +287,34 @@ function analyzeClosingDate(rawDateStr, todayIso = getKolkataToday().isoDate) {
   return { valid: true, parsedIso: iso, isExpired, reason: 'VALID_DATE' };
 }
 
+function validateDistrictDatePair(rawStart, rawEnd, todayIso = getKolkataToday().isoDate) {
+  const startStr = String(rawStart || '').trim();
+  const endStr = String(rawEnd || '').trim();
+  const startAnalysis = startStr ? analyzeClosingDate(startStr, todayIso) : { valid: true, parsedIso: '', isExpired: false, reason: 'EMPTY' };
+  const closingAnalysis = analyzeClosingDate(endStr, todayIso);
+
+  const openingInvalid = Boolean(startStr && !startAnalysis.valid && !isKnownDescriptiveDateText(startStr));
+  const closingInvalid = Boolean(endStr && !closingAnalysis.valid && !isKnownDescriptiveDateText(endStr));
+  const reversedRange = Boolean(
+    startAnalysis.valid &&
+    closingAnalysis.valid &&
+    startAnalysis.parsedIso &&
+    closingAnalysis.parsedIso &&
+    closingAnalysis.parsedIso < startAnalysis.parsedIso
+  );
+
+  return {
+    openingDate: openingInvalid ? '' : startStr,
+    closingDate: (closingInvalid || reversedRange) ? '' : endStr,
+    closingAnalysis: reversedRange
+      ? { valid: false, parsedIso: '', isExpired: false, reason: 'CLOSING_BEFORE_OPENING_DATE' }
+      : closingAnalysis,
+    openingInvalid,
+    closingInvalid,
+    reversedRange
+  };
+}
+
 /**
  * Parses Standard NIC S3WaaS Recruitment Tables
  * Covers Collectorate, DHS, DRDA, DCPU, ATMA notices
@@ -310,14 +339,45 @@ export function extractS3waasTableNotifications(html, sourceConfig, options = {}
     const cells = $row.find('td');
     if (cells.length < 3) return; // Skip headers or invalid rows
 
-    // Title / Post name cell
-    const titleCell = $row.find('td.views-field-title, td:nth-child(1), td:nth-child(2)').first();
+    // Title / Post name cell: avoid selecting numeric Sl.No column when .views-field-title is absent
+    const explicitTitleCell = $row.find('td.views-field-title').first();
+    let titleCell = explicitTitleCell;
+    let hasLeadingSerialCol = false;
+    if (titleCell.length === 0) {
+      const firstCellText = $(cells[0]).text().replace(/\s+/g, ' ').trim();
+      if (/^\d{1,4}\.?$/.test(firstCellText) && cells.length >= 4) {
+        hasLeadingSerialCol = true;
+        titleCell = $(cells[1]);
+      } else {
+        titleCell = $(cells[0]);
+      }
+    }
     const rawTitle = titleCell.text().replace(/\s+/g, ' ').trim();
-    if (!rawTitle || /^(?:sl\.?\s*no\.?|post\s*name|recruitment(?:\s*(?:title|details|notice))?|name\s*of\s*the\s*post|title)$/i.test(rawTitle)) return;
+    if (!rawTitle || /^(?:sl\.?\s*no\.?|s\.?\s*no\.?|post\s*name|recruitment(?:\s*(?:title|details|notice))?|name\s*of\s*the\s*post|title|\d{1,4}\.?)$/i.test(rawTitle)) return;
+    if (isNonRecruitmentNotice(rawTitle)) return;
 
     // Dates
-    const startCell = $row.find('td.views-field-field-start-date, td:nth-child(3)').text().trim();
-    const endCell = $row.find('td.views-field-field-end-date, td:nth-child(4)').text().trim();
+    const explicitStart = $row.find('td.views-field-field-start-date').first().text().trim();
+    const explicitEnd = $row.find('td.views-field-field-end-date').first().text().trim();
+    let startCell = explicitStart;
+    let endCell = explicitEnd;
+    if (!startCell && !endCell) {
+      if (hasLeadingSerialCol && cells.length >= 5) {
+        const c2 = $(cells[2]).text().trim();
+        const c3 = $(cells[3]).text().trim();
+        const c4 = $(cells[4]).text().trim();
+        if (parseDateDetailed(c2).valid) {
+          startCell = c2;
+          endCell = c3;
+        } else {
+          startCell = c3;
+          endCell = c4;
+        }
+      } else {
+        startCell = $(cells[2]).text().trim();
+        endCell = cells.length >= 4 ? $(cells[3]).text().trim() : '';
+      }
+    }
 
     // PDF link (strictly validated against unsafe schemes & explicit district domain policy)
     let pdfUrl = '';
@@ -332,10 +392,12 @@ export function extractS3waasTableNotifications(html, sourceConfig, options = {}
     });
     const applyLink = extractDistrictApplyLink($, $row, baseUrl, sourceConfig, options);
 
-    const closingAnalysis = analyzeClosingDate(endCell, options.todayIso || getKolkataToday().isoDate);
+    const todayIso = options.todayIso || getKolkataToday().isoDate;
+    const dateCheck = validateDistrictDatePair(startCell, endCell, todayIso);
+    const closingAnalysis = dateCheck.closingAnalysis;
     const vacancies = extractExplicitVacancies(rawTitle);
     const qualification = extractExplicitQualification(rawTitle);
-    const identityFingerprint = computeIdentityFingerprint(sourceConfig.organization, rawTitle, closingAnalysis.parsedIso || endCell);
+    const identityFingerprint = computeIdentityFingerprint(sourceConfig.organization, rawTitle, closingAnalysis.parsedIso || dateCheck.closingDate);
 
     // Quarantine determination
     let ingestionStatus = 'pending_review';
@@ -344,9 +406,15 @@ export function extractS3waasTableNotifications(html, sourceConfig, options = {}
     if (!pdfUrl) {
       ingestionStatus = 'quarantined';
       quarantineReason = 'MISSING_OFFICIAL_SOURCE_EVIDENCE';
-    } else if (!closingAnalysis.valid && endCell) {
+    } else if (dateCheck.reversedRange) {
+      ingestionStatus = 'quarantined';
+      quarantineReason = 'CLOSING_BEFORE_OPENING_DATE';
+    } else if (dateCheck.closingInvalid) {
       ingestionStatus = 'quarantined';
       quarantineReason = 'INVALID_CLOSING_DATE';
+    } else if (dateCheck.openingInvalid) {
+      ingestionStatus = 'quarantined';
+      quarantineReason = 'INVALID_OPENING_DATE';
     }
 
     items.push({
@@ -363,8 +431,8 @@ export function extractS3waasTableNotifications(html, sourceConfig, options = {}
       vacancies: vacancies || 'Not Specified',
       ageLimit: 'Refer Official Notification',
       applicationFee: 'Refer Official Notification',
-      openingDate: startCell || '',
-      closingDate: endCell || '',
+      openingDate: dateCheck.openingDate,
+      closingDate: dateCheck.closingDate,
       examDate: 'To Be Announced',
       detailsLink: pdfUrl || '',
       pdfUrl: pdfUrl || '',
@@ -406,7 +474,8 @@ export function extractEcourtTableNotifications(html, sourceConfig, options = {}
     if (cells.length < 3) return;
 
     const rawTitle = $(cells[1] || cells[0]).text().replace(/\s+/g, ' ').trim();
-    if (!rawTitle || /^(?:sl\.?\s*no\.?|post\s*name|recruitment(?:\s*(?:title|details|notice))?|name\s*of\s*the\s*post|description)$/i.test(rawTitle)) return;
+    if (!rawTitle || /^(?:sl\.?\s*no\.?|s\.?\s*no\.?|post\s*name|recruitment(?:\s*(?:title|details|notice))?|name\s*of\s*the\s*post|description|\d{1,4}\.?)$/i.test(rawTitle)) return;
+    if (isNonRecruitmentNotice(rawTitle)) return;
 
     const startCell = $(cells[2]).text().trim();
     const endCell = cells.length >= 4 ? $(cells[3]).text().trim() : '';
@@ -422,10 +491,12 @@ export function extractEcourtTableNotifications(html, sourceConfig, options = {}
     });
     const applyLink = extractDistrictApplyLink($, $row, baseUrl, sourceConfig, options);
 
-    const closingAnalysis = analyzeClosingDate(endCell, options.todayIso || getKolkataToday().isoDate);
+    const todayIso = options.todayIso || getKolkataToday().isoDate;
+    const dateCheck = validateDistrictDatePair(startCell, endCell, todayIso);
+    const closingAnalysis = dateCheck.closingAnalysis;
     const vacancies = extractExplicitVacancies(rawTitle);
     const qualification = extractExplicitQualification(rawTitle);
-    const identityFingerprint = computeIdentityFingerprint(sourceConfig.organization, rawTitle, closingAnalysis.parsedIso || endCell);
+    const identityFingerprint = computeIdentityFingerprint(sourceConfig.organization, rawTitle, closingAnalysis.parsedIso || dateCheck.closingDate);
 
     let ingestionStatus = 'pending_review';
     let quarantineReason = null;
@@ -433,9 +504,15 @@ export function extractEcourtTableNotifications(html, sourceConfig, options = {}
     if (!pdfUrl) {
       ingestionStatus = 'quarantined';
       quarantineReason = 'MISSING_OFFICIAL_SOURCE_EVIDENCE';
-    } else if (!closingAnalysis.valid && endCell) {
+    } else if (dateCheck.reversedRange) {
+      ingestionStatus = 'quarantined';
+      quarantineReason = 'CLOSING_BEFORE_OPENING_DATE';
+    } else if (dateCheck.closingInvalid) {
       ingestionStatus = 'quarantined';
       quarantineReason = 'INVALID_CLOSING_DATE';
+    } else if (dateCheck.openingInvalid) {
+      ingestionStatus = 'quarantined';
+      quarantineReason = 'INVALID_OPENING_DATE';
     }
 
     items.push({
@@ -452,8 +529,8 @@ export function extractEcourtTableNotifications(html, sourceConfig, options = {}
       vacancies: vacancies || 'Not Specified',
       ageLimit: 'Refer Official Notification',
       applicationFee: 'Refer Official Notification',
-      openingDate: startCell || '',
-      closingDate: endCell || '',
+      openingDate: dateCheck.openingDate,
+      closingDate: dateCheck.closingDate,
       examDate: 'To Be Announced',
       detailsLink: pdfUrl || '',
       pdfUrl: pdfUrl || '',
@@ -497,7 +574,8 @@ export function extractMunicipalCorpNotifications(html, sourceConfig, options = 
     const $el = $(el);
     const titleEl = $el.find('h3, h4, .title, .views-field-title, td:nth-child(2)').first();
     const rawTitle = (titleEl.text() || $el.find('a').first().text()).replace(/\s+/g, ' ').trim();
-    if (!rawTitle || /^(?:sl\.?\s*no\.?|post\s*name|recruitment(?:\s*(?:title|details|notice))?|name\s*of\s*the\s*post)$/i.test(rawTitle)) return;
+    if (!rawTitle || /^(?:sl\.?\s*no\.?|s\.?\s*no\.?|post\s*name|recruitment(?:\s*(?:title|details|notice))?|name\s*of\s*the\s*post|\d{1,4}\.?)$/i.test(rawTitle)) return;
+    if (isNonRecruitmentNotice(rawTitle)) return;
 
     let pdfUrl = '';
     const sourceKey = sourceConfig?.sourceKey || sourceConfig?.key || '';
@@ -510,14 +588,36 @@ export function extractMunicipalCorpNotifications(html, sourceConfig, options = 
     });
     const applyLink = extractDistrictApplyLink($, $el, baseUrl, sourceConfig, options);
 
-    const dateMatch = $el.text().match(/(\d{1,2}[-/.]\d{1,2}[-/.]\d{4})/g);
-    const startCell = dateMatch && dateMatch[0] ? dateMatch[0] : '';
-    const endCell = dateMatch && dateMatch[1] ? dateMatch[1] : (dateMatch && dateMatch[0] ? dateMatch[0] : '');
+    const cardText = $el.text().replace(/\s+/g, ' ').trim();
+    const inlineDates = extractInlineDateFields(cardText);
+    const dateMatch = cardText.match(/(\d{1,2}[-/.]\d{1,2}[-/.]\d{4}|\d{1,2}\s+[A-Za-z]{3,9},?\s+\d{4})/g);
 
-    const closingAnalysis = analyzeClosingDate(endCell, options.todayIso || getKolkataToday().isoDate);
-    const vacancies = extractExplicitVacancies(rawTitle + ' ' + $el.text());
-    const qualification = extractExplicitQualification(rawTitle + ' ' + $el.text());
-    const identityFingerprint = computeIdentityFingerprint(sourceConfig.organization, rawTitle, closingAnalysis.parsedIso || endCell);
+    let startCell = inlineDates.openingDate || '';
+    let endCell = inlineDates.closingDate || '';
+    let publishedCell = inlineDates.sourcePublishedAt || '';
+
+    if (!startCell && !endCell && dateMatch) {
+      if (dateMatch.length >= 2) {
+        startCell = dateMatch[0];
+        endCell = dateMatch[1];
+      } else if (dateMatch.length === 1) {
+        if (/\b(last\s+date|closing|closes?\s+on|deadline|apply\s+before|submit\s+before)\b/i.test(cardText)) {
+          endCell = dateMatch[0];
+        } else if (/\b(published|dated|issued|notification\s+date)\b/i.test(cardText)) {
+          publishedCell = dateMatch[0];
+        } else {
+          // Do not fabricate openingDate = closingDate from a single unlabeled date
+          endCell = dateMatch[0];
+        }
+      }
+    }
+
+    const todayIso = options.todayIso || getKolkataToday().isoDate;
+    const dateCheck = validateDistrictDatePair(startCell, endCell, todayIso);
+    const closingAnalysis = dateCheck.closingAnalysis;
+    const vacancies = extractExplicitVacancies(rawTitle + ' ' + cardText);
+    const qualification = extractExplicitQualification(rawTitle + ' ' + cardText);
+    const identityFingerprint = computeIdentityFingerprint(sourceConfig.organization, rawTitle, closingAnalysis.parsedIso || dateCheck.closingDate);
 
     let ingestionStatus = 'pending_review';
     let quarantineReason = null;
@@ -525,9 +625,15 @@ export function extractMunicipalCorpNotifications(html, sourceConfig, options = 
     if (!pdfUrl) {
       ingestionStatus = 'quarantined';
       quarantineReason = 'MISSING_OFFICIAL_SOURCE_EVIDENCE';
-    } else if (!closingAnalysis.valid && endCell) {
+    } else if (dateCheck.reversedRange) {
+      ingestionStatus = 'quarantined';
+      quarantineReason = 'CLOSING_BEFORE_OPENING_DATE';
+    } else if (dateCheck.closingInvalid || inlineDates.invalidDateFields.includes('closingDate')) {
       ingestionStatus = 'quarantined';
       quarantineReason = 'INVALID_CLOSING_DATE';
+    } else if (dateCheck.openingInvalid || inlineDates.invalidDateFields.includes('openingDate')) {
+      ingestionStatus = 'quarantined';
+      quarantineReason = 'INVALID_OPENING_DATE';
     }
 
     items.push({
@@ -544,9 +650,11 @@ export function extractMunicipalCorpNotifications(html, sourceConfig, options = 
       vacancies: vacancies || 'Not Specified',
       ageLimit: 'Refer Official Notification',
       applicationFee: 'Refer Official Notification',
-      openingDate: startCell || '',
-      closingDate: endCell || '',
-      examDate: 'To Be Announced',
+      notificationDate: publishedCell,
+      sourcePublishedAt: publishedCell,
+      openingDate: dateCheck.openingDate,
+      closingDate: dateCheck.closingDate,
+      examDate: inlineDates.examDate || 'To Be Announced',
       detailsLink: pdfUrl || '',
       pdfUrl: pdfUrl || '',
       applyLink,

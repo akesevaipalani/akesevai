@@ -26,6 +26,7 @@ export const NOTIFICATION_UI_LABELS = {
     hideFinished: '🚫 பழைய / முடிந்தவற்றை மறை (Hide Expired & Completed)',
     filterHeading: 'வடிகட்டிகள் (Filter):',
     filterAll: '📋 அனைத்து நேரலை அறிவிப்புகள் (All Active)',
+    filterUpcomingApp: '🟡 விரைவில் தொடங்கும் விண்ணப்பங்கள் (Upcoming)',
     filterActiveApp: '🔥 விண்ணப்பம் நடைபெறுகிறது (Active Applications)',
     filterActiveJobs: '💼 நடப்பு அரசு வேலைகள் (Current Govt Jobs)',
     filterUpcomingExam: '📚 தேர்வு நடைபெற உள்ளது (Upcoming Exams)',
@@ -51,6 +52,7 @@ export const NOTIFICATION_UI_LABELS = {
     pendingNewTabLabel: '📥 புதிய அறிவிப்புகள் ஒப்புதல் (New Pending)',
     pendingDateCorrectionsTabLabel: '🗓️ தேதி திருத்தம் / புதுப்பிப்பு ஒப்புதல் (Date Corrections & Updates)',
     lifecycleLabels: {
+      APPLICATION_UPCOMING: '🟡 விண்ணப்பம் விரைவில் தொடங்கும் (Upcoming)',
       APPLICATION_OPEN: '🟢 விண்ணப்பம் திறந்துள்ளது (Application Open)',
       APPLICATION_CLOSED: '📦 விண்ணப்பம் முடிந்தது / காப்பகம் (Application Closed)',
       EXAM_SCHEDULED: '📅 தேர்வு திட்டமிடப்பட்டுள்ளது (Exam Scheduled)',
@@ -86,6 +88,8 @@ export const NOTIFICATION_UI_LABELS = {
     extendedClosingDateLabel: 'நீட்டிக்கப்பட்ட கடைசி தேதி:',
     originalClosingDateLabel: 'அசல் கடைசி தேதி:',
     examDateLabel: 'தேர்வு தேதி (Exam Date):',
+    cardPublishedPrefix: '📢 வெளியீடு:',
+    cardOpeningPrefix: '🗓️ தொடக்கம்:',
     cardClosingPrefix: '⏰ கடைசி தேதி:',
     cardExamPrefix: '📝 தேர்வு தேதி:',
     cardResultPrefix: '📊 முடிவு:',
@@ -203,6 +207,7 @@ export const NOTIFICATION_UI_LABELS = {
     hideFinished: '🚫 Hide Expired & Finished Exams',
     filterHeading: 'Filter:',
     filterAll: '📋 All Active Notifications',
+    filterUpcomingApp: '🟡 Upcoming Applications',
     filterActiveApp: '🔥 Active Applications',
     filterActiveJobs: '💼 Current Government Jobs',
     filterUpcomingExam: '📚 Upcoming Exams',
@@ -228,6 +233,7 @@ export const NOTIFICATION_UI_LABELS = {
     pendingNewTabLabel: '📥 New Notifications Pending Approval',
     pendingDateCorrectionsTabLabel: '🗓️ Date Corrections & Updates Pending Approval',
     lifecycleLabels: {
+      APPLICATION_UPCOMING: '🟡 Upcoming Application',
       APPLICATION_OPEN: '🟢 Application Open',
       APPLICATION_CLOSED: '📦 Application Closed',
       EXAM_SCHEDULED: '📅 Exam Scheduled',
@@ -263,6 +269,8 @@ export const NOTIFICATION_UI_LABELS = {
     extendedClosingDateLabel: 'Extended Closing Date:',
     originalClosingDateLabel: 'Original Closing Date:',
     examDateLabel: 'Exam Date:',
+    cardPublishedPrefix: '📢 Published:',
+    cardOpeningPrefix: '🗓️ Opens:',
     cardClosingPrefix: '⏰ Closing Date:',
     cardExamPrefix: '📝 Exam Date:',
     cardResultPrefix: '📊 Result:',
@@ -412,6 +420,7 @@ export const DATE_STATUS = {
 };
 
 export const NOTIFICATION_LIFECYCLE_STATUS = Object.freeze({
+  APPLICATION_UPCOMING: 'APPLICATION_UPCOMING',
   APPLICATION_OPEN: 'APPLICATION_OPEN',
   APPLICATION_CLOSED: 'APPLICATION_CLOSED',
   EXAM_SCHEDULED: 'EXAM_SCHEDULED',
@@ -434,6 +443,7 @@ export const RECRUITMENT_AUDIT_STATUS = Object.freeze({
 export const VALID_LIFECYCLE_STATUS_SET = new Set(Object.values(NOTIFICATION_LIFECYCLE_STATUS));
 
 export const NOTIFICATION_LIFECYCLE_STYLE_MAP = Object.freeze({
+  APPLICATION_UPCOMING: { color: '#b45309', bg: '#fffbeb', border: '#fde68a' },
   APPLICATION_OPEN: { color: '#15803d', bg: '#dcfce7', border: '#86efac' },
   APPLICATION_CLOSED: { color: '#475569', bg: '#f1f5f9', border: '#cbd5e1' },
   EXAM_SCHEDULED: { color: '#0369a1', bg: '#e0f2fe', border: '#7dd3fc' },
@@ -4053,6 +4063,11 @@ export function isNotificationActive(notif, rawTodayObj = getKolkataToday(), opt
     return true;
   }
 
+  // Rule 1B: Upcoming application (announced with valid future openingDate, not closed or invalid)
+  if (appStatus.status === 'NOT_STARTED' && appStatus.isUpcoming && !appStatus.isInvalid && !appStatus.isExpired) {
+    return true;
+  }
+
   // Rule 2: Future / today exam (supports multi-stage: prelims or mains) or upcoming admit card
   const examStages = extractExamStages(notif.examDate, notif);
   if (examStages.prelimsRaw) {
@@ -5101,8 +5116,11 @@ export function resolveNotificationLifecycleStatus(
   } else if (rawLifecycle === NOTIFICATION_LIFECYCLE_STATUS.POSTPONED || rawStatus === 'postponed' || notif?.examPostponed === true) {
     // 3. Official exam postponement
     status = NOTIFICATION_LIFECYCLE_STATUS.POSTPONED;
-  } else if (appStatus?.isOpen === true && !appStatus?.isExpired) {
-    // 4. Active application window (including verified deadline extensions)
+  } else if (appStatus?.status === 'NOT_STARTED' && appStatus?.isUpcoming && !appStatus?.isInvalid && !appStatus?.isExpired) {
+    // 3B. Upcoming application window (announced before opening date)
+    status = NOTIFICATION_LIFECYCLE_STATUS.APPLICATION_UPCOMING;
+  } else if (appStatus?.isOpen === true && !appStatus?.isExpired && !examStatus?.isCompleted) {
+    // 4. Active application window (including verified deadline extensions; never Open if exam already completed)
     status = NOTIFICATION_LIFECYCLE_STATUS.APPLICATION_OPEN;
   } else {
     const examStages = extractExamStages(notif?.examDate, notif);
@@ -5135,7 +5153,7 @@ export function resolveNotificationLifecycleStatus(
     } else if (appStatus?.isExpired || appStatus?.status === 'CLOSED' || rawStatus === 'closed' || rawStatus === 'expired' || notif?.isArchived === true) {
       status = NOTIFICATION_LIFECYCLE_STATUS.APPLICATION_CLOSED;
     } else if (appStatus?.status === 'NOT_STARTED') {
-      status = NOTIFICATION_LIFECYCLE_STATUS.EXAM_SCHEDULED;
+      status = NOTIFICATION_LIFECYCLE_STATUS.APPLICATION_UPCOMING;
     } else {
       status = NOTIFICATION_LIFECYCLE_STATUS.APPLICATION_CLOSED;
     }
@@ -5236,6 +5254,10 @@ export function classifyRecruitmentAuditStatus(notif = {}, rawTodayObj = getKolk
 
   if (appStatus?.isOpen === true && !appStatus?.isExpired) {
     return RECRUITMENT_AUDIT_STATUS.APPLICATION_OPEN;
+  }
+
+  if (appStatus?.status === 'NOT_STARTED' && appStatus?.isUpcoming && !appStatus?.isInvalid && !appStatus?.isExpired) {
+    return RECRUITMENT_AUDIT_STATUS.UPCOMING_EXAM;
   }
 
   if (hasUpcomingExam) {
@@ -5390,7 +5412,7 @@ export function enrichNotificationWithDateStatus(notif, todayObj = getKolkataTod
   const formattedLastVerifiedAt = formatIstTimestamp(lastVerifiedAt, lang);
   const formattedInterviewDate = formatDisplayDate(notif.interviewDate || notif.walkInDate, { lang });
   const formattedDvDate = formatDisplayDate(notif.documentVerificationDate || notif.dvDate || notif.selectionDate || notif.counsellingDate, { lang });
-  const formattedNotificationDate = formatDisplayDate(notif.notificationDate || openInput, { lang });
+  const formattedNotificationDate = formatDisplayDate(notif.notificationDate || notif.sourcePublishedAt || openInput, { lang });
 
   const hasValidApplyUrl = isSafeHttpUrl(notif.applyLink);
   const applyUrlPolicy = notif.applyLink
@@ -5503,6 +5525,7 @@ export function enrichNotificationWithDateStatus(notif, todayObj = getKolkataTod
     (
       auditClassification === RECRUITMENT_AUDIT_STATUS.APPLICATION_OPEN ||
       auditClassification === RECRUITMENT_AUDIT_STATUS.UPCOMING_EXAM ||
+      lifecycleStatus === NOTIFICATION_LIFECYCLE_STATUS.APPLICATION_UPCOMING ||
       lifecycleStatus === NOTIFICATION_LIFECYCLE_STATUS.POSTPONED
     )
   );
@@ -5678,6 +5701,15 @@ export function enrichNotificationWithDateStatus(notif, todayObj = getKolkataTod
       isActiveApplication
     ),
     isActiveApplication,
+    isUpcomingApplication: Boolean(
+      appStatus.status === 'NOT_STARTED' &&
+      appStatus.isUpcoming &&
+      !appStatus.isInvalid &&
+      !appStatus.isExpired &&
+      !isCancelled &&
+      !isQuarantined &&
+      isPublished
+    ),
     isUpcomingExam: examStatus.isUpcoming || examStatus.isToday || Boolean(stageTimeline.mainsStatus && (stageTimeline.mainsStatus.isUpcoming || stageTimeline.mainsStatus.isToday)),
     isUpcomingInterview: Boolean((stageTimeline.interviewStatus?.isUpcoming || stageTimeline.interviewStatus?.isToday) && stageTimeline.isInterviewApplicable),
     isApplicationClosed: appStatus.isExpired,
@@ -5944,6 +5976,7 @@ export function filterNotificationsForView(
 
     // Status filter (preserves all Admin lifecycle filters & verification buckets strictly)
     if ((statusFilter === 'active_app' || statusFilter === 'active_jobs') && !item.isActiveApplication) return false;
+    if (statusFilter === 'upcoming_applications' && !item.isUpcomingApplication && item.lifecycleStatus !== 'APPLICATION_UPCOMING' && item.appStatus?.status !== 'NOT_STARTED') return false;
     if (statusFilter === 'closed_applications' && !item.appStatus?.isExpired && item.lifecycleStatus !== 'APPLICATION_CLOSED') return false;
     if (statusFilter === 'verified_only' && !item.adminVerificationStatus?.isVerifiedPublished) return false;
     if (statusFilter === 'review_needed' && !item.adminVerificationStatus?.needsPublishedReview) return false;

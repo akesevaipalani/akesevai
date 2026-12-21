@@ -2,6 +2,7 @@
 import * as cheerio from 'cheerio';
 import { safeFetchHtml } from '../fetchHelper.js';
 import { EXPLICIT_SOURCE_DOMAIN_MAP, validateExplicitSourceUrl } from '../officialDomainPolicy.js';
+import { isNonRecruitmentNotice } from '../trustScoringEngine.js';
 
 function withSourceKey(sourceConfig, options = {}, fallbackKey = '') {
   const canonicalFallback = String(fallbackKey || '').trim();
@@ -97,11 +98,12 @@ export async function scrapeIndianArmyNotifications(sourceConfig, options = {}) 
 
     const lower = text.toLowerCase();
     if (
-      lower.includes('agniveer') ||
+      !isNonRecruitmentNotice(text) &&
+      (lower.includes('agniveer') ||
       lower.includes('rally') ||
       lower.includes('officer') ||
       lower.includes('soldier') ||
-      lower.includes('recruitment')
+      lower.includes('recruitment'))
     ) {
       const absLink = resolveUrlSafe(href, url);
       if (!absLink) return;
@@ -160,7 +162,7 @@ export async function scrapeIndianNavyNotifications(sourceConfig, options = {}) 
       lower.includes('callups') ||
       lower.includes('entry');
 
-    if (isNavyRecruit && !seenHeadings.has(text)) {
+    if (isNavyRecruit && !isNonRecruitmentNotice(text) && !seenHeadings.has(text)) {
       seenHeadings.add(text);
       items.push({
         sourceKey: 'indian_navy',
@@ -210,12 +212,13 @@ export async function scrapeIndianAirforceNotifications(sourceConfig, options = 
   const seen = new Set();
 
   $('a').each((_, a) => {
-    const text = $(a).text().trim().replace(/\\s+/g, ' ');
+    const text = $(a).text().trim().replace(/\s+/g, ' ');
     const href = $(a).attr('href') || '';
     const lower = text.toLowerCase();
     if (
       !href ||
       !text ||
+      isNonRecruitmentNotice(text) ||
       !(lower.includes('agniveervayu') ||
         lower.includes('intake') ||
         lower.includes('recruitment') ||
@@ -228,7 +231,7 @@ export async function scrapeIndianAirforceNotifications(sourceConfig, options = 
     // Only retain notice links explicitly allowed for this source. Never treat an
     // arbitrary external anchor as an official recruitment notification.
     const noticeCheck = validateExplicitSourceUrl(absLink, 'indian_airforce', 'notice');
-    const isApplyAnchor = /\\b(apply|application|register|registration|login)\\b/i.test(text);
+    const isApplyAnchor = /\b(apply|application|register|registration|login)\b/i.test(text);
     const applyCheck = isApplyAnchor
       ? validateExplicitSourceUrl(absLink, 'indian_airforce', 'apply')
       : { valid: false };
@@ -286,11 +289,12 @@ export async function scrapeCtetNotifications(sourceConfig, options = {}) {
 
     const lower = text.toLowerCase();
     if (
-      lower.includes('ctet') ||
+      !isNonRecruitmentNotice(text) &&
+      (lower.includes('ctet') ||
       lower.includes('public notice') ||
       lower.includes('bulletin') ||
       lower.includes('information bulletin') ||
-      lower.includes('online application')
+      lower.includes('online application'))
     ) {
       if (seenTitles.has(text)) return;
       seenTitles.add(text);
@@ -342,7 +346,7 @@ export async function scrapeKvsNotifications(sourceConfig, options = {}) {
       const a = $(row).find('a');
       const link = resolveUrlSafe(a.attr('href') || '', url);
 
-      if (title && title.length > 5) {
+      if (title && title.length > 5 && !isNonRecruitmentNotice(title)) {
         items.push({
           sourceKey: 'kvs_delhi',
           category: 'teaching',

@@ -162,7 +162,11 @@ app.use(
         origin: (origin, callback) => {
           if (!origin) return callback(null, true);
           const ok = allowedOriginPatterns.some((pattern) => matchesAllowedCorsOrigin(origin, pattern));
-          return ok ? callback(null, true) : callback(new Error('CORS_ORIGIN_NOT_ALLOWED'));
+          if (ok) return callback(null, true);
+          const corsErr = new Error('CORS_ORIGIN_NOT_ALLOWED');
+          corsErr.status = 403;
+          corsErr.code = 'CORS_ORIGIN_NOT_ALLOWED';
+          return callback(corsErr);
         }
       })
     : cors()
@@ -212,15 +216,45 @@ setInterval(() => {
 // Specific Rate Limiters
 const otpSendLimiter = createRateLimiter({ windowMs: 5 * 60 * 1000, max: 8, message: 'Too many OTP requests. Please wait a few minutes before trying again.' });
 const otpVerifyLimiter = createRateLimiter({ windowMs: 5 * 60 * 1000, max: 15, message: 'Too many verification attempts. Please request a new OTP.' });
+const customerAuthLimiter = createRateLimiter({ windowMs: 5 * 60 * 1000, max: 20, message: 'Too many authentication attempts. Please wait a few minutes before trying again.' });
 const tokenRequestLimiter = createRateLimiter({ windowMs: 60 * 1000, max: 20, message: 'Too many token requests. Please slow down.' });
 const publicTrackerLimiter = createRateLimiter({ windowMs: 60 * 1000, max: 30, message: 'Too many tracking requests. Please slow down.' });
 const apiGeneralLimiter = createRateLimiter({ windowMs: 60 * 1000, max: 400, message: 'Request limit reached. Please try again in a moment.' });
 
-// URL Safety Validator
+// URL Safety Validators (Strict allowlist against javascript:, vbscript:, data:text/html, SVG XSS, and file: schemes)
 const isSafeUrl = (urlStr) => {
-  if (!urlStr || typeof urlStr !== 'string') return true;
-  const trimmed = urlStr.trim().toLowerCase();
-  return !trimmed.startsWith('javascript:') && !trimmed.startsWith('vbscript:');
+  if (!urlStr) return true;
+  if (typeof urlStr !== 'string') return false;
+  const trimmed = urlStr.trim();
+  if (!trimmed) return true;
+  if (/[\u0000-\u001F\u007F\\]/.test(trimmed)) return false;
+  if (trimmed.startsWith('/')) {
+    return !trimmed.startsWith('//');
+  }
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch {
+    return false;
+  }
+};
+
+const isSafeAdImageUrl = (urlStr) => {
+  if (typeof urlStr !== 'string') return false;
+  const trimmed = urlStr.trim();
+  if (!trimmed || /[\u0000-\u001F\u007F\\]/.test(trimmed)) return false;
+  if (trimmed.startsWith('/')) {
+    return !trimmed.startsWith('//');
+  }
+  if (/^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=\s]+$/i.test(trimmed)) {
+    return true;
+  }
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === 'https:' || (!isProd && parsed.protocol === 'http:');
+  } catch {
+    return false;
+  }
 };
 
 // Apply General Rate Limiter across /api
@@ -237,6 +271,8 @@ const customerSchema = new mongoose.Schema({
   passwordHash: { type: String, default: '' },
   passwordSalt: { type: String, default: '' },
   activeSessionTokens: { type: [String], default: [] },
+  revokedSessionTokens: { type: [String], default: [] },
+  passwordChangedAt: { type: Date, default: null },
   profile: { type: Object, default: {} },
   applications: { type: Array, default: [] },
   documents: { type: Array, default: [] },
@@ -598,6 +634,22 @@ const IngestionJob = mongoose.models.IngestionJob || mongoose.model('IngestionJo
 const IngestionLock = mongoose.models.IngestionLock || mongoose.model('IngestionLock', ingestionLockSchema);
 const IngestionSourceHealth = mongoose.models.IngestionSourceHealth || mongoose.model('IngestionSourceHealth', ingestionSourceHealthSchema);
 const IngestionRunLog = mongoose.models.IngestionRunLog || mongoose.model('IngestionRunLog', ingestionRunLogSchema);
+
+// Explicit Mongoose index build error visibility (prevents silent Error 85 / 11000 failures during startup)
+for (const [modelLabel, modelRef] of [
+  ['OtpSession', OtpSession],
+  ['Notification', Notification],
+  ['Customer', Customer],
+  ['Token', Token]
+]) {
+  if (modelRef && typeof modelRef.on === 'function') {
+    modelRef.on('index', (err) => {
+      if (err) {
+        console.error(`🚨 [MongoDB Index Error] ${modelLabel} index sync failed (code=${err.code ?? 'UNKNOWN'}): ${err.message}`);
+      }
+    });
+  }
+}
 
 // MASTER VERIFIED ALL-INDIA & TAMIL NADU GOVT EXAM NOTIFICATIONS REGISTRY
 const VERIFIED_ALL_EXAM_NOTIFICATIONS = [
@@ -2000,7 +2052,7 @@ async function dispatchSmsOtp(phone, otp, purpose = 'verification') {
         };
       }
 
-      console.log(`📡 [Fast2SMS Outbound] Initiating single SMS dispatch for +91 ${cleanPhone} via route '${route}'...`);
+      console.log(`📡 [Fast2SMS Outbound] Initiating single SMS dispatch for +91 ${maskPhoneForLog(cleanPhone)} via route '${route}'...`);
       const res = await fetch('https://www.fast2sms.com/dev/bulkV2', {
         method: 'POST',
         headers: {
@@ -2016,7 +2068,7 @@ async function dispatchSmsOtp(phone, otp, purpose = 'verification') {
         return { success: false, provider: 'fast2sms', error: errorMsg, statusCode: data.status_code || res.status };
       } else {
         const reqId = data.request_id || (data.message && data.message[0]) || 'ACCEPTED';
-        console.log(`📱 ✅ Real SMS OTP accepted for +91 ${cleanPhone} via Fast2SMS (Req ID: ${reqId})`);
+        console.log(`📱 ✅ Real SMS OTP accepted for +91 ${maskPhoneForLog(cleanPhone)} via Fast2SMS (Req ID: ${reqId})`);
         return { success: true, provider: 'fast2sms', messageId: reqId };
       }
     } catch (err) {
@@ -2039,7 +2091,7 @@ async function dispatchSmsOtp(phone, otp, purpose = 'verification') {
       const res = await fetch(url);
       const data = await res.json();
       if (data.Status === 'Success') {
-        console.log(`📱 ✅ Real SMS OTP accepted for +91 ${cleanPhone} via 2Factor (Session: ${data.Details})`);
+        console.log(`📱 ✅ Real SMS OTP accepted for +91 ${maskPhoneForLog(cleanPhone)} via 2Factor (Session: ${data.Details})`);
         return { success: true, provider: '2factor', messageId: data.Details };
       } else {
         console.warn('⚠️ [2Factor Provider Warning]:', data.Details || data);
@@ -2060,7 +2112,7 @@ async function dispatchSmsOtp(phone, otp, purpose = 'verification') {
       const res = await fetch(url, { method: 'POST' });
       const data = await res.json();
       if (data.type === 'success') {
-        console.log(`📱 ✅ Real SMS OTP accepted for +91 ${cleanPhone} via MSG91 (Msg ID: ${data.message})`);
+        console.log(`📱 ✅ Real SMS OTP accepted for +91 ${maskPhoneForLog(cleanPhone)} via MSG91 (Msg ID: ${data.message})`);
         return { success: true, provider: 'msg91', messageId: data.message };
       } else {
         console.warn('⚠️ [MSG91 Provider Warning]:', data.message || data);
@@ -2092,7 +2144,7 @@ async function dispatchSmsOtp(phone, otp, purpose = 'verification') {
       });
       const data = await res.json();
       if (data.sid) {
-        console.log(`📱 ✅ Real SMS OTP accepted for +91 ${cleanPhone} via Twilio (SID: ${data.sid})`);
+        console.log(`📱 ✅ Real SMS OTP accepted for +91 ${maskPhoneForLog(cleanPhone)} via Twilio (SID: ${data.sid})`);
         return { success: true, provider: 'twilio', messageId: data.sid };
       } else {
         console.warn('⚠️ [Twilio Provider Warning]:', data.message || data);
@@ -2128,7 +2180,7 @@ async function dispatchSmsOtp(phone, otp, purpose = 'verification') {
   // Development Fallback Logging ONLY (Strictly disabled in Production)
   if (!isProd) {
     console.log(`\n=============================================================`);
-    console.log(`📱 [DEV OTP DISPATCH] Phone: +91 ${cleanPhone} | Purpose: ${purpose}`);
+    console.log(`📱 [DEV OTP DISPATCH] Phone: +91 ${maskPhoneForLog(cleanPhone)} | Purpose: ${purpose}`);
     console.log(`⚠️ Note: No active SMS gateway in .env; set FAST2SMS_API_KEY / TWOFACTOR_API_KEY for real delivery.`);
     console.log(`=============================================================\n`);
     return { success: false, provider: 'none', error: 'SMS_GATEWAY_NOT_CONFIGURED' };
@@ -2233,6 +2285,13 @@ async function initializeAdminAuth() {
   }
 }
 
+function timingSafeEqualStr(a, b) {
+  if (typeof a !== 'string' || typeof b !== 'string' || !a || !b) return false;
+  const hashA = crypto.createHash('sha256').update(a).digest();
+  const hashB = crypto.createHash('sha256').update(b).digest();
+  return crypto.timingSafeEqual(hashA, hashB);
+}
+
 const isAdminAuthorized = (req) => {
   const parsedAdmin = parseAdminAuthHeaders(req?.headers);
   const clean = parsedAdmin.token;
@@ -2243,25 +2302,54 @@ const isAdminAuthorized = (req) => {
     return true;
   }
 
-  // 2. Server Master Token (for automated server-to-server operations if configured)
+  // 2. Server Master Token (constant-time comparison for automated server-to-server operations if configured)
   const masterSecret = process.env.ADMIN_MASTER_TOKEN;
-  if (masterSecret && clean === masterSecret) {
+  if (masterSecret && timingSafeEqualStr(clean, masterSecret)) {
     return true;
   }
 
   return false;
 };
 
-// --- CUSTOMER AUTHENTICATION & CRYPTOGRAPHIC TOKEN SIGNING ENGINE ---
+// --- CUSTOMER AUTHENTICATION, CRYPTOGRAPHIC TOKEN SIGNING & REVOCATION ENGINE ---
 const CUSTOMER_AUTH_SECRET = process.env.CUSTOMER_AUTH_SECRET || (!isProd ? 'dev_only_local_customer_auth_signature_key' : null);
 const CUSTOMER_TOKEN_EXPIRY_MS = 30 * 24 * 60 * 60 * 1000; // 30 Days
+const MAX_REVOKED_CUSTOMER_TOKENS = 5000;
+const revokedCustomerTokensSet = new Set();
+const customerPasswordRotatedAtMap = new Map();
 
-function signCustomerToken(phone) {
+function revokeCustomerToken(tokenStr) {
+  if (typeof tokenStr !== 'string' || !tokenStr.trim()) return;
+  const clean = tokenStr.trim();
+  if (revokedCustomerTokensSet.size >= MAX_REVOKED_CUSTOMER_TOKENS) {
+    const oldest = revokedCustomerTokensSet.values().next().value;
+    if (oldest) revokedCustomerTokensSet.delete(oldest);
+  }
+  revokedCustomerTokensSet.add(clean);
+}
+
+function recordCustomerPasswordRotation(phone, timestampMs = Date.now()) {
+  const clean = cleanPhoneDigits(phone);
+  if (!clean || clean.length !== 10) return;
+  const ts = Number(timestampMs);
+  if (!Number.isFinite(ts) || ts <= 0) return;
+  const prev = customerPasswordRotatedAtMap.get(clean) || 0;
+  if (ts > prev) {
+    customerPasswordRotatedAtMap.set(clean, ts);
+  }
+}
+
+function clearRevokedCustomerSessionState() {
+  revokedCustomerTokensSet.clear();
+  customerPasswordRotatedAtMap.clear();
+}
+
+function signCustomerToken(phone, customTimestamp = Date.now()) {
   if (!CUSTOMER_AUTH_SECRET) {
     throw new Error('CUSTOMER_AUTH_SECRET is required to sign customer tokens in production.');
   }
   const cleanPhone = cleanPhoneDigits(phone);
-  const timestamp = Date.now();
+  const timestamp = Number.isFinite(Number(customTimestamp)) ? Math.floor(Number(customTimestamp)) : Date.now();
   const payload = `${cleanPhone}:${timestamp}`;
   const signature = crypto.createHmac('sha256', CUSTOMER_AUTH_SECRET).update(payload).digest('hex');
   return `ctok_${cleanPhone}_${timestamp}_${signature}`;
@@ -2269,22 +2357,22 @@ function signCustomerToken(phone) {
 
 function inspectCustomerToken(tokenStr) {
   if (!tokenStr || typeof tokenStr !== 'string') {
-    return { valid: false, phone: '', status: 'missing' };
+    return { valid: false, phone: '', status: 'missing', issuedAt: 0 };
   }
   if (!tokenStr.startsWith('ctok_') || !CUSTOMER_AUTH_SECRET) {
-    return { valid: false, phone: '', status: 'malformed' };
+    return { valid: false, phone: '', status: 'malformed', issuedAt: 0 };
   }
   try {
     const parts = tokenStr.split('_');
     if (parts.length !== 4) {
-      return { valid: false, phone: '', status: 'malformed' };
+      return { valid: false, phone: '', status: 'malformed', issuedAt: 0 };
     }
     const phone = parts[1];
     const timestamp = parseInt(parts[2], 10);
     const signature = parts[3];
 
     if (isNaN(timestamp) || Date.now() - timestamp > CUSTOMER_TOKEN_EXPIRY_MS) {
-      return { valid: false, phone: '', status: 'expired' };
+      return { valid: false, phone: '', status: 'expired', issuedAt: 0 };
     }
 
     const expectedPayload = `${phone}:${timestamp}`;
@@ -2293,11 +2381,11 @@ function inspectCustomerToken(tokenStr) {
     const sigBuf = Buffer.from(signature, 'hex');
     const expBuf = Buffer.from(expectedSignature, 'hex');
     if (sigBuf.length === expBuf.length && crypto.timingSafeEqual(sigBuf, expBuf)) {
-      return { valid: true, phone: cleanPhoneDigits(phone), status: 'valid' };
+      return { valid: true, phone: cleanPhoneDigits(phone), status: 'valid', issuedAt: timestamp };
     }
-    return { valid: false, phone: '', status: 'invalid_signature' };
+    return { valid: false, phone: '', status: 'invalid_signature', issuedAt: 0 };
   } catch (err) {
-    return { valid: false, phone: '', status: 'malformed' };
+    return { valid: false, phone: '', status: 'malformed', issuedAt: 0 };
   }
 }
 
@@ -2410,18 +2498,26 @@ const resolveAuthContext = (req, adminTokensSet = activeAdminTokensSet) => {
   const parsedAdmin = parseAdminAuthHeaders(req?.headers);
   const cleanAdmin = parsedAdmin.token;
   const masterSecret = process.env.ADMIN_MASTER_TOKEN;
-  const isAdmin = Boolean(cleanAdmin && (adminTokensSet.has(cleanAdmin) || (masterSecret && cleanAdmin === masterSecret)));
+  const isAdmin = Boolean(cleanAdmin && (adminTokensSet.has(cleanAdmin) || (masterSecret && timingSafeEqualStr(cleanAdmin, masterSecret))));
 
-  // Verify Customer Token Cryptographically (DO NOT TRUST RAW CLIENT PHONE HEADERS)
+  // Verify Customer Token Cryptographically + Revocation / Password-Rotation Checks
   const customerToken = req.headers['x-customer-token'] || req.headers['x-auth-token'];
   let verifiedCustomerPhone = '';
   let tokenStatus = customerToken ? 'invalid' : 'missing';
+  let tokenIssuedAt = 0;
 
   if (customerToken) {
     const inspected = inspectCustomerToken(customerToken);
     tokenStatus = inspected.status;
     if (inspected.valid) {
-      verifiedCustomerPhone = inspected.phone;
+      const cleanTokenStr = String(customerToken).trim();
+      const rotatedAt = customerPasswordRotatedAtMap.get(inspected.phone) || 0;
+      if (revokedCustomerTokensSet.has(cleanTokenStr) || (rotatedAt > 0 && inspected.issuedAt <= rotatedAt)) {
+        tokenStatus = 'revoked';
+      } else {
+        verifiedCustomerPhone = inspected.phone;
+        tokenIssuedAt = inspected.issuedAt;
+      }
     }
   }
 
@@ -2437,11 +2533,17 @@ const resolveAuthContext = (req, adminTokensSet = activeAdminTokensSet) => {
     isAdmin,
     customerPhone: verifiedCustomerPhone,
     tokenStatus,
+    tokenIssuedAt,
     role: isAdmin ? 'admin' : (verifiedCustomerPhone ? 'customer' : 'anonymous')
   };
 };
 
-async function resolveAuthContextAsync(req, AdminAuthModel = AdminAuth, adminTokensSet = activeAdminTokensSet) {
+async function resolveAuthContextAsync(
+  req,
+  AdminAuthModel = AdminAuth,
+  adminTokensSet = activeAdminTokensSet,
+  CustomerModel = Customer
+) {
   const auth = resolveAuthContext(req, adminTokensSet);
   if (auth.isAdmin) return auth;
 
@@ -2457,6 +2559,55 @@ async function resolveAuthContextAsync(req, AdminAuthModel = AdminAuth, adminTok
           isAdmin: true,
           role: 'admin'
         };
+      }
+    } catch (e) {}
+  }
+
+  // DB-backed customer token revocation & password-rotation check (survives restarts/multi-instance)
+  const rawCustomerToken = String(req?.headers?.['x-customer-token'] || req?.headers?.['x-auth-token'] || '').trim();
+  const useCustomCustomerModel = CustomerModel && CustomerModel !== Customer;
+  const canQueryCustomerDb = Boolean(
+    auth.customerPhone &&
+    rawCustomerToken &&
+    CustomerModel &&
+    typeof CustomerModel.findOne === 'function' &&
+    (useCustomCustomerModel || mongoose.connection.readyState === 1)
+  );
+  if (canQueryCustomerDb) {
+    try {
+      const query = CustomerModel.findOne(
+        {
+          $or: [
+            { phone: auth.customerPhone },
+            { phone: `+91${auth.customerPhone}` },
+            { phone: `91${auth.customerPhone}` },
+            { phone: `+91 ${auth.customerPhone}` }
+          ]
+        },
+        { revokedSessionTokens: 1, passwordChangedAt: 1 }
+      );
+      const custRecord = typeof query?.lean === 'function' ? await query.lean() : await query;
+      if (custRecord) {
+        const isTokenRevoked =
+          Array.isArray(custRecord.revokedSessionTokens) &&
+          custRecord.revokedSessionTokens.includes(rawCustomerToken);
+        const pwdChangedMs = custRecord.passwordChangedAt ? new Date(custRecord.passwordChangedAt).getTime() : 0;
+        const isPreRotationToken = Boolean(
+          Number.isFinite(pwdChangedMs) &&
+          pwdChangedMs > 0 &&
+          auth.tokenIssuedAt > 0 &&
+          auth.tokenIssuedAt <= pwdChangedMs
+        );
+        if (isTokenRevoked || isPreRotationToken) {
+          if (isTokenRevoked) revokeCustomerToken(rawCustomerToken);
+          if (isPreRotationToken) recordCustomerPasswordRotation(auth.customerPhone, pwdChangedMs);
+          return {
+            ...auth,
+            customerPhone: '',
+            tokenStatus: 'revoked',
+            role: 'anonymous'
+          };
+        }
       }
     } catch (e) {}
   }
@@ -3169,6 +3320,7 @@ function createOtpRouteHandlers({
         delete safeCustomer.passwordHash;
         delete safeCustomer.passwordSalt;
         delete safeCustomer.activeSessionTokens;
+        delete safeCustomer.revokedSessionTokens;
         delete safeCustomer.aadhaarNo;
         delete safeCustomer.aadhar;
         if (safeCustomer.profile && typeof safeCustomer.profile === 'object') {
@@ -3236,7 +3388,9 @@ function createOtpRouteHandlers({
 
         const salt = crypto.randomBytes(16).toString('hex');
         const passwordHash = hashCustomerPassword(newPassword, salt);
-        const newCustomerToken = signCustomerTokenFn(cleanPhone);
+        const rotationTs = Date.now();
+        recordCustomerPasswordRotation(cleanPhone, rotationTs);
+        const newCustomerToken = signCustomerTokenFn(cleanPhone, Math.max(Date.now(), rotationTs + 1));
 
         const customer = await CustomerModel.findOneAndUpdate(
           buildPhoneQuery(cleanPhone),
@@ -3245,6 +3399,7 @@ function createOtpRouteHandlers({
               passwordHash,
               passwordSalt: salt,
               activeSessionTokens: [newCustomerToken], // Revokes all previous sessions
+              passwordChangedAt: new Date(rotationTs),
               updatedAt: new Date(nowFn())
             }
           },
@@ -3263,6 +3418,7 @@ function createOtpRouteHandlers({
         delete safeCustomer.passwordHash;
         delete safeCustomer.passwordSalt;
         delete safeCustomer.activeSessionTokens;
+        delete safeCustomer.revokedSessionTokens;
         delete safeCustomer.aadhaarNo;
         delete safeCustomer.aadhar;
         if (safeCustomer.profile && typeof safeCustomer.profile === 'object') {
@@ -3303,9 +3459,9 @@ app.post('/api/otp/verify', otpVerifyLimiter, (req, res) => defaultOtpHandlers.v
 app.post('/api/otp/resend', otpSendLimiter, (req, res) => defaultOtpHandlers.sendOtp(req, res));
 
 // 4. Issue / Restore Authenticated Customer Session Token (Server-Verified Only)
-app.post('/api/customer/session', async (req, res) => {
+app.post('/api/customer/session', customerAuthLimiter, async (req, res) => {
   try {
-    const auth = resolveAuthContext(req);
+    const auth = await resolveAuthContextAsync(req);
     const { phone } = req.body || {};
     const cleanPhone = cleanPhoneDigits(phone);
     if (!cleanPhone || cleanPhone.length !== 10) {
@@ -3332,7 +3488,8 @@ app.post('/api/customer/session', async (req, res) => {
       phone: cleanPhone
     });
   } catch (err) {
-    res.status(500).json({ success: false, error: err.message });
+    console.error('Customer session refresh error:', err?.message || 'Unknown error');
+    res.status(500).json({ success: false, error: 'SESSION_REFRESH_FAILED', message: 'Failed to issue session token.' });
   }
 });
 
@@ -3403,8 +3560,9 @@ app.post('/api/admin/login', adminAuthLimiter, async (req, res) => {
 // 2. Admin Password Change (Protected Server-Side PBKDF2 Password Rotation)
 app.post('/api/admin/change-password', adminAuthLimiter, async (req, res) => {
   try {
-    // 1. Verify caller has active Admin Authorization
-    if (!isAdminAuthorized(req)) {
+    // 1. Verify caller has active Admin Authorization (including DB-backed active sessions)
+    const auth = await resolveAuthContextAsync(req);
+    if (!auth.isAdmin) {
       return res.status(403).json({
         success: false,
         error: 'FORBIDDEN',
@@ -3491,7 +3649,8 @@ app.post('/api/admin/logout', async (req, res) => {
 
 // 4. Admin Verify Active Session
 app.get('/api/admin/verify-session', async (req, res) => {
-  if (isAdminAuthorized(req)) {
+  const auth = await resolveAuthContextAsync(req);
+  if (auth.isAdmin) {
     return res.json({ authenticated: true, role: 'admin' });
   }
   return res.status(401).json({ authenticated: false, error: 'UNAUTHORIZED' });
@@ -3558,12 +3717,13 @@ app.post('/api/customer/login', customerPasswordLoginLimiter, async (req, res) =
     delete safeCustomer.passwordHash;
     delete safeCustomer.passwordSalt;
     delete safeCustomer.activeSessionTokens;
-        delete safeCustomer.aadhaarNo;
-        delete safeCustomer.aadhar;
-        if (safeCustomer.profile && typeof safeCustomer.profile === 'object') {
-          delete safeCustomer.profile.aadhaarNo;
-          delete safeCustomer.profile.aadhar;
-        }
+    delete safeCustomer.revokedSessionTokens;
+    delete safeCustomer.aadhaarNo;
+    delete safeCustomer.aadhar;
+    if (safeCustomer.profile && typeof safeCustomer.profile === 'object') {
+      delete safeCustomer.profile.aadhaarNo;
+      delete safeCustomer.profile.aadhar;
+    }
 
     res.json({
       success: true,
@@ -3579,20 +3739,26 @@ app.post('/api/customer/login', customerPasswordLoginLimiter, async (req, res) =
 });
 
 // 2. Customer Registration (Post-OTP Verified Only, Strict Server-Issued Single-Use Token)
-app.post('/api/customer/register', (req, res) => defaultOtpHandlers.registerCustomer(req, res));
+app.post('/api/customer/register', customerAuthLimiter, (req, res) => defaultOtpHandlers.registerCustomer(req, res));
 
 // 3. Customer Set / Reset Password (Post-OTP Verified Only, Strict Server-Issued Single-Use Token)
-app.post('/api/customer/set-password', (req, res) => defaultOtpHandlers.setCustomerPassword(req, res));
+app.post('/api/customer/set-password', customerAuthLimiter, (req, res) => defaultOtpHandlers.setCustomerPassword(req, res));
 
-// 4. Customer Logout (Revoke Active Session Token)
+// 4. Customer Logout (Revoke Active Session Token in memory & MongoDB)
 app.post('/api/customer/logout', async (req, res) => {
   try {
-    const auth = resolveAuthContext(req);
-    const custToken = req.headers['x-customer-token'] || req.headers['x-auth-token'];
+    const auth = await resolveAuthContextAsync(req);
+    const custToken = String(req.headers['x-customer-token'] || req.headers['x-auth-token'] || '').trim();
+    if (custToken && custToken.startsWith('ctok_')) {
+      revokeCustomerToken(custToken);
+    }
     if (auth.customerPhone && custToken) {
       await Customer.updateOne(
-        { phone: auth.customerPhone },
-        { $pull: { activeSessionTokens: custToken } }
+        buildPhoneFilter(auth.customerPhone),
+        {
+          $pull: { activeSessionTokens: custToken },
+          $addToSet: { revokedSessionTokens: custToken }
+        }
       );
     }
     res.json({ success: true, message: 'வாடிக்கையாளர் பாதுகாப்பாக வெளியேற்றப்பட்டார்.' });
@@ -3613,7 +3779,7 @@ app.get('/api/customers', async (req, res) => {
     // ADMIN ACCESS: Full customer directory access
     if (auth.isAdmin) {
       const filter = cleanPhone ? buildPhoneFilter(cleanPhone) : {};
-      const customers = await Customer.find(filter, { passwordHash: 0, passwordSalt: 0, activeSessionTokens: 0, 'documents.data': 0, 'documents.url': 0 }).sort({ updatedAt: -1 }).limit(100).maxTimeMS(5000).lean();
+      const customers = await Customer.find(filter, { passwordHash: 0, passwordSalt: 0, activeSessionTokens: 0, revokedSessionTokens: 0, 'documents.data': 0, 'documents.url': 0 }).sort({ updatedAt: -1 }).limit(100).maxTimeMS(5000).lean();
       const records = {};
       customers.forEach((c) => {
         records[c.phone] = c;
@@ -3634,7 +3800,7 @@ app.get('/api/customers', async (req, res) => {
       const ownPhone = auth.customerPhone;
       const customer = await Customer.findOne(
         buildPhoneFilter(ownPhone),
-        { passwordHash: 0, passwordSalt: 0, activeSessionTokens: 0, 'documents.data': 0, 'documents.url': 0 }
+        { passwordHash: 0, passwordSalt: 0, activeSessionTokens: 0, revokedSessionTokens: 0, 'documents.data': 0, 'documents.url': 0 }
       ).lean();
       if (!customer) return res.json({});
       return res.json({ [customer.phone]: customer });
@@ -3668,7 +3834,7 @@ app.get('/api/customers/:phone', async (req, res) => {
 
     const customer = await Customer.findOne(
       buildPhoneFilter(cleanPhone),
-      { passwordHash: 0, passwordSalt: 0, activeSessionTokens: 0, 'documents.data': 0, 'documents.url': 0 }
+      { passwordHash: 0, passwordSalt: 0, activeSessionTokens: 0, revokedSessionTokens: 0, 'documents.data': 0, 'documents.url': 0 }
     ).maxTimeMS(5000).lean();
     if (!customer) return res.status(404).json({ error: 'Customer not found' });
     res.json({ success: true, ...customer });
@@ -3939,7 +4105,7 @@ function createVaultRouteHandlers(deps = {}) {
           if (auth.isAdmin) {
             const safeAdminProfile = { ...(existingCustomer?.profile || {}) };
             for (const [k, v] of Object.entries(rawProfile)) {
-              if (k === 'passwordHash' || k === 'passwordSalt' || k === 'activeSessionTokens' || k.startsWith('$')) continue;
+              if (k === 'passwordHash' || k === 'passwordSalt' || k === 'activeSessionTokens' || k === 'revokedSessionTokens' || k.startsWith('$')) continue;
               safeAdminProfile[k] = v;
             }
             updateData.profile = safeAdminProfile;
@@ -3982,6 +4148,7 @@ function createVaultRouteHandlers(deps = {}) {
           delete obj.passwordHash;
           delete obj.passwordSalt;
           delete obj.activeSessionTokens;
+          delete obj.revokedSessionTokens;
           // Minimize sensitive PII in write responses; the client already holds its submitted form values.
           delete obj.aadhaarNo;
           if (obj.profile && typeof obj.profile === 'object') {
@@ -4379,7 +4546,7 @@ app.post('/api/customers', (req, res) => defaultVaultHandlers.postCustomer(req, 
 // 4. Delete Customer (Admin or Owner Only - Cascade Delete)
 app.delete('/api/customers/:phone', async (req, res) => {
   try {
-    const auth = resolveAuthContext(req);
+    const auth = await resolveAuthContextAsync(req);
     const cleanPhone = cleanPhoneDigits(req.params.phone);
     if (!cleanPhone) return res.status(400).json({ error: 'Phone number required' });
 
@@ -4419,7 +4586,7 @@ app.delete('/api/customers/:phone', async (req, res) => {
 // 1. Fetch Applications (Admin or Authenticated Customer)
 app.get('/api/applications', async (req, res) => {
   try {
-    const auth = resolveAuthContext(req);
+    const auth = await resolveAuthContextAsync(req);
     const { phone } = req.query;
     const cleanPhone = cleanPhoneDigits(phone);
 
@@ -4462,10 +4629,10 @@ app.get('/api/applications', async (req, res) => {
   }
 });
 
-// 2. Fetch Single Application by ID (with IDOR Protection)
-app.get('/api/applications/:id', async (req, res) => {
+// 2. Fetch Single Application by ID (with Rate Limit & IDOR Protection)
+app.get('/api/applications/:id', publicTrackerLimiter, async (req, res) => {
   try {
-    const auth = resolveAuthContext(req);
+    const auth = await resolveAuthContextAsync(req);
     const targetId = String(req.params.id || '').trim();
     const app = await Application.findOne({ $or: [{ id: targetId }, { ackNo: targetId }] }).maxTimeMS(5000).lean();
     if (!app) return res.status(404).json({ error: 'Application not found' });
@@ -4742,7 +4909,7 @@ app.post('/api/applications', (req, res) => defaultApplicationHandlers.postAppli
 // 4. Delete Application (Admin or Verified Owner Only)
 app.delete('/api/applications/:id', async (req, res) => {
   try {
-    const auth = resolveAuthContext(req);
+    const auth = await resolveAuthContextAsync(req);
     const targetId = String(req.params.id || '').trim();
     if (!targetId) {
       return res.status(400).json({ success: false, error: 'Application ID is required' });
@@ -4815,8 +4982,8 @@ app.delete('/api/applications/:id', async (req, res) => {
 
     res.json({ success: true, deletedId: targetId });
   } catch (err) {
-    console.error('Delete application error:', err);
-    res.status(500).json({ success: false, error: err.message });
+    console.error('Delete application error:', err?.message || 'Unknown error');
+    res.status(500).json({ success: false, error: 'Failed to delete application.' });
   }
 });
 
@@ -4956,7 +5123,7 @@ app.get('/api/public/track/mobile/:phone', publicTrackerLimiter, async (req, res
     }
 
     if (!isTrackingAuthorized) {
-      const auth = resolveAuthContext(req);
+      const auth = await resolveAuthContextAsync(req);
       if (auth.isAdmin || (auth.customerPhone && auth.customerPhone === cleanPhone)) {
         isTrackingAuthorized = true;
       }
@@ -5262,7 +5429,7 @@ async function generateNextDailyTokenNumber(dateStr) {
 // 1. Phone-Specific Token Lookup for Customers (Privacy Hardened & Isolated)
 app.get('/api/tokens/by-phone/:phone', async (req, res) => {
   try {
-    const auth = resolveAuthContext(req);
+    const auth = await resolveAuthContextAsync(req);
     const rawPhone = req.params.phone;
     const cleanPhone = cleanPhoneDigits(rawPhone);
     if (!cleanPhone || cleanPhone.length !== 10) {
@@ -5300,7 +5467,7 @@ app.get('/api/tokens/by-phone/:phone', async (req, res) => {
 // 2. Admin & General Tokens API (With Server-Side Authorization)
 app.get('/api/tokens', async (req, res) => {
   try {
-    const auth = resolveAuthContext(req);
+    const auth = await resolveAuthContextAsync(req);
 
     if (auth.isAdmin) {
       const query = {};
@@ -5353,16 +5520,21 @@ app.get('/api/tokens', async (req, res) => {
   }
 });
 
-// Check if a UTR already exists (Anti-duplicate pre-check)
-app.get('/api/tokens/check-utr/:utr', async (req, res) => {
+// Check if a UTR already exists (Authenticated + Rate-Limited anti-duplicate pre-check)
+app.get('/api/tokens/check-utr/:utr', publicTrackerLimiter, async (req, res) => {
   try {
+    const auth = await resolveAuthContextAsync(req);
+    if (!auth.isAdmin && !auth.customerPhone) {
+      return res.status(401).json({ success: false, error: 'UNAUTHORIZED', message: 'Authentication required.' });
+    }
     const utr = String(req.params.utr || '').trim().toUpperCase();
     if (!utr) return res.json({ exists: false });
 
     const existing = await Token.findOne({ utr, paymentStatus: { $ne: 'REJECTED' } }).lean();
     res.json({ exists: !!existing });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    console.error('Check UTR error:', err?.message || 'Unknown error');
+    res.status(500).json({ success: false, error: 'Failed to check UTR.' });
   }
 });
 
@@ -5540,7 +5712,8 @@ app.post(['/api/tokens/verify', '/api/tokens/:id/verify'], async (req, res) => {
       return res.status(403).json({ success: false, error: 'FORBIDDEN', message: 'Admin authentication required.' });
     }
 
-    const id = req.params.id || req.body.id;
+    const rawId = req.params.id || req.body?.id;
+    const id = typeof rawId === 'string' ? rawId.trim() : '';
     if (!id) return res.status(400).json({ error: 'Missing token request id.' });
 
     const existing = await Token.findOne({ $or: [{ id }, { tokenNo: id }, { utr: id }] });
@@ -5567,7 +5740,8 @@ app.post(['/api/tokens/verify', '/api/tokens/:id/verify'], async (req, res) => {
       token: updated
     });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    console.error('Token verify error:', err?.message || 'Unknown error');
+    res.status(500).json({ success: false, error: 'Failed to verify token.' });
   }
 });
 
@@ -5579,8 +5753,9 @@ app.post(['/api/tokens/reject', '/api/tokens/:id/reject'], async (req, res) => {
       return res.status(403).json({ success: false, error: 'FORBIDDEN', message: 'Admin authentication required.' });
     }
 
-    const id = req.params.id || req.body.id;
-    const { reason } = req.body;
+    const rawId = req.params.id || req.body?.id;
+    const id = typeof rawId === 'string' ? rawId.trim() : '';
+    const { reason } = req.body || {};
     if (!id) return res.status(400).json({ error: 'Missing token request id.' });
 
     const trimmedReason = String(reason || '').trim();
@@ -5609,7 +5784,8 @@ app.post(['/api/tokens/reject', '/api/tokens/:id/reject'], async (req, res) => {
       token: updated
     });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    console.error('Token reject error:', err?.message || 'Unknown error');
+    res.status(500).json({ success: false, error: 'Failed to reject token.' });
   }
 });
 
@@ -5767,8 +5943,13 @@ app.post('/api/tokens', async (req, res) => {
       return res.status(403).json({ success: false, error: 'FORBIDDEN', message: 'Admin authentication required.' });
     }
 
-    const tokenData = req.body;
-    const key = tokenData.id || tokenData.tokenNo || `TOK-${Date.now()}`;
+    const rawBody = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {};
+    const tokenData = {};
+    for (const [k, v] of Object.entries(rawBody)) {
+      if (k === '_id' || k === '__v' || k.startsWith('$') || k.includes('.')) continue;
+      tokenData[k] = v;
+    }
+    const key = String(tokenData.id || tokenData.tokenNo || `TOK-${Date.now()}`).trim();
     tokenData.id = key;
 
     // If direct token creation has a UTR, check duplicates
@@ -5792,7 +5973,8 @@ app.post('/api/tokens', async (req, res) => {
     const obj = result.toObject ? result.toObject() : result;
     res.json({ success: true, ...obj });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    console.error('Token upsert error:', err?.message || 'Unknown error');
+    res.status(500).json({ success: false, error: 'Failed to save token.' });
   }
 });
 
@@ -5821,7 +6003,7 @@ app.delete('/api/tokens/:id', async (req, res) => {
 
 app.get('/api/deleted-customers', async (req, res) => {
   try {
-    const auth = resolveAuthContext(req);
+    const auth = await resolveAuthContextAsync(req);
     if (!auth.isAdmin) {
       return res.status(403).json({ success: false, error: 'FORBIDDEN', message: 'Admin authentication required.' });
     }
@@ -5829,17 +6011,18 @@ app.get('/api/deleted-customers', async (req, res) => {
     const phones = list.map((d) => d.phone);
     res.json(phones);
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    console.error('Get deleted customers error:', err?.message || 'Unknown error');
+    res.status(500).json({ success: false, error: 'Failed to retrieve deleted customer records.' });
   }
 });
 
 app.post('/api/deleted-customers', async (req, res) => {
   try {
-    const auth = resolveAuthContext(req);
+    const auth = await resolveAuthContextAsync(req);
     if (!auth.isAdmin) {
       return res.status(403).json({ success: false, error: 'FORBIDDEN', message: 'Admin authentication required.' });
     }
-    const { phone } = req.body;
+    const { phone } = req.body || {};
     const cleanPhone = cleanPhoneDigits(phone);
     if (cleanPhone) {
       await DeletedCustomer.findOneAndUpdate(
@@ -5850,7 +6033,8 @@ app.post('/api/deleted-customers', async (req, res) => {
     }
     res.json({ success: true });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    console.error('Post deleted customer error:', err?.message || 'Unknown error');
+    res.status(500).json({ success: false, error: 'Failed to record deleted customer.' });
   }
 });
 
@@ -5871,44 +6055,65 @@ registerNotificationAndIngestionRoutes(app, {
 
 // --- ADVERTISEMENTS API ---
 
-// 1. Fetch Advertisements (Active by default, or all if ?all=true)
+// 1. Fetch Advertisements (Active by default; ?all=true restricted to authorized Admin only)
 app.get('/api/advertisements', async (req, res) => {
   try {
-    const { all } = req.query;
-    const filter = all === 'true' ? {} : { status: 'active' };
+    const auth = await resolveAuthContextAsync(req);
+    const includeAll = req.query?.all === 'true' && auth.isAdmin;
+    const filter = includeAll ? {} : { status: 'active' };
     const ads = await Advertisement.find(filter).sort({ order: 1, createdAt: -1 }).maxTimeMS(5000).lean();
     res.json(ads || []);
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    console.error('Get advertisements error:', err?.message || 'Unknown error');
+    res.status(500).json({ success: false, error: 'Failed to load advertisements.' });
   }
 });
 
-// 2. Create or Update Advertisement (Admin Only)
+// 2. Create or Update Advertisement (Admin Only, Strict Allowlist & Safe URL/Image Validation)
 app.post('/api/advertisements', async (req, res) => {
   try {
-    const auth = resolveAuthContext(req);
+    const auth = await resolveAuthContextAsync(req);
     if (!auth.isAdmin) {
       return res.status(403).json({ success: false, error: 'FORBIDDEN', message: 'Admin authorization required.' });
     }
-    const adData = req.body;
-    if (!adData.imageUrl) {
+    const rawAd = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {};
+    if (!rawAd.imageUrl || typeof rawAd.imageUrl !== 'string') {
       return res.status(400).json({ error: 'Advertisement image is required' });
     }
-    if (adData.targetUrl && !isSafeUrl(adData.targetUrl)) {
+    if (!isSafeAdImageUrl(rawAd.imageUrl)) {
+      return res.status(400).json({ error: 'INVALID_IMAGE_URL', message: 'Unsupported or unsafe advertisement image URL rejected.' });
+    }
+    if (rawAd.targetUrl && !isSafeUrl(rawAd.targetUrl)) {
       return res.status(400).json({ error: 'INVALID_URL_SCHEME', message: 'Dangerous or unsupported URL scheme rejected.' });
     }
-    if (!adData.id) {
-      adData.id = `AD-${Date.now()}`;
-    }
+
+    const adId = typeof rawAd.id === 'string' && rawAd.id.trim() ? rawAd.id.trim() : `AD-${Date.now()}`;
+    const allowedAspectRatios = new Set(['16/9', '21/9', '4/3', '1/1', 'auto']);
+    const allowedStatuses = new Set(['active', 'inactive']);
+    const parsedOrder = Number(rawAd.order);
+
+    const safeAdPayload = {
+      id: adId,
+      title: typeof rawAd.title === 'string' ? sanitizeInput(rawAd.title).slice(0, 200) : '',
+      subtitle: typeof rawAd.subtitle === 'string' ? sanitizeInput(rawAd.subtitle).slice(0, 300) : '',
+      imageUrl: rawAd.imageUrl.trim(),
+      aspectRatio: allowedAspectRatios.has(String(rawAd.aspectRatio || '')) ? String(rawAd.aspectRatio) : 'auto',
+      targetUrl: typeof rawAd.targetUrl === 'string' ? rawAd.targetUrl.trim() : '',
+      badge: typeof rawAd.badge === 'string' ? sanitizeInput(rawAd.badge).slice(0, 80) : 'Special Announcement',
+      status: allowedStatuses.has(String(rawAd.status || '')) ? String(rawAd.status) : 'active',
+      order: Number.isFinite(parsedOrder) ? parsedOrder : 0,
+      updatedAt: new Date()
+    };
 
     const result = await Advertisement.findOneAndUpdate(
-      { id: adData.id },
-      { $set: { ...adData, updatedAt: new Date() } },
+      { id: adId },
+      { $set: safeAdPayload },
       { upsert: true, new: true }
     );
     const obj = result.toObject ? result.toObject() : result;
     res.json({ success: true, advertisement: obj });
   } catch (err) {
+    console.error('Save advertisement error:', err?.message || 'Unknown error');
     res.status(500).json({ error: 'Failed to save advertisement' });
   }
 });
@@ -5916,11 +6121,11 @@ app.post('/api/advertisements', async (req, res) => {
 // 3. Delete Advertisement (Admin Only)
 app.delete('/api/advertisements/:id', async (req, res) => {
   try {
-    const auth = resolveAuthContext(req);
+    const auth = await resolveAuthContextAsync(req);
     if (!auth.isAdmin) {
       return res.status(403).json({ success: false, error: 'FORBIDDEN', message: 'Admin authorization required.' });
     }
-    const { id } = req.params;
+    const id = String(req.params.id || '').trim();
     await Advertisement.deleteMany({ id });
     res.json({ success: true, message: `Advertisement ${id} deleted` });
   } catch (err) {
@@ -6136,20 +6341,35 @@ if (fs.existsSync(distPath)) {
   });
 }
 
-// Global Safe Error Handler Middleware (prevents stack trace leakage)
+// Global Safe Error Handler Middleware (prevents stack trace leakage & returns clean 403 for CORS denials)
 app.use((err, req, res, next) => {
-  if (err?.message === 'CORS_ORIGIN_NOT_ALLOWED') {
+  if (err?.code === 'CORS_ORIGIN_NOT_ALLOWED' || err?.message === 'CORS_ORIGIN_NOT_ALLOWED') {
     // Log only the browser Origin value to diagnose staging allowlist mismatches; never log cookies or auth headers.
     console.warn('[CORS] Rejected request origin:', String(req.headers.origin || '(missing)').slice(0, 300));
   }
-  console.error('Unhandled Server Error:', err.message);
+  console.error('Unhandled Server Error:', err?.message || 'Unknown error');
   if (res.headersSent) {
     return next(err);
   }
-  res.status(err.status || 500).json({
+  if (err?.code === 'CORS_ORIGIN_NOT_ALLOWED' || err?.message === 'CORS_ORIGIN_NOT_ALLOWED') {
+    return res.status(403).json({
+      success: false,
+      error: 'CORS_ORIGIN_NOT_ALLOWED',
+      message: 'Origin is not allowed by CORS policy.'
+    });
+  }
+  if (err?.type === 'entity.parse.failed' || err?.status === 400) {
+    return res.status(400).json({
+      success: false,
+      error: 'INVALID_REQUEST_PAYLOAD',
+      message: 'Invalid or malformed request payload.'
+    });
+  }
+  const status = Number.isInteger(err?.status) && err.status >= 400 && err.status < 600 ? err.status : 500;
+  res.status(status).json({
     success: false,
-    error: 'INTERNAL_SERVER_ERROR',
-    message: 'An unexpected error occurred. Please try again.'
+    error: status === 500 ? 'INTERNAL_SERVER_ERROR' : 'REQUEST_ERROR',
+    message: status === 500 ? 'An unexpected error occurred. Please try again.' : 'Request could not be processed.'
   });
 });
 
@@ -6715,5 +6935,10 @@ export {
   mergeCustomerDocumentsOnSave,
   isCanonicalDocumentId,
   isSafeHttpsUrl,
+  isSafeUrl,
+  isSafeAdImageUrl,
+  revokeCustomerToken,
+  recordCustomerPasswordRotation,
+  clearRevokedCustomerSessionState,
   activeAdminTokensSet
 };
