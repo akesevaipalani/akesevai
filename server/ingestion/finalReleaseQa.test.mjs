@@ -34,8 +34,15 @@ import { translations } from '../../src/config/translations.js';
 import { PAGE_SEO_MAP, BASE_URL, resolveRouteSeo } from '../../src/data/seoRoutesConfig.js';
 import { PHOTO_TOOLS_CATALOG } from '../../src/data/photoToolsData.js';
 import {
+  CONFLICT_INDEX_MIGRATIONS,
+  EXPLICIT_NON_UNIQUE_INDEXES,
+  verifyMigrationSpecsAgainstSchemas
+} from '../db/productionIndexMigration.js';
+import {
   app as mainApp,
+  notificationSchema,
   tokenSchema,
+  otpSchema,
   matchesAllowedCorsOrigin,
   resolveMongooseAutoIndex,
   buildHealthStatusPayload,
@@ -808,4 +815,16 @@ test('9. Production startup disables Mongoose autoIndex by default to prevent un
     mongoUri: 'mongodb+srv://u:p@cluster0.example.mongodb.net/akesevai'
   });
   assert.equal(prodHealth.database.autoIndexEnabled, false);
+});
+
+// ============================================================================
+// 10. PRODUCTION INDEX MIGRATION SPECS EXACTLY MATCH MONGOOSE SCHEMAS
+// ============================================================================
+test('10. Production 2-index remediation and 5 explicit non-unique indexes match Mongoose models identically', () => {
+  assert.equal(CONFLICT_INDEX_MIGRATIONS.length, 2);
+  assert.equal(EXPLICIT_NON_UNIQUE_INDEXES.length, 5);
+  const check = verifyMigrationSpecsAgainstSchemas({ otpSchema, tokenSchema, notificationSchema });
+  assert.equal(check.ok, true, `Schema mismatch detected: ${JSON.stringify(check.mismatches)}`);
+  assert.equal(check.verifiedCount, 7);
+  assert.deepEqual(check.mismatches, []);
 });

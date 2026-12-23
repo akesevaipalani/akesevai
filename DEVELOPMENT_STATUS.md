@@ -62,9 +62,9 @@
 | Check | Command | Result |
 |---|---|---|
 | Backend Syntax Check | `node --check server.js` | **PASS** (Exit 0) |
-| Non-Isolated Test Suites (14 files) | `node --test <14 suites>` | **PASS** — **144 / 144** passed (0 failed, 0 skipped) |
+| Non-Isolated Test Suites (14 files) | `node --test <14 suites>` | **PASS** — **145 / 145** passed (0 failed, 0 skipped) |
 | Isolated Ingestion Suite | `node --test --test-isolation=none server/ingestion/autoNotificationUpdate.test.mjs` | **PASS** — **30 / 30** passed (0 failed, 0 skipped) |
-| **Total Automated Tests** | **15 test files** | **PASS** — **174 / 174 passed (100%)** |
+| **Total Automated Tests** | **15 test files** | **PASS** — **175 / 175 passed (100%)** |
 | Production Frontend Build | `npm run build` | **PASS** (`dist/assets/index-*.js` = `411.19 kB` prod build) |
 | Vercel SSR Template Prep | `node api/_prepare.mjs` | **PASS** (`api/_template/index.html` + `templateFallback.js` generated) |
 | Sitemap & SEO Parity | `public/sitemap.xml` vs `seoRoutesConfig.js` | **PASS** (**78 / 78** canonical URLs, 0 missing, 0 extra) |
@@ -103,9 +103,12 @@ Read-only inspection and read-only backup of Production MongoDB Atlas (`Project 
 1. **Verified Official `mongodump 100.20.1` Full 15-Collection Production Backup (COMPLETED):**
    - Installed official `MongoDB.DatabaseTools 100.20.1` (`mongodump`, `mongorestore`, `bsondump`) and executed strictly read-only (`--readPreference=secondaryPreferred`) into `D:\AK_ESEVAI_BACKUPS\prod_akesevai_mongodump_20261223_081302Z` (NTFS ACLs locked down via `icacls` to `admin`, `SYSTEM`, `Administrators` only; outside all Git repos).
    - Single archive `akesevai_prod_20261223_081302Z.archive.gz` (`2,866,726` bytes compressed / `4,941,803` bytes uncompressed, magic `6de29981`, SHA-256 `f9e81556159ea7c5d60f23682a4465f49d4797dc03afe5fa00138604d796a7dd`) + per-collection `dump\akesevai\` (`15` `.bson.gz` + `15` `.metadata.json.gz`, **385 / 385 BSON documents** cross-verified by `BSON.deserialize` AND `bsondump 100.20.1`, manifest SHA-256 `9ae08c00344d87ac127658b0fc2ed6c879f92dcd5d173fb8e6418ea4dbc7a534`).
-2. **All-15-Collection Index Diff & Production Startup `autoIndex` Hardening (COMPLETED):**
-   - **35** existing non-`_id_` indexes match identically; **0** orphan/unmodeled collections; **exactly 2 legacy index conflicts (`code 85`)**: `akesevai.otpsessions.phone_1` (`0` docs, `0` duplicates) and `akesevai.tokens.utr_1` (`1` doc, `0` duplicates).
-   - Hardened `server.js` with `resolveMongooseAutoIndex()`: **Production startup now defaults fail-closed to `autoIndex: false`** (exposed in `/api/health` as `database.autoIndexEnabled`), guaranteeing startup CANNOT unexpectedly create, drop, or modify Production indexes before or outside planned migrations (verified by Test 9 in `finalReleaseQa.test.mjs`, **174 / 174** tests passing).
+2. **Real Isolated MongoDB `8.0.40` Scratch Restore & Reversible Migration Rehearsal (COMPLETED — 100% PASS):**
+   - Restored `akesevai_prod_20261223_081302Z.archive.gz` via official `mongorestore 100.20.1` (`--dryRun` + live `--drop`) into an ephemeral localhost-only `mongod v8.0.40` (`akesevai_recovery_test`): verified **15 / 15 collections**, **385 / 385 docs**, **52 / 52 live Production indexes**, **`0` mismatches**.
+   - Created audited migration & rollback engine (`server/db/productionIndexMigration.js` + `server/db/runProductionIndexMigration.mjs`, 7/7 index specs verified against Mongoose models by Test 10 in `finalReleaseQa.test.mjs`).
+   - Rehearsed full migration (`otpsessions.phone_1`, `tokens.utr_1` + 5 explicit non-unique indexes), idempotency, real `E11000` runtime constraint enforcement, and full reversible rollback back to exact 52-index pre-migration baseline — then cleanly shut down and wiped scratch DB (`scratchDbWiped: true`).
+3. **Production Startup `autoIndex` Guard — OPTION 2 (COMPLETED):**
+   - Hardened `server.js` with `resolveMongooseAutoIndex()`: **Production startup defaults fail-closed to `autoIndex: false`** (exposed in `/api/health` as `database.autoIndexEnabled`), while Staging (`APP_ENV=staging`), Development, and Test remain unaffected (`autoIndex: true`, verified by Test 9 & Test 10, **175 / 175** tests passing).
 3. **Read-Only Production Render & Vercel Configuration Review (COMPLETED):**
    - Audited Render Production (`akesevai`, `srv-da7d3tid0e5s73e6qsvg`, `main`, **Auto-Deploy = On Commit**) and Vercel Production (`akesevai-w9pv`, `main`, `www.akesevai.com`). Identified exact pre-deploy configuration items: add `ALLOWED_ORIGINS=https://www.akesevai.com,https://akesevai.com`, add `APP_ENV=production`, set Health Check Path `/api/health`, verify masked safety flags remain `false`, and remove/disable `ALLOW_TEST_OTP` (already hard-blocked in code in Production).
 4. **Live Official Recruitment Source Data Accuracy Probe — Separate From Fixtures (COMPLETED — READ-ONLY):**

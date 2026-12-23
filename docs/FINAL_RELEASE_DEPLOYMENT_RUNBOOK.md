@@ -30,7 +30,7 @@ npm run build
 node api/_prepare.mjs
 git diff --check
 ```
-All **174 / 174** tests (`144` non-isolated + `30` isolated) must pass with exit code `0`.
+All **175 / 175** tests (`145` non-isolated + `30` isolated) must pass with exit code `0`.
 
 ### Gate 2 — Verified Production MongoDB Backup (`mongodump 100.20.1` — COMPLETED & VERIFIED)
 Read-only Atlas inspection of Production **`Project 0` → `Cluster0`** (`MongoDB 8.0.40`, AWS Mumbai `ap-south-1`) confirmed:
@@ -51,7 +51,12 @@ Read-only Atlas inspection of Production **`Project 0` → `Cluster0`** (`MongoD
   - Offline Verification: **385 / 385 BSON documents** verified by BOTH `BSON.deserialize` AND official **`bsondump 100.20.1 --quiet --type=debug`** (`bsondumpVerified: true` on all 15 collections):
     `adminauths` (`1`), `advertisements` (`1`), `applications` (`5`), `centersettings` (`1`), `cleanup_schedule_state` (`1`), `customers` (`15`), `deletedcustomers` (`2`), `documents` (`8`), `ingestion_jobs` (`79`), `ingestion_locks` (`1`), `ingestion_run_logs` (`34`), `ingestion_source_health` (`20`), `notifications` (`216`), `otpsessions` (`0`), `tokens` (`1`).
 - **Manifest (`backup_manifest.json`):** SHA-256 `9ae08c00344d87ac127658b0fc2ed6c879f92dcd5d173fb8e6418ea4dbc7a534`
-- **Security Hygiene:** Copy the backup folder to encrypted offline / private cloud storage before Production cutover. Never commit backup files or URIs to Git. Take one final delta `mongodump` right before the cutover window if live Production data changes.
+- **Live Isolated Scratch Restore & Reversible Migration Rehearsal Proof (2026-12-23 — MongoDB `8.0.40`):**
+  - Executed official `mongorestore 100.20.1` (`--dryRun` + live `--drop`) of `akesevai_prod_20261223_081302Z.archive.gz` into an ephemeral localhost-only `mongod v8.0.40` (`127.0.0.1:27099`, DB `akesevai_recovery_test`, matching Production Atlas `8.0.40`).
+  - **Restore Proof:** **15 / 15 collections**, **385 / 385 documents**, **52 / 52 live Production indexes**, **`0` mismatches**.
+  - **Migration Proof (`server/db/productionIndexMigration.js`):** Dry-run planned exact 7 actions (2 conflict remediations + 5 explicit non-unique indexes); live run succeeded with **`0` errors**, idempotent on 2nd run (`allSkipped: true`), and proved real MongoDB `8.0.40` constraint enforcement (`otpsessions` duplicate phone → `E11000`; `tokens` duplicate active UTR → `E11000`; multiple `REJECTED`/empty UTRs → allowed).
+  - **Rollback Proof (`rollbackIndexMigration`):** Reverted cleanly back to the exact **52-index** pre-migration baseline with all document counts preserved (`otpsessions: 0`, `tokens: 1`, `notifications: 216`). Ephemeral scratch DB was immediately shut down and wiped (`scratchDbWiped: true`).
+- **Mandatory Off-Machine Encrypted Storage Gate (PENDING OWNER ACTION):** No external USB or cloud drive is mounted on this workstation. Before ANY Production DB index change, encrypt `akesevai_prod_20261223_081302Z.archive.gz` with a strong owner-held passphrase (AES-256-GCM) and copy it to encrypted off-machine storage (e.g., private encrypted cloud drive or BitLocker external media), then take one fresh cutover `mongodump` right before running the migration.
 
 #### Standard Official `mongodump` Commands (Validated Against `mongodump 100.20.1`)
 Supply the Production URI strictly via a temporary shell variable (`$env:PROD_MONGODB_URI`) — never echo, log, or commit the URI:
@@ -134,17 +139,35 @@ An offline programmatic diff of all **15 Production collections** against all **
   db.tokens.getIndexes();
   ```
 
-#### Startup `autoIndex` Protection (Hardened in `server.js` — Fail-Closed in Production)
+#### Audited Automated Migration & Rollback CLI (`OPTION 2`: 2 Conflicts + 5 Explicit Non-Unique Indexes)
+Implemented in `server/db/productionIndexMigration.js` and `server/db/runProductionIndexMigration.mjs` (all 7 index specs verified 100% against Mongoose `OtpSession`, `Token`, and `Notification` schemas by automated Test 10 in `server/ingestion/finalReleaseQa.test.mjs`, and proven live + rolled back on restored MongoDB `8.0.40` scratch clone):
+
+- **The 5 Explicit Non-Unique Indexes (created alongside the 2 conflict remediations so Production stays `autoIndex: false`):**
+  1. `akesevai.notifications`: `{ examLifecycleStatus: 1 }` (`examLifecycleStatus_1`)
+  2. `akesevai.notifications`: `{ resultPending: 1 }` (`resultPending_1`)
+  3. `akesevai.notifications`: `{ lifecycleStatus: 1 }` (`lifecycleStatus_1`)
+  4. `akesevai.notifications`: `{ isArchived: 1 }` (`isArchived_1`)
+  5. `akesevai.otpsessions`: `{ verifiedTokenHash: 1 }` (`verifiedTokenHash_1`)
+
+```powershell
+# 1. Pre-migration dry-run check against Production (ZERO writes; verifies 0 duplicates & exact plan):
+$env:MONGODB_URI = $env:PROD_MONGODB_URI
+node server/db/runProductionIndexMigration.mjs --expected-db=akesevai --dry-run
+
+# 2. Live execution (ONLY AFTER encrypted off-machine backup + fresh cutover mongodump SHA-256 verified):
+node server/db/runProductionIndexMigration.mjs --expected-db=akesevai --execute --backup-verified-sha256="<FRESH_CUTOVER_ARCHIVE_SHA256>"
+
+# 3. Reversible rollback (reverts phone_1 & utr_1 to non-unique and drops the 5 new non-unique indexes):
+node server/db/runProductionIndexMigration.mjs --expected-db=akesevai --rollback --execute --backup-verified-sha256="<FRESH_CUTOVER_ARCHIVE_SHA256>"
+```
+
+#### Startup `autoIndex` Protection (Hardened in `server.js` — OPTION 2 Fail-Closed in Production)
 - **Index Drops / Mutations:** **NONE.** Zero calls to `syncIndexes()`, `dropIndex()`, `reIndex()`, `collMod()`, or imperative `createIndex()` exist anywhere in `server.js`, `server/**`, or `api/**`.
 - **Production Startup `autoIndex` Guard (`resolveMongooseAutoIndex()` in `server.js`):**
-  - Production startup now passes **`autoIndex: false`** to `mongoose.connect(...)` by default whenever `APP_ENV=production`, Render identity indicates Production (`akesevai.onrender.com`), or environment metadata is ambiguous/misconfigured — **guaranteeing application startup CANNOT unexpectedly create, drop, or modify ANY Production index before or after the planned migration** unless explicitly opted in via `MONGOOSE_AUTO_INDEX=true`.
-  - Staging (`APP_ENV=staging`), Development, and Test retain default `autoIndex: true` unless explicitly disabled via `MONGOOSE_AUTO_INDEX=false`.
-  - `/api/health` exposes `database.autoIndexEnabled` (`false` in Production by default) and startup logs emit `📑 [MongoDB AutoIndex Policy]: autoIndex=false (env=production)`.
-  - Verified by automated unit test Test 9 in `server/ingestion/finalReleaseQa.test.mjs` (`174 / 174` passing).
-- **Non-Conflicting Optional Query Indexes (Not Auto-Created in Production While `autoIndex=false`):**
-  - `akesevai.notifications`: `{ examLifecycleStatus: 1 }`, `{ resultPending: 1 }`, `{ lifecycleStatus: 1 }`, `{ isArchived: 1 }`
-  - `akesevai.otpsessions`: `{ verifiedTokenHash: 1 }`
-  - These 5 non-unique indexes are optional query optimizations (216 docs / 0 docs); they are **NOT** part of the mandatory 2-index migration (`otpsessions.phone_1` and `tokens.utr_1`) and will NOT be unexpectedly created on Production boot.
+  - Production startup passes **`autoIndex: false`** to `mongoose.connect(...)` by default whenever `APP_ENV=production`, Render identity indicates Production (`akesevai.onrender.com`), or environment metadata is ambiguous/misconfigured — **guaranteeing application startup CANNOT unexpectedly create, drop, or modify ANY Production index before or after the planned migration** unless explicitly opted in via `MONGOOSE_AUTO_INDEX=true`.
+  - Staging (`APP_ENV=staging`, even with `NODE_ENV=production`), Development, and Test retain default `autoIndex: true` unless explicitly disabled via `MONGOOSE_AUTO_INDEX=false`.
+  - `/api/health` exposes `database.autoIndexEnabled` (`false` in Production by default; `true` in Staging) and startup logs emit `📑 [MongoDB AutoIndex Policy]: autoIndex=false (env=production)`.
+  - Verified by automated unit tests Test 9 & Test 10 in `server/ingestion/finalReleaseQa.test.mjs` (`175 / 175` passing).
 - **Other Startup Hooks Verified Safe / Fail-Closed:**
   - `initializeAdminAuth()` (`server.js:2286`): Read-only when `adminauths` already exists (`1` doc present in Production).
   - `isMasterFeedAutoSyncDisabled()` (`server.js:1868`): **Fail-closed (disabled)** unless `ENABLE_MASTER_FEED_AUTO_SYNC=true`.

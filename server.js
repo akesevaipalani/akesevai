@@ -6971,6 +6971,7 @@ export {
   app,
   notificationSchema,
   tokenSchema,
+  otpSchema,
   matchesAllowedCorsOrigin,
   extractSafeShortGitCommit,
   buildHealthStatusPayload,
