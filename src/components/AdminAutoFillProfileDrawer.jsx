@@ -5,15 +5,17 @@ export default function AdminAutoFillProfileDrawer({ notify }) {
   const [isOpen, setIsOpen] = useState(false);
   const [copiedField, setCopiedField] = useState(null);
 
+  // Never ship real-looking personal identifiers as prefilled demo data.
+  // Admin must enter the customer's verified details for each assisted session.
   const [profile, setProfile] = useState({
-    name: 'கந்தசாமி K (Kanthasamy K)',
-    phone: '9342318844',
-    aadhaar: '8492 1039 4821',
-    rationCard: '33/048/019284',
-    dob: '15-08-1988',
-    income: '72,000 (ரூபாய் எழுபத்திரண்டாயிரம்)',
-    community: 'BC (பிற்படுத்தப்பட்டோர்)',
-    address: 'கதவு எண் 42, மில் ரோடு, பழனி, திண்டுக்கல் மாவட்டம் - 624601'
+    name: '',
+    phone: '',
+    aadhaar: '',
+    rationCard: '',
+    dob: '',
+    income: '',
+    community: '',
+    address: ''
   });
 
   const handleCopy = (fieldKey, label, value) => {

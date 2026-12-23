@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
-import { Search, CheckCircle2, Clock, FileCheck2, AlertCircle, ArrowRight, ShieldCheck, RefreshCw } from 'lucide-react';
+import { Search, CheckCircle2, Clock, FileCheck2, AlertCircle, ArrowRight, ShieldCheck, RefreshCw, Printer } from 'lucide-react';
 import { getStoredApplications } from '../utils/statusStore';
+import { printElement } from '../utils/printHelper';
 import {
   fetchAllCloudRecords,
   fetchPublicAppStatusCloud,
@@ -8,6 +9,7 @@ import {
   sendOtpCloud,
   verifyOtpCloud
 } from '../utils/dataService';
+import { evaluateOtpSendResult } from '../utils/otpFlowHelper';
 
 export default function StatusTracker({ initialQuery = '', lang = 'ta' }) {
   const [query, setQuery] = useState(initialQuery);
@@ -82,21 +84,44 @@ export default function StatusTracker({ initialQuery = '', lang = 'ta' }) {
     return stageInfoMap[num] || stageInfoMap[1];
   };
 
-  const sendTrackingOtp = async (targetPhone) => {
+  const sendTrackingOtp = async (targetPhone, { isResend = false } = {}) => {
     setOtpLoading(true);
     setOtpError('');
     try {
       const res = await sendOtpCloud(targetPhone, 'track');
-      if (res && res.success) {
+      const evaluation = evaluateOtpSendResult(res);
+      if (evaluation.ok) {
+        setOtpPhone(targetPhone);
         setOtpSent(true);
-        setResendCooldown(res.resendCooldown || 60);
+        setShowOtpPrompt(true);
+        setResendCooldown(evaluation.resendCooldown || 30);
+        setErrorMsg('');
       } else {
-        setOtpError(res?.message || (lang === 'ta' ? 'OTP அனுப்புவதில் பிழை ஏற்பட்டது. தயவுசெய்து மீண்டும் முயற்சிக்கவும்.' : 'Failed to send OTP. Please try again.'));
+        setOtpSent(false);
+        if (evaluation.resendCooldown > 0) {
+          setResendCooldown(evaluation.resendCooldown);
+        }
+        if (isResend) {
+          setOtpError(evaluation.message);
+        } else {
+          setShowOtpPrompt(false);
+          setErrorMsg(evaluation.message);
+        }
       }
+      setOtpLoading(false);
+      return evaluation;
     } catch (err) {
-      setOtpError(lang === 'ta' ? 'OTP சேவை இணைப்பில் பிழை. தயவுசெய்து சிறிது நேரம் கழித்து முயற்சிக்கவும்.' : 'OTP service connection error. Please try again.');
+      const fallback = evaluateOtpSendResult({ success: false, error: 'NETWORK_ERROR' });
+      setOtpSent(false);
+      if (isResend) {
+        setOtpError(fallback.message);
+      } else {
+        setShowOtpPrompt(false);
+        setErrorMsg(fallback.message);
+      }
+      setOtpLoading(false);
+      return fallback;
     }
-    setOtpLoading(false);
   };
 
   const handleVerifyTrackingOtp = async (e) => {
@@ -110,8 +135,8 @@ export default function StatusTracker({ initialQuery = '', lang = 'ta' }) {
     setOtpError('');
     try {
       const verifyRes = await verifyOtpCloud(otpPhone, otpInput.trim(), 'track');
-      if (verifyRes && verifyRes.success) {
-        const token = verifyRes.trackingToken || verifyRes.customerToken;
+      if (verifyRes && verifyRes.success && verifyRes.trackingToken) {
+        const token = verifyRes.trackingToken;
         setTrackingToken(token);
         setShowOtpPrompt(false);
 
@@ -263,17 +288,15 @@ export default function StatusTracker({ initialQuery = '', lang = 'ta' }) {
         setIsLoading(false);
       }
 
-      // 3. Trigger Inline OTP flow
+      // 3. Request tracking OTP first — open verification prompt ONLY if SMS delivery succeeded
       setOtpPhone(cleanPhone);
       setOtpInput('');
       setOtpError('');
-      setShowOtpPrompt(true);
       setSearchedApps([]);
       setSearchedTokens([]);
       setErrorMsg('');
 
-      // Auto-send OTP for tracking
-      sendTrackingOtp(cleanPhone);
+      await sendTrackingOtp(cleanPhone, { isResend: false });
     }
   };
 
@@ -395,7 +418,7 @@ export default function StatusTracker({ initialQuery = '', lang = 'ta' }) {
 
             <button
               type="button"
-              onClick={() => sendTrackingOtp(otpPhone)}
+              onClick={() => sendTrackingOtp(otpPhone, { isResend: true })}
               disabled={resendCooldown > 0 || otpLoading}
               style={{
                 background: 'none',
@@ -452,7 +475,7 @@ export default function StatusTracker({ initialQuery = '', lang = 'ta' }) {
               <div style={{ background: 'white', border: '1px solid #fecaca', borderRadius: '8px', padding: '12px', marginTop: '10px', fontSize: '13px', color: '#450a0a' }}>
                 <strong>💡 தீர்வு வழிகாட்டி (Solution Guide):</strong>
                 <ul style={{ margin: '6px 0 0', paddingLeft: '20px', lineHeight: '1.6' }}>
-                  <li>10 இலக்க மொபைல் எண் சரியாக உள்ளதா என சரிபார்க்கவும் (எ.கா: 9600871898).</li>
+                  <li>10 இலக்க மொபைல் எண் சரியாக உள்ளதா என சரிபார்க்கவும் (எ.கா: 9876543210).</li>
                   <li>ஒப்புதல் சீட்டில் உள்ள அப்ளிகேஷன் எண்ணை சரியாக உள்ளிடவும் (எ.கா: AK-71956367).</li>
                   <li>அட்மின் மையத்தை நேரடியாக தொடர்புகொள்ள: 📞 93423 18844</li>
                 </ul>
@@ -479,6 +502,9 @@ export default function StatusTracker({ initialQuery = '', lang = 'ta' }) {
             return (
               <div
                 key={tokNum}
+                id={`status-token-card-${tokNum}`}
+                data-print-id={`status-token-card-${tokNum}`}
+                className="official-pass-card printable-card"
                 style={{
                   background: 'linear-gradient(135deg, #fff7ed 0%, #ffffff 100%)',
                   border: '2px solid #fdba74',
@@ -513,6 +539,28 @@ export default function StatusTracker({ initialQuery = '', lang = 'ta' }) {
                     <small style={{ display: 'block', fontSize: '11px', color: '#64748b', marginTop: '6px' }}>
                       ⚡ Real-time status synced from AkEsevai Admin
                     </small>
+                    <button
+                      type="button"
+                      data-no-print="true"
+                      className="no-print print-hide"
+                      onClick={() => printElement(`status-token-card-${tokNum}`, { title: `AkEsevai_Token_${tokNum}`, pageSize: 'a4' })}
+                      style={{
+                        background: '#c2410c',
+                        color: 'white',
+                        border: 'none',
+                        padding: '6px 14px',
+                        borderRadius: '8px',
+                        fontSize: '11px',
+                        fontWeight: 800,
+                        cursor: 'pointer',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '5px',
+                        marginTop: '8px'
+                      }}
+                    >
+                      <Printer size={13} /> 🖨️ டோக்கன் அச்சிடு (Print Slip)
+                    </button>
                   </div>
                 </div>
               </div>
@@ -531,7 +579,13 @@ export default function StatusTracker({ initialQuery = '', lang = 'ta' }) {
           )}
 
           {searchedApps.map((searchedApp) => (
-            <div key={searchedApp.id} className="tracker-result-card" style={{ background: 'white', border: '1.5px solid #0052cc', borderRadius: '16px', padding: '24px', marginBottom: '20px', boxShadow: '0 10px 25px rgba(0,82,204,0.1)' }}>
+            <div
+              key={searchedApp.id}
+              id={`status-app-card-${searchedApp.id}`}
+              data-print-id={`status-app-card-${searchedApp.id}`}
+              className="tracker-result-card printable-card"
+              style={{ background: 'white', border: '1.5px solid #0052cc', borderRadius: '16px', padding: '24px', marginBottom: '20px', boxShadow: '0 10px 25px rgba(0,82,204,0.1)' }}
+            >
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '12px', borderBottom: '1px solid #e2e8f0', paddingBottom: '16px', marginBottom: '16px' }}>
                 <div>
                   <span style={{ background: '#eff6ff', color: '#1d4ed8', padding: '4px 10px', borderRadius: '20px', fontSize: '11px', fontWeight: 800, textTransform: 'uppercase' }}>
@@ -567,6 +621,30 @@ export default function StatusTracker({ initialQuery = '', lang = 'ta' }) {
                     <small style={{ fontSize: '10px', color: '#64748b' }}>{step.date}</small>
                   </div>
                 ))}
+              </div>
+
+              {/* Print Action Bar */}
+              <div data-no-print="true" className="no-print print-hide" style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '18px', paddingTop: '14px', borderTop: '1px dashed #cbd5e1' }}>
+                <button
+                  type="button"
+                  onClick={() => printElement(`status-app-card-${searchedApp.id}`, { title: `AkEsevai_Application_${searchedApp.id}`, pageSize: 'a4' })}
+                  style={{
+                    background: '#022c7a',
+                    color: 'white',
+                    border: 'none',
+                    padding: '8px 16px',
+                    borderRadius: '8px',
+                    fontSize: '12px',
+                    fontWeight: 800,
+                    cursor: 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                    boxShadow: '0 4px 12px rgba(2,44,122,0.2)'
+                  }}
+                >
+                  <Printer size={14} /> 🖨️ விண்ணப்ப விவரம் அச்சிடு / Download PDF
+                </button>
               </div>
             </div>
           ))}

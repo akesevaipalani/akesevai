@@ -862,6 +862,407 @@ export const SEO03_SERVICE_PAGES = {
         aEn: 'No. We operate only one physical walk-in centre at Mill Road, Palani 624601. Residents elsewhere in Tamil Nadu can use our free online tools and remote WhatsApp guidance.'
       }
     ]
+  },
+  'legal-heir-certificate': {
+    id: 'legal-heir-certificate',
+    path: '/legal-heir-certificate',
+    seo: {
+      title: 'Legal Heir Certificate Tamil Nadu Guide (REV-114) | வாரிசு சான்றிதழ் | AK E-SEVAI',
+      description:
+        'Legal heir relationship guidelines under G.O. (Ms) No. 478/110, death certificate rules & TNeGA REV-114 online guidance across Tamil Nadu. Document prep & Palani walk-in assistance at Mill Road.',
+      keywords:
+        'legal heir certificate tamil nadu, varisu certificate online, வாரிசு சான்றிதழ் விண்ணப்பம், tnega rev 114, legal heir certificate documents, akesevai legal heir, வாரிசு சான்றிதழ் ஆவணங்கள்',
+      canonical: `${SITE_BASE_URL}/legal-heir-certificate`,
+      schemaType: 'statewide-service',
+      includeWebPageSchema: true,
+      includeServiceSchema: true,
+      breadcrumbLabel: 'Legal Heir Certificate'
+    },
+    accentColor: '#7c3aed',
+    badgeTa: '📜 வருவாய்த்துறை • வாரிசு சான்றிதழ் வழிகாட்டி (REV-114)',
+    badgeEn: '📜 Revenue Department • Legal Heir Certificate Guide (REV-114)',
+    h1Ta: 'வாரிசு சான்றிதழ் விண்ணப்ப வழிகாட்டுதல் (Tamil Nadu)',
+    h1En: 'Tamil Nadu Legal Heir Certificate Application Guidance',
+    introTa:
+      'குடும்பத்தில் இறந்தவரின் சொத்துரிமை மாற்றம், வங்கி சேமிப்பு & வைப்புத்தொகை கோருதல், பணிக்கொடை (PF/Gratuity) மற்றும் குடும்ப ஓய்வூதியத்திற்கு வட்டாட்சியர் வாரிசு சான்றிதழ் பெற தேவையான ஆவணச் சரிபார்ப்பு & TNeGA வழிகாட்டுதல்.',
+    introEn:
+      'Organized document checklists, legal heir relationship orientation under G.O. (Ms) 478 and G.O. (Ms) 110, and PDF preparation tools for applying for a Legal Heir Certificate (TNeGA Service REV-114) issued by the Revenue Department (Tahsildar).',
+    servicesCoveredTitleTa: 'வாரிசு சான்றிதழ் வகைகள் & ஆவணப் பட்டியல்',
+    servicesCoveredTitleEn: 'Legal Heir Scope & Document Requirements',
+    sections: [
+      {
+        tagTa: 'அடிப்படை ஆவணங்கள்',
+        tagEn: 'Primary Checklist',
+        titleTa: 'வாரிசு சான்றிதழுக்குத் தேவையான ஆவணங்கள் (REV-114)',
+        titleEn: 'Mandatory Documents Required for Legal Heir Application',
+        descTa:
+          'TNeGA இ-சேவை தளத்தில் விண்ணப்பிக்கும் முன் இறந்தவரின் அசல் இறப்புச் சான்றிதழ் மற்றும் அனைத்து நேரடி வாரிசுகளின் அடையாள ஆவணங்களை தெளிவாகத் தயார் செய்யவும்.',
+        descEn:
+          'Legible scanned proofs must be prepared for the deceased person and all surviving direct legal heirs prior to e-District filing.',
+        checklistTa: [
+          'இறந்தவரின் அதிகாரப்பூர்வ இறப்புச் சான்றிதழ் (Municipal / Panchayat Death Certificate)',
+          'இறந்தவரின் ஆதார் அட்டை / வாக்காளர் அடையாள அட்டை / ரேஷன் அட்டை நகல்',
+          'அனைத்து வாரிசுதாரர்களின் ஆதார் அட்டை மற்றும் பிறந்த தேதி சான்றுகள்',
+          'இறந்தவரின் குடும்ப அட்டை (Smart Ration Card) அல்லது குடியிருப்புச் சான்று',
+          'திருமணமான வாரிசுகளின் திருமணச் சான்றிதழ் (பொருந்தும் இடங்களில்)'
+        ],
+        checklistEn: [
+          'Original official Death Certificate of the deceased person',
+          'Aadhaar / Voter ID / Ration Card copy of the deceased',
+          'Aadhaar cards and age/birth proofs of all direct surviving legal heirs',
+          'Smart Ration Card / Family Card showing family relationships',
+          'Marriage proof / certificate of surviving spouse (where applicable)'
+        ]
+      },
+      {
+        tagTa: 'அரசாணை 478 / 110 உறவுமுறை',
+        tagEn: 'G.O. 478 / 110 Categories',
+        titleTa: 'வாரிசு சான்றிதழில் இடம்பெறும் உறவினர்கள் (G.O. 478 & 110)',
+        titleEn: 'Eligible Relations under G.O. (Ms) No. 478 & 110',
+        descTa:
+          'தமிழ்நாடு அரசின் புதிய வழிகாட்டுதல்படி (G.O. 478 / G.O. 110) மதம் மற்றும் பாலின பாகுபாடின்றி இறந்தவரின் நேரடி உறவுமுறை சான்றிதழ் வழங்கப்படுகிறது. இது உரிமையியல் நீதிமன்றத்தின் வாரிசுரிமை சான்றிற்கு (Civil Court Succession Certificate) சமமானது அல்ல.',
+        descEn:
+          'Under Tamil Nadu Government Orders G.O. (Ms) 478 and G.O. (Ms) 110, relationship certificates are issued by the Tahsildar regardless of religion or gender. This administrative certificate is not equivalent to a Civil Court Succession Certificate.',
+        checklistTa: [
+          'இறந்தவர் திருமணமானவர் எனில்: தந்தை, தாய், மனைவி/கணவர், மகன்கள் மற்றும் மகள்கள்',
+          'இறந்தவர் திருமணமாகாதவர் எனில்: தந்தை, தாய், சகோதரர்கள் மற்றும் சகோதரிகள்',
+          'கணவன், மனைவி இருவரும் குழந்தையன்றி இறந்த நிலை எனில் (G.O. 110 Clause 2(E)): பெற்றோர்கள் மற்றும் உடன் பிறந்த சகோதர சகோதரிகள்',
+          'திருமணமான மகள்களின் பெயர்களும், அவர்களின் வாழ்க்கை நிலையும் (Living Status) சான்றிதழில் துல்லியமாகப் பதிவு செய்யப்படும்',
+          'சர்ச்சைக்குரிய அல்லது உரிமைப் போட்டி வழக்குகளில் உரிமையியல் நீதிமன்றத்தை அணுக வேண்டும்'
+        ],
+        checklistEn: [
+          'Married Deceased Person: Father, Mother, Surviving Spouse, Sons, and Daughters',
+          'Unmarried Deceased Person: Father, Mother, Brothers, and Sisters',
+          'Both spouses died without leaving children (G.O. 110 Clause 2(E)): Parents and surviving siblings of the deceased',
+          'Names and living status of married daughters are expressly included in the certificate',
+          'In case of family disputes or rival claims, parties must approach the competent Civil Court'
+        ]
+      }
+    ],
+    officialPortals: [
+      {
+        labelTa: 'TNeGA இ-சேவை தளம் (tnesevai.tn.gov.in)',
+        labelEn: 'TNeGA Official e-Sevai Portal',
+        domain: 'tnesevai.tn.gov.in',
+        url: 'https://www.tnesevai.tn.gov.in/'
+      },
+      {
+        labelTa: 'குடிமக்கள் உள்நுழைவு (Citizen Login)',
+        labelEn: 'TNeGA Citizen Portal & CAN Registration',
+        domain: 'tnesevai.tn.gov.in',
+        url: 'https://tnesevai.tn.gov.in/Citizen/'
+      },
+      {
+        labelTa: 'விண்ணப்ப நிலை சோதனை',
+        labelEn: 'TNeGA Application Status Check',
+        domain: 'tnesevai.tn.gov.in',
+        url: 'https://www.tnesevai.tn.gov.in/edistrict/CheckStatus/PublicSearch/'
+      }
+    ],
+    relatedTools: [
+      { to: '/tools/pdf-merge', labelTa: 'PDF ஆவண இணைப்பு', labelEn: 'PDF Merge Tool' },
+      { to: '/tools/pdf-compress', labelTa: 'PDF 200KB சுருக்கி', labelEn: 'PDF 200KB Compressor' },
+      { to: '/tools/document-size-checker', labelTa: 'ஆவண அளவு சோதனை', labelEn: 'Document Size Checker' }
+    ],
+    relatedPages: [
+      { to: '/income-certificate', labelTa: 'வருமானச் சான்றிதழ் வழிகாட்டி', labelEn: 'Income Certificate Guide' },
+      { to: '/community-certificate', labelTa: 'சாதிச் சான்றிதழ் வழிகாட்டி', labelEn: 'Community Certificate Guide' },
+      { to: '/certificate-services', labelTa: 'அனைத்து சான்றிதழ் சேவைகள்', labelEn: 'All Certificate Services' }
+    ],
+    faqs: [
+      {
+        qTa: 'வாரிசு சான்றிதழ் பெற எவ்வளவு நாட்கள் ஆகும்?',
+        qEn: 'How long does it typically take to obtain a Legal Heir Certificate in Tamil Nadu?',
+        aTa: 'சான்றிதழ் ஒப்புதலுக்கான கால அளவு வருவாய்த்துறை கிராம நிர்வாக அலுவலர் (VAO), வருவாய் ஆய்வாளர் (RI) மற்றும் வட்டாட்சியர் கள ஆய்வு மற்றும் சரிபார்ப்பு நடைமுறைகளுக்கு உட்பட்டது. இதற்கு நிர்ணயிக்கப்பட்ட நிலையான கால அளவு எதுவும் இணையதளத்தில் உறுதிப்படுத்தப்படவில்லை; TN-விண்ணப்ப எண் கொண்டு TNeGA பொது நிலை சோதனை தளத்தில் (CheckStatus/PublicSearch) நிலையை நேரடியாகக் கண்காணிக்கலாம்.',
+        aEn: 'The approval timeline depends entirely on departmental scrutiny and field inquiry by the VAO, RI, and Tahsildar. There is no guaranteed statutory timeline published online; applicants should track live status using their TN application acknowledgment number on the official TNeGA portal.'
+      },
+      {
+        qTa: 'திருமணமான மகள்களுக்கு வாரிசு சான்றிதழில் பங்கு உண்டா?',
+        qEn: 'Are married daughters legally included in the Legal Heir Certificate?',
+        aTa: 'ஆம். உச்ச நீதிமன்ற மற்றும் தமிழ்நாடு அரசு விதிகளின்படி திருமணமான மகள்களும் பெற்றோரின் நேரடி வாரிசுகளாகக் கருதப்பட்டு சான்றிதழில் பெயர் சேர்க்கப்படும்.',
+        aEn: 'Yes. Under Tamil Nadu government guidelines and prevailing laws, married daughters are recognized as direct legal heirs and must be included in the certificate.'
+      },
+      {
+        qTa: 'வாரிசு சான்றிதழ் விண்ணப்பத்திற்கான அதிகாரப்பூர்வ கட்டணம் எவ்வளவு?',
+        qEn: 'What are the official portal charges for a Legal Heir Certificate?',
+        aTa: 'TNeGA அதிகாரப்பூர்வ சேவை அட்டவணைப்படி துறைக் கட்டணம் பூஜ்ஜியம் (Department Charges: Nil) மற்றும் இ-சேவை சேவைக் கட்டணம் 60 ரூபாய் (e-Sevai Service Charge: 60 Rupees) ஆகும். இக்கட்டணம் அரசு விதிகளுக்கு உட்பட்டு மாறக்கூடும்.',
+        aEn: 'As per the official TNeGA service catalog, Department Charges are Nil and the e-Sevai Service Charge is 60 Rupees. Official service charges are subject to government revision.'
+      },
+      {
+        qTa: 'AK E-SEVAI நேரடியாக வாரிசு சான்றிதழ் வழங்குகிறதா?',
+        qEn: 'Does AK E-SEVAI directly issue the Legal Heir Certificate?',
+        aTa: 'இல்லை. AK E-SEVAI தனியார் ஆவண உதவி மையம் மட்டுமே. வாரிசு சான்றிதழ் வட்டாட்சியர் அலுவலகத்தால் மட்டுமே அதிகாரப்பூர்வமாக டிஜிட்டல் கையொப்பமிட்டு வழங்கப்படும்.',
+        aEn: 'No. AK E-SEVAI is an independent document preparation and guidance desk. The certificate is issued solely by the competent Revenue Tahsildar.'
+      }
+    ]
+  },
+  'first-graduate-certificate': {
+    id: 'first-graduate-certificate',
+    path: '/first-graduate-certificate',
+    seo: {
+      title: 'First Graduate Certificate Tamil Nadu (REV-104) | முதல் பட்டதாரி | AK E-SEVAI',
+      description:
+        'TNEA counselling tuition concession eligibility, Joint Declaration format & online TNeGA checklist across Tamil Nadu. Document prep & Palani walk-in help at Mill Road.',
+      keywords:
+        'first graduate certificate tamil nadu, முதல் பட்டதாரி சான்றிதழ், tnea first graduate tuition concession, rev 104 first graduate, first graduate documents required, akesevai first graduate, முதல் பட்டதாரி சலுகை',
+      canonical: `${SITE_BASE_URL}/first-graduate-certificate`,
+      schemaType: 'statewide-service',
+      includeWebPageSchema: true,
+      includeServiceSchema: true,
+      breadcrumbLabel: 'First Graduate Certificate'
+    },
+    accentColor: '#0284c7',
+    badgeTa: '🎓 வருவாய்த்துறை • முதல் பட்டதாரி சான்றிதழ் வழிகாட்டி (REV-104)',
+    badgeEn: '🎓 Revenue Department • First Graduate Certificate Guide (REV-104)',
+    h1Ta: 'முதல் பட்டதாரி சான்றிதழ் விண்ணப்ப வழிகாட்டுதல் (Tamil Nadu)',
+    h1En: 'Tamil Nadu First Graduate Certificate Application Guidance',
+    introTa:
+      'குடும்பத்தில் எவரும் பட்டப்படிப்பு படிக்காத நிலையில், முதல் தலைமுறை பட்டதாரி சலுகை மூலம் பொறியியல் (TNEA), மருத்துவம் மற்றும் தொழிற்கல்வி கலந்தாய்வில் கல்விக் கட்டணச் சலுகை பெற தேவையான ஆவணச் சரிபார்ப்பு & வழிகாட்டுதல்.',
+    introEn:
+      'Eligibility orientation, sibling educational proofs, Joint Declaration checklist, and PDF merging tools for engineering (TNEA) and medical admissions tuition fee waiver under TNeGA Service REV-104.',
+    servicesCoveredTitleTa: 'முதல் பட்டதாரி சலுகை & ஆவணப் பட்டியல்',
+    servicesCoveredTitleEn: 'First Graduate Concession Scope & Checklists (G.O. Ms 85)',
+    sections: [
+      {
+        tagTa: 'அடிப்படை ஆவணங்கள்',
+        tagEn: 'Eligibility Documents',
+        titleTa: 'முதல் பட்டதாரி சான்றிதழுக்குத் தேவையான ஆவணங்கள் (REV-104)',
+        titleEn: 'Checklist for First Graduate Certificate Application',
+        descTa:
+          'விண்ணப்பதாரர் மற்றும் அவரது பெற்றோர், உடன் பிறந்தோரின் கல்வி ஆவணங்கள் மற்றும் சுய உறுதிமொழிப் படிவங்களைத் தெளிவாகத் தயார் செய்ய வேண்டும்.',
+        descEn:
+          'Prepare academic credentials for the applicant, parents, and all siblings along with the official Joint Declaration Form.',
+        checklistTa: [
+          'விண்ணப்பதாரரின் 10-ஆம் & 12-ஆம் வகுப்பு மதிப்பெண் சான்றிதழ் & TC நகல்',
+          'விண்ணப்பதாரரின் ஆதார் அட்டை & குடும்ப அட்டை (Smart Ration Card)',
+          'பெற்றோரின் பள்ளி மாற்றுச் சான்றிதழ் (TC) அல்லது கல்வி பயிலாமைக்கான சுய உறுதிமொழி',
+          'உடன் பிறந்தோரின் (அண்ணன், தம்பி, அக்கா, தங்கை) பள்ளி/கல்லூரி மாற்றுச் சான்றிதழ்',
+          'பெற்றோர் & மாணவர் கையொப்பமிட்ட கூட்டுப் பிரகடனம் (Joint Declaration Form)'
+        ],
+        checklistEn: [
+          'Applicant 10th and 12th marksheets & Transfer Certificate (TC)',
+          'Applicant Aadhaar card & Smart Ration / Family Card',
+          'Parents Transfer Certificates (TC) or non-literate self-declaration',
+          'Transfer Certificates (TC) / study proofs of all brothers and sisters',
+          'Signed Joint Declaration Form by applicant and parents'
+        ]
+      },
+      {
+        tagTa: 'அரசாணை 85 வழிகாட்டுதல்',
+        tagEn: 'G.O. (Ms) No. 85 Guidelines',
+        titleTa: 'யார் முதல் பட்டதாரி சலுகை பெற முடியும்? (G.O. Ms. No. 85)',
+        titleEn: 'Who is Eligible for First Graduate Fee Concession (G.O. Ms. No. 85)?',
+        descTa:
+          'தமிழ்நாடு உயர் கல்வித்துறை (J2) அரசாணை (நிலை) எண் 85 (நாள்: 16.04.2010) வழிகாட்டுதல்படி, குடும்பத்தில் எவரும் இதற்கு முன் பட்டப்படிப்பு முடித்திருக்கக் கூடாது. சேர்க்கை ஆண்டின் அதிகாரப்பூர்வ TNEA / கலந்தாய்வு தகவல் கையேட்டில் உள்ள விதிகளைக் கட்டாயம் சரிபார்க்கவும்.',
+        descEn:
+          'Under Tamil Nadu Higher Education (J2) Department G.O. (Ms) No. 85 dated 16.04.2010, no member of the immediate family should have previously graduated with a degree. Always verify exact current-year criteria in the official TNEA / counselling information brochure.',
+        checklistTa: [
+          'குடும்பத்தில் பட்டப்படிப்பு பயிலும் முதல் நபர் விண்ணப்பதாரராக இருக்க வேண்டும் (G.O. Ms. No. 85, நாள்: 16.04.2010)',
+          'மூத்த சகோதரர்/சகோதரி பட்டப்படிப்பு முடித்திருந்தால் இளையவருக்கு இச்சலுகை கிடைக்காது',
+          'பாலிடெக்னிக் டிப்ளமோ போன்ற பட்டப்படிப்பு அல்லாத தகுதிகள் குறித்த நடைமுறைகளைத் தற்போதைய அதிகாரப்பூர்வ உயர் கல்வித்துறை / TNEA கலந்தாய்வு கையேடு மற்றும் வருவாய்த்துறை சரிபார்ப்பில் உறுதிப்படுத்திக் கொள்ளவும்',
+          'அதிகாரப்பூர்வ TNEA / கலந்தாய்வு தகவல் கையேட்டில் உள்ள படிவத்தின்படி மாணவர் மற்றும் பெற்றோர் கையொப்பமிட்ட கூட்டுப் பிரகடனம் (Joint Declaration) கட்டாயமாகும்',
+          'அரசு ஒற்றைச் சாளர கலந்தாய்வு (Single Window Counselling) சேர்க்கைக்கு மட்டுமே இச்சலுகை பொருந்தும்; நிர்வாக ஒதுக்கீட்டு இடங்களுக்குப் பொருந்தாது'
+        ],
+        checklistEn: [
+          'Applicant must be the first person in the family to pursue a degree (G.O. Ms. No. 85 dated 16.04.2010)',
+          'If an elder sibling has already completed graduation, younger siblings are not eligible',
+          'Where an elder sibling holds a non-degree qualification such as a 3-year polytechnic diploma, verify current eligibility conditions directly against the latest official Higher Education / TNEA brochure and Tahsildar verification rules',
+          'Signed Joint Declaration Form by applicant and parents in the prescribed official TNEA / counselling format is mandatory',
+          'Applicable for admissions through government Single Window Counselling (e.g., TNEA); management quota seats are not eligible'
+        ]
+      }
+    ],
+    officialPortals: [
+      {
+        labelTa: 'TNeGA இ-சேவை தளம் (tnesevai.tn.gov.in)',
+        labelEn: 'TNeGA Official e-Sevai Portal',
+        domain: 'tnesevai.tn.gov.in',
+        url: 'https://www.tnesevai.tn.gov.in/'
+      },
+      {
+        labelTa: 'TNEA பொறியியல் கலந்தாய்வு தளம்',
+        labelEn: 'Tamil Nadu Engineering Admissions (TNEA)',
+        domain: 'tneaonline.org',
+        url: 'https://www.tneaonline.org/'
+      },
+      {
+        labelTa: 'விண்ணப்ப நிலை சோதனை',
+        labelEn: 'TNeGA Status Search',
+        domain: 'tnesevai.tn.gov.in',
+        url: 'https://www.tnesevai.tn.gov.in/edistrict/CheckStatus/PublicSearch/'
+      }
+    ],
+    relatedTools: [
+      { to: '/tools/pdf-merge', labelTa: 'PDF ஆவண இணைப்பு', labelEn: 'PDF Merge Tool' },
+      { to: '/tools/pdf-compress', labelTa: 'PDF 200KB சுருக்கி', labelEn: 'PDF Compressor' },
+      { to: '/tools/photo-compress-50kb', labelTa: 'போட்டோ 50KB சுருக்கி', labelEn: '50KB Photo Compressor' }
+    ],
+    relatedPages: [
+      { to: '/income-certificate', labelTa: 'வருமானச் சான்றிதழ் வழிகாட்டி', labelEn: 'Income Certificate Guide' },
+      { to: '/community-certificate', labelTa: 'சாதிச் சான்றிதழ் வழிகாட்டி', labelEn: 'Community Certificate Guide' },
+      { to: '/certificate-services', labelTa: 'அனைத்து சான்றிதழ் சேவைகள்', labelEn: 'All Certificate Services' }
+    ],
+    faqs: [
+      {
+        qTa: 'மூத்த சகோதரர் டிப்ளமோ (Diploma) படித்திருந்தால் இளையவர் முதல் பட்டதாரி சலுகைக்கு விண்ணப்பிக்கலாமா?',
+        qEn: 'If an elder sibling studied a 3-year Diploma, can a younger sibling apply for First Graduate concession?',
+        aTa: 'பொதுவாக 3 ஆண்டு பாலிடெக்னிக் டிப்ளமோ என்பது இளங்கலை பட்டப்படிப்பு (Degree) அல்ல என்பதால், குடும்பத்தில் எவரும் பட்டப்படிப்பு முடிக்காத நிலையில் தகுதி பரிசீலிக்கப்படும். இருப்பினும், நடப்பு ஆண்டின் அதிகாரப்பூர்வ TNEA தகவல் கையேடு மற்றும் வட்டாட்சியர் அலுவலக விதிகளைக் கட்டாயம் சரிபார்த்து விண்ணப்பிக்கவும்.',
+        aEn: 'Because a 3-year polytechnic diploma is generally not classified as an undergraduate degree, eligibility may still be considered when no family member holds a degree. Always verify the exact current-year terms in the official TNEA information brochure and with the issuing Tahsildar office.'
+      },
+      {
+        qTa: 'கூட்டுப் பிரகடனப் படிவம் (Joint Declaration) எங்கு கிடைக்கும்?',
+        qEn: 'Where can I download the First Graduate Joint Declaration format?',
+        aTa: 'அதிகாரப்பூர்வ TNEA தகவல் கையேடு (tneaonline.org) மற்றும் TNeGA இ-சேவை போர்ட்டலில் கூட்டுப் பிரகடன மாதிரி கிடைக்கும். அதில் மாணவர் மற்றும் பெற்றோர் கையொப்பமிட்டு சமர்ப்பிக்க வேண்டும்.',
+        aEn: 'The Joint Declaration format is provided in the official TNEA Information Brochure (tneaonline.org) and the official TNeGA portal, to be signed jointly by the student and parents.'
+      },
+      {
+        qTa: 'முதல் பட்டதாரி சான்றிதழுக்கான அதிகாரப்பூர்வ கட்டணம் என்ன?',
+        qEn: 'What are the official portal charges for a First Graduate Certificate?',
+        aTa: 'TNeGA அதிகாரப்பூர்வ சேவை அட்டவணைப்படி துறைக் கட்டணம் பூஜ்ஜியம் (Department Charges: Nil) மற்றும் இ-சேவை சேவைக் கட்டணம் 60 ரூபாய் (e-Sevai Service Charge: 60 Rupees) ஆகும். இக்கட்டணம் அரசு விதிகளுக்கு உட்பட்டு மாறக்கூடும்.',
+        aEn: 'As per the official TNeGA service catalog, Department Charges are Nil and the e-Sevai Service Charge is 60 Rupees. Official service charges are subject to government revision.'
+      },
+      {
+        qTa: 'முதல் பட்டதாரி சான்றிதழுக்கு AK E-SEVAI ஒப்புதல் வழங்குமா?',
+        qEn: 'Does AK E-SEVAI approve or issue the First Graduate Certificate?',
+        aTa: 'இல்லை. AK E-SEVAI என்பது தனியார் ஆவண உதவி மையம் மட்டுமே. சான்றிதழ் ஆய்வு மற்றும் ஒப்புதல் தமிழ்நாடு வருவாய்த்துறை வட்டாட்சியரால் மட்டுமே அதிகாரப்பூர்வமாக வழங்கப்படும்.',
+        aEn: 'No. AK E-SEVAI is an independent document preparation centre. Official approval and digital certificate issuance are conducted exclusively by the Revenue Tahsildar.'
+      }
+    ]
+  },
+  'nativity-certificate': {
+    id: 'nativity-certificate',
+    path: '/nativity-certificate',
+    seo: {
+      title: 'Nativity Certificate Online Guide Tamil Nadu (REV-102) | பூர்வீக / பிறப்பிடச் சான்றிதழ் | AK E-SEVAI',
+      description:
+        'Proof of Tamil Nadu nativity (REV-102) for NEET state quota, TNPSC recruitment & college admissions. Document checklists & TNeGA portal guidance. Palani.',
+      keywords:
+        'nativity certificate tamil nadu, பிறப்பிடச் சான்றிதழ், பூர்வீக சான்றிதழ், இருப்பிடச் சான்றிதழ், neet state quota nativity proof, rev 102 nativity, akesevai nativity certificate',
+      canonical: `${SITE_BASE_URL}/nativity-certificate`,
+      schemaType: 'statewide-service',
+      includeWebPageSchema: true,
+      includeServiceSchema: true,
+      breadcrumbLabel: 'Nativity Certificate'
+    },
+    accentColor: '#059669',
+    badgeTa: '🏠 வருவாய்த்துறை • பூர்வீக / பிறப்பிடச் சான்றிதழ் வழிகாட்டி (REV-102)',
+    badgeEn: '🏠 Revenue Department • Nativity Certificate Guide (REV-102)',
+    h1Ta: 'பூர்வீக / பிறப்பிடச் சான்றிதழ் (Nativity Certificate) விண்ணப்ப வழிகாட்டுதல் (Tamil Nadu)',
+    h1En: 'Tamil Nadu Nativity Certificate Application Guidance',
+    introTa:
+      'நீட் மருத்துவ சேர்க்கை (மாநில அரசு ஒதுக்கீடு), TNPSC & அரசுப் பணி நியமனங்கள், மற்றும் பள்ளி/கல்லூரி சேர்க்கைக்குத் தேவையான தமிழ்நாடு பூர்வீக / பிறப்பிடச் சான்றிதழ் (Nativity Certificate — REV-102) விண்ணப்ப ஆவண வழிகாட்டுதல். (குறிப்பு: இது குடியிருப்புச் சான்றிதழ் / Residence Certificate-இலிருந்து வேறுபட்டது).',
+    introEn:
+      'Document checklists, continuous schooling proofs, parent nativity verification, and PDF preparation tools for applying for a Nativity Certificate (TNeGA REV-102) issued by the Revenue Department.',
+    servicesCoveredTitleTa: 'பூர்வீக / பிறப்பிடச் சான்றிதழ் பயன்பாடு & ஆவணப் பட்டியல்',
+    servicesCoveredTitleEn: 'Nativity Certificate Uses & Checklist',
+    sections: [
+      {
+        tagTa: 'அடிப்படை ஆவணங்கள்',
+        tagEn: 'Primary Checklist',
+        titleTa: 'பூர்வீக / பிறப்பிடச் சான்றிதழுக்குத் தேவையான முக்கிய ஆவணங்கள் (REV-102)',
+        titleEn: 'Documents Required for Nativity Certificate in Tamil Nadu',
+        descTa:
+          'தமிழ்நாட்டைப் பூர்வீகமாகக் கொண்டமை அல்லது தொடர் வசிப்பிடத்தை உறுதிப்படுத்தும் பிறப்பு/பள்ளி ஆவணங்கள் மற்றும் பெற்றோர் ஆவணங்களைத் தயார் செய்யவும்.',
+        descEn:
+          'Prepare birth records, school study proofs, parent residency documents, and smart card before submitting through TNeGA.',
+        checklistTa: [
+          'விண்ணப்பதாரரின் பிறப்புச் சான்றிதழ் (Birth Certificate)',
+          'தமிழ்நாட்டில் படித்ததற்கான பள்ளி மாற்றுச் சான்றிதழ் / படிப்புச் சான்றிதழ் (School TC / Study Certificate)',
+          'பெற்றோரின் ஆதார் அட்டை, பள்ளி TC / வாக்காளர் அட்டை (மற்றும் வகுப்புவாரி இடஒதுக்கீடு கோருபவர்களுக்கு பெற்றோரின் சாதிச் சான்றிதழ்)',
+          'குடும்ப அட்டை (Smart Ration Card) மற்றும் தற்போதைய ஆதார் அட்டை',
+          'சொத்து வரி ரசீது / மின்சாரக் கட்டண ரசீது / வாடகை ஒப்பந்தம் (குடியிருப்பு ஆதாரம்)'
+        ],
+        checklistEn: [
+          'Applicant official Birth Certificate',
+          'School Transfer Certificate (TC) or Study Certificate confirming schooling in Tamil Nadu',
+          'Parent Aadhaar / school TC / Voter ID (and Parent Community Certificate when claiming communal reservation)',
+          'Smart Ration Card & Applicant Aadhaar card',
+          'Current residence proof: Property tax receipt / EB bill / registered rental agreement'
+        ]
+      },
+      {
+        tagTa: 'மருத்துவச் சேர்க்கை விதிகள்',
+        tagEn: 'MBBS/BDS Nativity Rules',
+        titleTa: 'நீட் மாநில அரசு ஒதுக்கீடு — பூர்வீகச் சான்றிதழ் வழிகாட்டுதல்கள் (DMER / TN Medical Selection)',
+        titleEn: 'NEET State Quota Nativity Guidelines (DMER / TN Medical Selection)',
+        descTa:
+          'தமிழ்நாடு மருத்துவக் கல்வி மற்றும் ஆராய்ச்சி இயக்ககம் (DMER / Selection Committee) வெளியிடும் நடப்பு ஆண்டின் அதிகாரப்பூர்வ MBBS/BDS சேர்க்கைக் கையேட்டின்படி பூர்வீகச் சான்றிதழ் பொது வழிகாட்டுதல்கள். பிரிவு எண்கள் மற்றும் துணை விதிகள் ஆண்டிற்கு ஆண்டு மாறக்கூடும் என்பதால் tnmedicalselection.net தளத்தில் நடப்பு ஆண்டின் அதிகாரப்பூர்வ கையேட்டைக் கட்டாயம் சரிபார்க்கவும்.',
+        descEn:
+          'General nativity guidelines aligned with Directorate of Medical Education and Research (DMER) / Tamil Nadu Selection Committee MBBS/BDS counselling rules. Clause numbering and sub-conditions may vary by admission year; always verify the current official prospectus directly on tnmedicalselection.net.',
+        checklistTa: [
+          'விண்ணப்பதாரர் பூர்வீகச் சான்றிதழ்: தமிழ்நாடு மாநில அரசு ஒதுக்கீட்டில் பூர்வீக உரிமை கோரும் மாணவர்கள் வருவாய்த்துறையால் விண்ணப்பதாரர் பெயரில் வழங்கப்பட்ட Nativity Certificate (REV-102) சமர்ப்பிக்க வேண்டும்',
+          'பிற மாநில உரிமை விலக்கு: பிற மாநிலங்களில் வசிப்பவர்கள் அல்லது நீட் விண்ணப்பத்தில் பிற மாநில பூர்வீக உரிமை கோரியவர்கள் தமிழ்நாடு மாநில அரசு ஒதுக்கீட்டில் பூர்வீக உரிமை கோர முடியாது',
+          'நிரந்தர குடியிருப்புச் சான்றிதழ் (PRC) விலக்கு: குடியிருப்புச் சான்றிதழ் (Residence / Permanent Residence Certificate) எக்காரணம் கொண்டும் Nativity Certificate-க்கு மாற்றாக ஏற்கப்படாது',
+          'பெற்றோர் ஆதார ஆவணங்கள்: தமிழ்நாட்டில் 6 முதல் 12 வரை படித்திருந்தாலும், வெளிமாநிலத்தில் படித்த தமிழ்நாடு பூர்வீக மாணவர்களாக இருந்தாலும், நடப்பு ஆண்டின் அதிகாரப்பூர்வ சேர்க்கைக் கையேட்டின்படி தேவையான பெற்றோர் மற்றும் மாணவர் சான்றிதழ்களை சமர்ப்பிக்காவிட்டால் Open Category-இன் கீழ் மட்டுமே பரிசீலிக்கப்படுவர் அல்லது விண்ணப்பம் நிராகரிக்கப்படலாம்',
+          'அரசுப் பணி நியமனங்கள் தனி விதிகளுக்கு உட்பட்டவை: TNPSC மற்றும் மாநில அரசு வேலைவாய்ப்புகளுக்கு அந்தந்த துறைசார் அதிகாரப்பூர்வ அறிவிப்பு மற்றும் பணி விதிகளின்படி ஆவணங்கள் சமர்ப்பிக்கப்பட வேண்டும்',
+          'ஆவணங்களைத் தற்போதைய அதிகாரப்பூர்வ TNeGA / கலந்தாய்வு தளத்தில் குறிப்பிட்டுள்ள PDF அளவு விதிகளுக்கு ஏற்ப தெளிவாகப் பதிவேற்றவும்'
+        ],
+        checklistEn: [
+          'Candidate Nativity Certificate: Applicants claiming Tamil Nadu nativity under Government Quota must submit a Nativity Certificate (REV-102) issued in the candidate name by the competent Revenue authority',
+          'Other State Claim Restriction: Candidates claiming nativity in another state in NEET-UG are not eligible to claim Tamil Nadu nativity under State Quota',
+          'Permanent Residence Certificate (PRC) Not Accepted: A Residence Certificate or Permanent Residence Certificate is NOT accepted in lieu of a Nativity Certificate',
+          'Supporting Parent & Schooling Proofs: Whether studied VI–XII in Tamil Nadu or partly/wholly outside Tamil Nadu, candidates must produce the exact parent identity/community and schooling proofs prescribed in the current year official prospectus; otherwise they may be treated under Open Category only or rejected',
+          'State Recruitment Governed Separately: TNPSC and state employment nativity requirements are governed separately by the respective recruitment notification and departmental service rules',
+          'Prepare clean, legible PDF uploads matching the exact file-size limits published in the active TNeGA or counselling portal'
+        ]
+      }
+    ],
+    officialPortals: [
+      {
+        labelTa: 'TNeGA இ-சேவை தளம் (tnesevai.tn.gov.in)',
+        labelEn: 'TNeGA Official e-Sevai Portal',
+        domain: 'tnesevai.tn.gov.in',
+        url: 'https://www.tnesevai.tn.gov.in/'
+      },
+      {
+        labelTa: 'மருத்துவக் கல்வி சேர்க்கை இயக்ககம் (TN Medical Selection)',
+        labelEn: 'TN Medical Selection Committee (Official Prospectus & Updates)',
+        domain: 'tnmedicalselection.net',
+        url: 'https://tnmedicalselection.net/'
+      },
+      {
+        labelTa: 'விண்ணப்ப நிலை சோதனை',
+        labelEn: 'TNeGA Application Status Check',
+        domain: 'tnesevai.tn.gov.in',
+        url: 'https://www.tnesevai.tn.gov.in/edistrict/CheckStatus/PublicSearch/'
+      }
+    ],
+    relatedTools: [
+      { to: '/tools/pdf-merge', labelTa: 'PDF ஆவண இணைப்பு', labelEn: 'PDF Merge Tool' },
+      { to: '/tools/pdf-compress', labelTa: 'PDF 200KB சுருக்கி', labelEn: 'PDF Compressor' },
+      { to: '/tools/document-size-checker', labelTa: 'ஆவண அளவு சோதனை', labelEn: 'Document Size Checker' }
+    ],
+    relatedPages: [
+      { to: '/community-certificate', labelTa: 'சாதிச் சான்றிதழ் வழிகாட்டி', labelEn: 'Community Certificate Guide' },
+      { to: '/income-certificate', labelTa: 'வருமானச் சான்றிதழ் வழிகாட்டி', labelEn: 'Income Certificate Guide' },
+      { to: '/certificate-services', labelTa: 'அனைத்து சான்றிதழ் சேவைகள்', labelEn: 'All Certificate Services' }
+    ],
+    faqs: [
+      {
+        qTa: 'பூர்வீக / பிறப்பிடச் சான்றிதழ் (Nativity) மற்றும் குடியிருப்புச் சான்றிதழ் (Residence) ஒன்றா?',
+        qEn: 'Are Nativity Certificate and Residence Certificate the same in Tamil Nadu?',
+        aTa: 'இல்லை. பூர்வீக / பிறப்பிடச் சான்றிதழ் (Nativity Certificate — பேச்சு வழக்கில் இருப்பிடச் சான்றிதழ் எனவும் குறிப்பிடப்படும்) ஒருவர் தமிழ்நாட்டைப் பூர்வீகமாகக் கொண்டவரா என்பதை உறுதி செய்கிறது. குடியிருப்புச் சான்றிதழ் (Residence Certificate / PRC) என்பது தற்போது ஒரு குறிப்பிட்ட முகவரியில் வசிப்பதை மட்டும் குறிக்கும். நீட் மாநில ஒதுக்கீட்டிற்கு குடியிருப்புச் சான்றிதழ் ஏற்கப்படாது.',
+        aEn: 'No. A Nativity Certificate (REV-102) establishes ancestral belonging / nativity to Tamil Nadu, whereas a Residence Certificate (PRC) only proves current physical residence. A Residence Certificate is not accepted in lieu of a Nativity Certificate for Tamil Nadu NEET State Quota.'
+      },
+      {
+        qTa: 'நீட் மருத்துவ கலந்தாய்வுக்கு பூர்வீகச் சான்றிதழ் (Nativity Certificate) எப்போது தேவைப்படும்?',
+        qEn: 'When is a Nativity Certificate mandatory for NEET MBBS counselling?',
+        aTa: 'தமிழ்நாடு மருத்துவக் கல்வி சேர்க்கை இயக்ககத்தின் (DMER / Selection Committee) அதிகாரப்பூர்வ MBBS/BDS சேர்க்கைக் கையேட்டின்படி, மாநில அரசு ஒதுக்கீட்டில் தமிழ்நாடு பூர்வீக உரிமை கோரும் மாணவர்கள் விண்ணப்பதாரர் பெயரில் உள்ள Nativity Certificate மற்றும் தேவையான பெற்றோர்/பள்ளி ஆவணங்களைச் சமர்ப்பிக்க வேண்டும். துல்லியமான நடப்பு ஆண்டு விதிகளுக்கு tnmedicalselection.net தளத்தில் வெளியிடப்படும் அதிகாரப்பூர்வ கையேட்டைச் சரிபார்க்கவும்.',
+        aEn: 'Under Tamil Nadu Selection Committee (DMER) MBBS/BDS counselling rules, candidates claiming Tamil Nadu nativity for Government Quota seats must submit a Candidate Nativity Certificate along with prescribed parent and schooling proofs. Always verify exact current-year clause requirements in the official prospectus at tnmedicalselection.net.'
+      },
+      {
+        qTa: 'பூர்வீக / பிறப்பிடச் சான்றிதழ் (REV-102) விண்ணப்பத்திற்கான அதிகாரப்பூர்வ கட்டணம் எவ்வளவு?',
+        qEn: 'What are the official portal charges for a Nativity Certificate?',
+        aTa: 'TNeGA அதிகாரப்பூர்வ சேவை அட்டவணைப்படி துறைக் கட்டணம் பூஜ்ஜியம் (Department Charges: Nil) மற்றும் இ-சேவை சேவைக் கட்டணம் 60 ரூபாய் (e-Sevai Service Charge: 60 Rupees) ஆகும். இக்கட்டணம் அரசு விதிகளுக்கு உட்பட்டு மாறக்கூடும்.',
+        aEn: 'As per the official TNeGA service catalog, Department Charges are Nil and the e-Sevai Service Charge is 60 Rupees. Official service charges are subject to government revision.'
+      },
+      {
+        qTa: 'பூர்வீக / பிறப்பிடச் சான்றிதழ் விண்ணப்ப நிலையை எவ்வாறு அறிவது?',
+        qEn: 'How can I track the status of my Nativity Certificate application?',
+        aTa: 'விண்ணப்பித்தவுடன் கிடைக்கும் TN-விண்ணப்ப எண்ணைக் கொண்டு TNeGA பொது நிலை சோதனை (CheckStatus/PublicSearch) பக்கத்தில் ஒப்புதல் நிலையை எந்த நேரத்திலும் தெரிந்து கொள்ளலாம்.',
+        aEn: 'Using the unique TN application acknowledgment number, you can track real-time verification and approval status on the official TNeGA Public Search portal.'
+      }
+    ]
   }
 };
 

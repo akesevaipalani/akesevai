@@ -1,5 +1,7 @@
 import React, { useState, useEffect } from 'react';
+import { Printer } from 'lucide-react';
 import { getStoredApplications } from '../utils/statusStore';
+import { printElement } from '../utils/printHelper';
 
 function AnimatedNumber({ target, duration = 1800 }) {
   const [current, setCurrent] = useState(0);
@@ -45,22 +47,60 @@ export default function AdminRevenueDashboard({ tokenBookings = [] }) {
 
   const maxFreq = serviceFrequency[0]?.[1] || 1;
 
+  const handlePrintReport = () => {
+    printElement('admin-revenue-report-print-area', {
+      title: `AkEsevai_Admin_Analytics_Report_${new Date().toISOString().split('T')[0]}`,
+      pageSize: 'a4'
+    });
+  };
+
   return (
-    <div style={{
-      background: 'white',
-      border: '1.5px solid #e2e8f0',
-      borderRadius: '18px',
-      overflow: 'hidden',
-      marginTop: '28px',
-      boxShadow: '0 8px 32px rgba(0,0,0,0.06)'
-    }}>
+    <div
+      id="admin-revenue-report-print-area"
+      data-print-id="admin-revenue-report-print-area"
+      className="printable-card"
+      style={{
+        background: 'white',
+        border: '1.5px solid #e2e8f0',
+        borderRadius: '18px',
+        overflow: 'hidden',
+        marginTop: '28px',
+        boxShadow: '0 8px 32px rgba(0,0,0,0.06)'
+      }}
+    >
       {/* Header */}
-      <div style={{ background: 'linear-gradient(135deg, #022c7a 0%, #15803d 100%)', padding: '20px 28px', display: 'flex', alignItems: 'center', gap: '14px' }}>
-        <div style={{ fontSize: '28px' }}>📊</div>
-        <div>
-          <div style={{ color: '#86efac', fontSize: '11px', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.07em' }}>ADMIN ANALYTICS</div>
-          <div style={{ color: 'white', fontSize: '20px', fontWeight: 800, fontFamily: 'Manrope, sans-serif' }}>Revenue & Activity Dashboard</div>
+      <div style={{ background: 'linear-gradient(135deg, #022c7a 0%, #15803d 100%)', padding: '20px 28px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '14px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+          <div style={{ fontSize: '28px' }}>📊</div>
+          <div>
+            <div style={{ color: '#86efac', fontSize: '11px', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.07em' }}>ADMIN ANALYTICS • AK E-SEVAI CENTRE PALANI</div>
+            <div style={{ color: 'white', fontSize: '20px', fontWeight: 800, fontFamily: 'Manrope, sans-serif' }}>Revenue & Activity Report</div>
+          </div>
         </div>
+
+        <button
+          type="button"
+          data-no-print="true"
+          className="no-print print-hide"
+          onClick={handlePrintReport}
+          style={{
+            background: 'rgba(255, 255, 255, 0.18)',
+            color: 'white',
+            border: '1.5px solid rgba(255, 255, 255, 0.4)',
+            backdropFilter: 'blur(8px)',
+            padding: '8px 16px',
+            borderRadius: '10px',
+            fontSize: '12px',
+            fontWeight: 800,
+            cursor: 'pointer',
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '6px',
+            boxShadow: '0 4px 12px rgba(0,0,0,0.1)'
+          }}
+        >
+          <Printer size={15} /> 🖨️ அறிக்கை அச்சிடு / Download PDF
+        </button>
       </div>
 
       {/* Tabs */}

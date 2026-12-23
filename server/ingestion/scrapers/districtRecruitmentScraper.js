@@ -1,12 +1,14 @@
 // server/ingestion/scrapers/districtRecruitmentScraper.js
-// AK E-SEVAI 2 — PHASE B2-C: Reusable Controlled Pilot & Expansion District Recruitment Scraper Engine
-// Supports 15 approved Tamil Nadu districts (all 38 districts & 21 corps cataloged in districtSourcesInventory.js; not yet enabled in sourcesConfig.js).
+// AK E-SEVAI 2 — Tamil Nadu 38-District Government Recruitment Scraper Engine
+// Supports ALL 38 Tamil Nadu districts & registered municipal corporations (cataloged in districtSourcesInventory.js).
 // Strict Official Government Domain Policy, SSRF Protection, Dual HTML/PDF Support, and Zero-Guessing Rule.
 
 import * as cheerio from 'cheerio';
 import { safeFetchHtml, classifyPdfBuffer } from '../fetchHelper.js';
 import { validateExplicitSourceUrl } from '../officialDomainPolicy.js';
-import { isGenericListingOrDirectoryUrl } from '../trustScoringEngine.js';
+import { isGenericListingOrDirectoryUrl, isNonRecruitmentNotice } from '../trustScoringEngine.js';
+import { extractInlineDateFields } from './tnStateScraper.js';
+import { TAMIL_NADU_38_DISTRICTS } from '../districtSourcesInventory.js';
 import {
   parseDateDetailed,
   isKnownDescriptiveDateText,
@@ -15,9 +17,12 @@ import {
 } from '../../../src/utils/notificationDateHelper.js';
 
 /**
- * STRICT PILOT & CONTROLLED EXPANSION BOUNDARY: 15 Approved Districts
- * Original 5 Pilot Districts + 10 Controlled Expansion Districts
- * (Note: Full 38-district inventory is cataloged in districtSourcesInventory.js and not yet enabled in sourcesConfig.js)
+ * Full Tamil Nadu 38-District Official Coverage Set (derived directly from TAMIL_NADU_38_DISTRICTS)
+ */
+export const ALL_TN_38_DISTRICT_IDS = new Set(TAMIL_NADU_38_DISTRICTS.map((d) => d.id));
+
+/**
+ * Backward-compatible alias preserved for legacy imports; all 38 districts are supported via ALL_TN_38_DISTRICT_IDS.
  */
 export const PILOT_DISTRICT_IDS = new Set([
   'dindigul',
@@ -282,6 +287,34 @@ function analyzeClosingDate(rawDateStr, todayIso = getKolkataToday().isoDate) {
   return { valid: true, parsedIso: iso, isExpired, reason: 'VALID_DATE' };
 }
 
+function validateDistrictDatePair(rawStart, rawEnd, todayIso = getKolkataToday().isoDate) {
+  const startStr = String(rawStart || '').trim();
+  const endStr = String(rawEnd || '').trim();
+  const startAnalysis = startStr ? analyzeClosingDate(startStr, todayIso) : { valid: true, parsedIso: '', isExpired: false, reason: 'EMPTY' };
+  const closingAnalysis = analyzeClosingDate(endStr, todayIso);
+
+  const openingInvalid = Boolean(startStr && !startAnalysis.valid && !isKnownDescriptiveDateText(startStr));
+  const closingInvalid = Boolean(endStr && !closingAnalysis.valid && !isKnownDescriptiveDateText(endStr));
+  const reversedRange = Boolean(
+    startAnalysis.valid &&
+    closingAnalysis.valid &&
+    startAnalysis.parsedIso &&
+    closingAnalysis.parsedIso &&
+    closingAnalysis.parsedIso < startAnalysis.parsedIso
+  );
+
+  return {
+    openingDate: openingInvalid ? '' : startStr,
+    closingDate: (closingInvalid || reversedRange) ? '' : endStr,
+    closingAnalysis: reversedRange
+      ? { valid: false, parsedIso: '', isExpired: false, reason: 'CLOSING_BEFORE_OPENING_DATE' }
+      : closingAnalysis,
+    openingInvalid,
+    closingInvalid,
+    reversedRange
+  };
+}
+
 /**
  * Parses Standard NIC S3WaaS Recruitment Tables
  * Covers Collectorate, DHS, DRDA, DCPU, ATMA notices
@@ -306,14 +339,45 @@ export function extractS3waasTableNotifications(html, sourceConfig, options = {}
     const cells = $row.find('td');
     if (cells.length < 3) return; // Skip headers or invalid rows
 
-    // Title / Post name cell
-    const titleCell = $row.find('td.views-field-title, td:nth-child(1), td:nth-child(2)').first();
+    // Title / Post name cell: avoid selecting numeric Sl.No column when .views-field-title is absent
+    const explicitTitleCell = $row.find('td.views-field-title').first();
+    let titleCell = explicitTitleCell;
+    let hasLeadingSerialCol = false;
+    if (titleCell.length === 0) {
+      const firstCellText = $(cells[0]).text().replace(/\s+/g, ' ').trim();
+      if (/^\d{1,4}\.?$/.test(firstCellText) && cells.length >= 4) {
+        hasLeadingSerialCol = true;
+        titleCell = $(cells[1]);
+      } else {
+        titleCell = $(cells[0]);
+      }
+    }
     const rawTitle = titleCell.text().replace(/\s+/g, ' ').trim();
-    if (!rawTitle || /^(?:sl\.?\s*no\.?|post\s*name|recruitment(?:\s*(?:title|details|notice))?|name\s*of\s*the\s*post|title)$/i.test(rawTitle)) return;
+    if (!rawTitle || /^(?:sl\.?\s*no\.?|s\.?\s*no\.?|post\s*name|recruitment(?:\s*(?:title|details|notice))?|name\s*of\s*the\s*post|title|\d{1,4}\.?)$/i.test(rawTitle)) return;
+    if (isNonRecruitmentNotice(rawTitle)) return;
 
     // Dates
-    const startCell = $row.find('td.views-field-field-start-date, td:nth-child(3)').text().trim();
-    const endCell = $row.find('td.views-field-field-end-date, td:nth-child(4)').text().trim();
+    const explicitStart = $row.find('td.views-field-field-start-date').first().text().trim();
+    const explicitEnd = $row.find('td.views-field-field-end-date').first().text().trim();
+    let startCell = explicitStart;
+    let endCell = explicitEnd;
+    if (!startCell && !endCell) {
+      if (hasLeadingSerialCol && cells.length >= 5) {
+        const c2 = $(cells[2]).text().trim();
+        const c3 = $(cells[3]).text().trim();
+        const c4 = $(cells[4]).text().trim();
+        if (parseDateDetailed(c2).valid) {
+          startCell = c2;
+          endCell = c3;
+        } else {
+          startCell = c3;
+          endCell = c4;
+        }
+      } else {
+        startCell = $(cells[2]).text().trim();
+        endCell = cells.length >= 4 ? $(cells[3]).text().trim() : '';
+      }
+    }
 
     // PDF link (strictly validated against unsafe schemes & explicit district domain policy)
     let pdfUrl = '';
@@ -328,10 +392,12 @@ export function extractS3waasTableNotifications(html, sourceConfig, options = {}
     });
     const applyLink = extractDistrictApplyLink($, $row, baseUrl, sourceConfig, options);
 
-    const closingAnalysis = analyzeClosingDate(endCell, options.todayIso || getKolkataToday().isoDate);
+    const todayIso = options.todayIso || getKolkataToday().isoDate;
+    const dateCheck = validateDistrictDatePair(startCell, endCell, todayIso);
+    const closingAnalysis = dateCheck.closingAnalysis;
     const vacancies = extractExplicitVacancies(rawTitle);
     const qualification = extractExplicitQualification(rawTitle);
-    const identityFingerprint = computeIdentityFingerprint(sourceConfig.organization, rawTitle, closingAnalysis.parsedIso || endCell);
+    const identityFingerprint = computeIdentityFingerprint(sourceConfig.organization, rawTitle, closingAnalysis.parsedIso || dateCheck.closingDate);
 
     // Quarantine determination
     let ingestionStatus = 'pending_review';
@@ -340,15 +406,21 @@ export function extractS3waasTableNotifications(html, sourceConfig, options = {}
     if (!pdfUrl) {
       ingestionStatus = 'quarantined';
       quarantineReason = 'MISSING_OFFICIAL_SOURCE_EVIDENCE';
-    } else if (!closingAnalysis.valid && endCell) {
+    } else if (dateCheck.reversedRange) {
+      ingestionStatus = 'quarantined';
+      quarantineReason = 'CLOSING_BEFORE_OPENING_DATE';
+    } else if (dateCheck.closingInvalid) {
       ingestionStatus = 'quarantined';
       quarantineReason = 'INVALID_CLOSING_DATE';
+    } else if (dateCheck.openingInvalid) {
+      ingestionStatus = 'quarantined';
+      quarantineReason = 'INVALID_OPENING_DATE';
     }
 
     items.push({
       sourceKey: sourceConfig.sourceKey,
-      category: sourceConfig.departmentId === 'district_health_society' ? 'medical' : 'other',
-      department: sourceConfig.departmentNameEn,
+      category: sourceConfig.departmentId === 'district_health_society' ? 'medical' : (sourceConfig.category || 'other'),
+      department: sourceConfig.departmentNameEn || 'District Collector Office',
       district: sourceConfig.districtId,
       districtIds: [sourceConfig.districtId],
       organization: sourceConfig.organization,
@@ -359,8 +431,8 @@ export function extractS3waasTableNotifications(html, sourceConfig, options = {}
       vacancies: vacancies || 'Not Specified',
       ageLimit: 'Refer Official Notification',
       applicationFee: 'Refer Official Notification',
-      openingDate: startCell || '',
-      closingDate: endCell || '',
+      openingDate: dateCheck.openingDate,
+      closingDate: dateCheck.closingDate,
       examDate: 'To Be Announced',
       detailsLink: pdfUrl || '',
       pdfUrl: pdfUrl || '',
@@ -402,7 +474,8 @@ export function extractEcourtTableNotifications(html, sourceConfig, options = {}
     if (cells.length < 3) return;
 
     const rawTitle = $(cells[1] || cells[0]).text().replace(/\s+/g, ' ').trim();
-    if (!rawTitle || /^(?:sl\.?\s*no\.?|post\s*name|recruitment(?:\s*(?:title|details|notice))?|name\s*of\s*the\s*post|description)$/i.test(rawTitle)) return;
+    if (!rawTitle || /^(?:sl\.?\s*no\.?|s\.?\s*no\.?|post\s*name|recruitment(?:\s*(?:title|details|notice))?|name\s*of\s*the\s*post|description|\d{1,4}\.?)$/i.test(rawTitle)) return;
+    if (isNonRecruitmentNotice(rawTitle)) return;
 
     const startCell = $(cells[2]).text().trim();
     const endCell = cells.length >= 4 ? $(cells[3]).text().trim() : '';
@@ -418,10 +491,12 @@ export function extractEcourtTableNotifications(html, sourceConfig, options = {}
     });
     const applyLink = extractDistrictApplyLink($, $row, baseUrl, sourceConfig, options);
 
-    const closingAnalysis = analyzeClosingDate(endCell, options.todayIso || getKolkataToday().isoDate);
+    const todayIso = options.todayIso || getKolkataToday().isoDate;
+    const dateCheck = validateDistrictDatePair(startCell, endCell, todayIso);
+    const closingAnalysis = dateCheck.closingAnalysis;
     const vacancies = extractExplicitVacancies(rawTitle);
     const qualification = extractExplicitQualification(rawTitle);
-    const identityFingerprint = computeIdentityFingerprint(sourceConfig.organization, rawTitle, closingAnalysis.parsedIso || endCell);
+    const identityFingerprint = computeIdentityFingerprint(sourceConfig.organization, rawTitle, closingAnalysis.parsedIso || dateCheck.closingDate);
 
     let ingestionStatus = 'pending_review';
     let quarantineReason = null;
@@ -429,9 +504,15 @@ export function extractEcourtTableNotifications(html, sourceConfig, options = {}
     if (!pdfUrl) {
       ingestionStatus = 'quarantined';
       quarantineReason = 'MISSING_OFFICIAL_SOURCE_EVIDENCE';
-    } else if (!closingAnalysis.valid && endCell) {
+    } else if (dateCheck.reversedRange) {
+      ingestionStatus = 'quarantined';
+      quarantineReason = 'CLOSING_BEFORE_OPENING_DATE';
+    } else if (dateCheck.closingInvalid) {
       ingestionStatus = 'quarantined';
       quarantineReason = 'INVALID_CLOSING_DATE';
+    } else if (dateCheck.openingInvalid) {
+      ingestionStatus = 'quarantined';
+      quarantineReason = 'INVALID_OPENING_DATE';
     }
 
     items.push({
@@ -448,8 +529,8 @@ export function extractEcourtTableNotifications(html, sourceConfig, options = {}
       vacancies: vacancies || 'Not Specified',
       ageLimit: 'Refer Official Notification',
       applicationFee: 'Refer Official Notification',
-      openingDate: startCell || '',
-      closingDate: endCell || '',
+      openingDate: dateCheck.openingDate,
+      closingDate: dateCheck.closingDate,
       examDate: 'To Be Announced',
       detailsLink: pdfUrl || '',
       pdfUrl: pdfUrl || '',
@@ -493,7 +574,8 @@ export function extractMunicipalCorpNotifications(html, sourceConfig, options = 
     const $el = $(el);
     const titleEl = $el.find('h3, h4, .title, .views-field-title, td:nth-child(2)').first();
     const rawTitle = (titleEl.text() || $el.find('a').first().text()).replace(/\s+/g, ' ').trim();
-    if (!rawTitle || /^(?:sl\.?\s*no\.?|post\s*name|recruitment(?:\s*(?:title|details|notice))?|name\s*of\s*the\s*post)$/i.test(rawTitle)) return;
+    if (!rawTitle || /^(?:sl\.?\s*no\.?|s\.?\s*no\.?|post\s*name|recruitment(?:\s*(?:title|details|notice))?|name\s*of\s*the\s*post|\d{1,4}\.?)$/i.test(rawTitle)) return;
+    if (isNonRecruitmentNotice(rawTitle)) return;
 
     let pdfUrl = '';
     const sourceKey = sourceConfig?.sourceKey || sourceConfig?.key || '';
@@ -506,14 +588,36 @@ export function extractMunicipalCorpNotifications(html, sourceConfig, options = 
     });
     const applyLink = extractDistrictApplyLink($, $el, baseUrl, sourceConfig, options);
 
-    const dateMatch = $el.text().match(/(\d{1,2}[-/.]\d{1,2}[-/.]\d{4})/g);
-    const startCell = dateMatch && dateMatch[0] ? dateMatch[0] : '';
-    const endCell = dateMatch && dateMatch[1] ? dateMatch[1] : (dateMatch && dateMatch[0] ? dateMatch[0] : '');
+    const cardText = $el.text().replace(/\s+/g, ' ').trim();
+    const inlineDates = extractInlineDateFields(cardText);
+    const dateMatch = cardText.match(/(\d{1,2}[-/.]\d{1,2}[-/.]\d{4}|\d{1,2}\s+[A-Za-z]{3,9},?\s+\d{4})/g);
 
-    const closingAnalysis = analyzeClosingDate(endCell, options.todayIso || getKolkataToday().isoDate);
-    const vacancies = extractExplicitVacancies(rawTitle + ' ' + $el.text());
-    const qualification = extractExplicitQualification(rawTitle + ' ' + $el.text());
-    const identityFingerprint = computeIdentityFingerprint(sourceConfig.organization, rawTitle, closingAnalysis.parsedIso || endCell);
+    let startCell = inlineDates.openingDate || '';
+    let endCell = inlineDates.closingDate || '';
+    let publishedCell = inlineDates.sourcePublishedAt || '';
+
+    if (!startCell && !endCell && dateMatch) {
+      if (dateMatch.length >= 2) {
+        startCell = dateMatch[0];
+        endCell = dateMatch[1];
+      } else if (dateMatch.length === 1) {
+        if (/\b(last\s+date|closing|closes?\s+on|deadline|apply\s+before|submit\s+before)\b/i.test(cardText)) {
+          endCell = dateMatch[0];
+        } else if (/\b(published|dated|issued|notification\s+date)\b/i.test(cardText)) {
+          publishedCell = dateMatch[0];
+        } else {
+          // Do not fabricate openingDate = closingDate from a single unlabeled date
+          endCell = dateMatch[0];
+        }
+      }
+    }
+
+    const todayIso = options.todayIso || getKolkataToday().isoDate;
+    const dateCheck = validateDistrictDatePair(startCell, endCell, todayIso);
+    const closingAnalysis = dateCheck.closingAnalysis;
+    const vacancies = extractExplicitVacancies(rawTitle + ' ' + cardText);
+    const qualification = extractExplicitQualification(rawTitle + ' ' + cardText);
+    const identityFingerprint = computeIdentityFingerprint(sourceConfig.organization, rawTitle, closingAnalysis.parsedIso || dateCheck.closingDate);
 
     let ingestionStatus = 'pending_review';
     let quarantineReason = null;
@@ -521,9 +625,15 @@ export function extractMunicipalCorpNotifications(html, sourceConfig, options = 
     if (!pdfUrl) {
       ingestionStatus = 'quarantined';
       quarantineReason = 'MISSING_OFFICIAL_SOURCE_EVIDENCE';
-    } else if (!closingAnalysis.valid && endCell) {
+    } else if (dateCheck.reversedRange) {
+      ingestionStatus = 'quarantined';
+      quarantineReason = 'CLOSING_BEFORE_OPENING_DATE';
+    } else if (dateCheck.closingInvalid || inlineDates.invalidDateFields.includes('closingDate')) {
       ingestionStatus = 'quarantined';
       quarantineReason = 'INVALID_CLOSING_DATE';
+    } else if (dateCheck.openingInvalid || inlineDates.invalidDateFields.includes('openingDate')) {
+      ingestionStatus = 'quarantined';
+      quarantineReason = 'INVALID_OPENING_DATE';
     }
 
     items.push({
@@ -540,9 +650,11 @@ export function extractMunicipalCorpNotifications(html, sourceConfig, options = 
       vacancies: vacancies || 'Not Specified',
       ageLimit: 'Refer Official Notification',
       applicationFee: 'Refer Official Notification',
-      openingDate: startCell || '',
-      closingDate: endCell || '',
-      examDate: 'To Be Announced',
+      notificationDate: publishedCell,
+      sourcePublishedAt: publishedCell,
+      openingDate: dateCheck.openingDate,
+      closingDate: dateCheck.closingDate,
+      examDate: inlineDates.examDate || 'To Be Announced',
       detailsLink: pdfUrl || '',
       pdfUrl: pdfUrl || '',
       applyLink,
@@ -588,18 +700,20 @@ export async function scrapePilotDistrictSource(sourceConfig, options = {}) {
   const recruitmentUrl = sourceConfig.recruitmentUrl || sourceConfig.url;
   const districtId = sourceConfig.districtId;
 
-  // 1. Boundary enforcement: Only 15 Approved Pilot & Expansion Districts
-  if (!PILOT_DISTRICT_IDS.has(districtId)) {
+  // 1. Validate districtId against the official 38-district Tamil Nadu registry (no artificial 15-district pilot cap)
+  if (!districtId || !ALL_TN_38_DISTRICT_IDS.has(districtId)) {
     return {
       success: false,
       source: sourceKey,
-      error: `PILOT_DISTRICT_RESTRICTION: District ${districtId} is outside Phase B2-C pilot scope`,
+      status: 400,
+      failureCode: 'UNKNOWN_DISTRICT_ID',
+      error: `UNKNOWN_TN_DISTRICT_ID: District '${districtId || ''}' is not in the official 38 Tamil Nadu districts registry`,
       items: [],
       health: {
         sourceKey,
         districtId,
         departmentId: sourceConfig.departmentId,
-        status: 'blocked_outside_pilot',
+        status: 'invalid_district_config',
         itemsExtracted: 0,
         timestamp: new Date().toISOString()
       }
@@ -615,6 +729,8 @@ export async function scrapePilotDistrictSource(sourceConfig, options = {}) {
     return {
       success: false,
       source: sourceKey,
+      status: 400,
+      failureCode: preCheck.reason || 'SECURITY_BLOCKED_URL',
       error: `SECURITY_BLOCKED_URL: ${preCheck.reason}`,
       items: [],
       health: {
@@ -629,37 +745,27 @@ export async function scrapePilotDistrictSource(sourceConfig, options = {}) {
   }
 
   // 3. Polite Rate Limiting & Jitter
-  await applyJitteredDelay(2000, 3000, Boolean(options.skipDelay));
+  await applyJitteredDelay(2000, 3000, Boolean(options.skipDelay || options.skipRateLimit));
 
-  // 4. Safe Fetch with 1-shot retry on timeout
-  let fetchRes = null;
+  // 4. Safe Fetch with controlled retry & exponential backoff
   const maxRetries = typeof options.maxRetries === 'number' ? options.maxRetries : 1;
-
-  for (let attempt = 0; attempt <= maxRetries; attempt++) {
-    fetchRes = await safeFetchHtml(recruitmentUrl, {
-      sourceKey,
-      timeoutMs: options.timeoutMs || 8000,
-      allowHttpForLocalMock: Boolean(options.allowHttpForLocalMock),
-      dnsLookup: options.dnsLookup
-    });
-
-    if (fetchRes.ok || attempt === maxRetries) {
-      break;
-    }
-    // Exponential retry backoff on transient timeout / 503
-    if (fetchRes.failureCode === 'SOCKET_TIMEOUT' || fetchRes.failureCode === 'WALL_CLOCK_TIMEOUT' || fetchRes.status === 503) {
-      await new Promise((r) => setTimeout(r, 2000 * (attempt + 1)));
-    } else {
-      break; // Non-retryable error (e.g. 404, blocked IP)
-    }
-  }
+  const fetchRes = await safeFetchHtml(recruitmentUrl, {
+    sourceKey,
+    timeoutMs: options.timeoutMs || 15000,
+    maxRetries,
+    retryDelayMs: typeof options.retryDelayMs === 'number' ? options.retryDelayMs : 1500,
+    allowHttpForLocalMock: Boolean(options.allowHttpForLocalMock),
+    dnsLookup: options.dnsLookup,
+    skipRateLimit: Boolean(options.skipRateLimit)
+  });
 
   if (!fetchRes.ok) {
     return {
       success: false,
       source: sourceKey,
-      error: fetchRes.error,
+      status: fetchRes.status,
       failureCode: fetchRes.failureCode,
+      error: fetchRes.error,
       items: [],
       health: {
         sourceKey,
@@ -698,3 +804,5 @@ export async function scrapePilotDistrictSource(sourceConfig, options = {}) {
     }
   };
 }
+
+export const scrapeDistrictRecruitmentSource = scrapePilotDistrictSource;

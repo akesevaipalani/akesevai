@@ -29,7 +29,8 @@ import {
 
 export const CLEANUP_TASK_KEY = 'expired_exam_cleanup';
 export const CLEANUP_LEASE_DURATION_MS = 5 * 60 * 1000; // 5 minutes lease
-export const CLEANUP_INTERVAL_DAYS = 10;
+export const CLEANUP_INTERVAL_DAYS = 1; // Daily scan so each notification is purged promptly after its 10-day grace period
+export const APPLICATION_CLOSED_DELETE_GRACE_DAYS = 10;
 export const CLEANUP_TARGET_HOUR_IST = 2; // 02:00 AM Asia/Kolkata
 
 /**
@@ -485,6 +486,42 @@ export function isApplicationStillOpenOrActive(notif, todayObj) {
 }
 
 /**
+ * Returns true only when the verified effective application deadline is at least
+ * 10 IST calendar days in the past. A later verified extension/revision resets the clock.
+ * Missing or malformed dates fail closed.
+ */
+export function hasPassedApplicationClosingGracePeriod(notif, todayObj = getKolkataToday()) {
+  if (!notif) return false;
+  const rawFields = [
+    notif.closingDate, notif.applicationEndDate, notif.applicationLastDate,
+    notif.extendedClosingDate, notif.extendedLastDate, notif.revisedClosingDate
+  ];
+  if (rawFields.some((value) => value !== undefined && value !== null && value !== '' && typeof value !== 'string')) {
+    return false;
+  }
+  const closeInput = notif.closingDate || notif.applicationEndDate || notif.applicationLastDate || '';
+  const extInput = notif.extendedClosingDate || notif.extendedLastDate || notif.revisedClosingDate || '';
+  if (!closeInput && !extInput) return false;
+
+  const appStatus = calculateApplicationStatus(
+    notif.openingDate || notif.applicationStartDate || '',
+    closeInput || extInput,
+    todayObj,
+    {
+      extendedClosingDate: extInput,
+      isExtensionVerified: notif.isExtensionVerified,
+      extensionVerified: notif.extensionVerified,
+      corrigendumVerified: notif.corrigendumVerified,
+      lang: 'en'
+    }
+  );
+  if (appStatus.isInvalid || !appStatus.isExpired || !appStatus.effectiveClosingDate) return false;
+  const parsed = parseAllDatesDetailed(appStatus.effectiveClosingDate);
+  if (parsed.hasInvalidCalendarDate || !parsed.endDate || typeof parsed.endDate.epochDays !== 'number') return false;
+  return todayObj.epochDays - parsed.endDate.epochDays >= APPLICATION_CLOSED_DELETE_GRACE_DAYS;
+}
+
+/**
  * Evaluates whether any subsequent selection stage or recruitment event
  * (interview, verification, mains exam, or pending results) is still active.
  *
@@ -696,34 +733,23 @@ export function shouldDeleteExpiredExamNotification(notif, todayObj = getKolkata
     return false;
   }
 
-  // 4. Primary exam date evaluation
+  // 3a. Keep closed applications visible in storage for a 10-day grace period.
+  if (!hasPassedApplicationClosingGracePeriod(notif, todayObj)) return false;
+
+  // 4. If an exam date is supplied, validate it and protect upcoming exams.
+  // A missing/announced-soon exam date does NOT prevent deletion once the
+  // application deadline grace period has elapsed; pending later stages are
+  // independently protected below.
   const rawExamDate = notif.examDate;
-  if (!rawExamDate || typeof rawExamDate !== 'string' || !rawExamDate.trim()) {
-    return false;
-  }
-
-  const examStatus = calculateExamStatus(rawExamDate, todayObj, { lang: 'en' });
-
-  // 4a. Must NOT be invalid exam date
-  if (examStatus.isInvalid) return false;
-
-  // 4b. Must NOT be unannounced, tentative, seasonal estimate, or textual without date
-  if (examStatus.code === 'NOT_ANNOUNCED') return false;
-
-  // 4c. Must have a valid numeric latestEpochDays
-  if (typeof examStatus.latestEpochDays !== 'number' || isNaN(examStatus.latestEpochDays)) {
-    return false;
-  }
-
-  // 4d. Must NOT be scheduled for today
-  if (examStatus.isToday === true) return false;
-
-  // 4e. Must NOT be upcoming
-  if (examStatus.isUpcoming === true) return false;
-
-  // 4f. Must be marked completed AND today strictly greater than latestEpochDays
-  if (examStatus.isCompleted !== true || todayObj.epochDays <= examStatus.latestEpochDays) {
-    return false;
+  if (rawExamDate && typeof rawExamDate !== 'string') return false;
+  if (typeof rawExamDate === 'string' && rawExamDate.trim()) {
+    const examStatus = calculateExamStatus(rawExamDate, todayObj, { lang: 'en' });
+    if (examStatus.isInvalid) return false;
+    if (examStatus.code !== 'NOT_ANNOUNCED') {
+      if (typeof examStatus.latestEpochDays !== 'number' || Number.isNaN(examStatus.latestEpochDays)) return false;
+      if (examStatus.isToday === true || examStatus.isUpcoming === true) return false;
+      if (examStatus.isCompleted !== true || todayObj.epochDays <= examStatus.latestEpochDays) return false;
+    }
   }
 
   // 5. Guard against future or pending subsequent selection stages (interview, DV, mains, etc.)
@@ -1015,10 +1041,19 @@ export async function releaseCleanupLock(CleanupScheduleModel, lockData, summary
 export async function findExpiredExamCandidates(NotificationModel, todayObj = getKolkataToday()) {
   if (!NotificationModel) return [];
 
-  // Narrow query to notifications with non-empty examDate using full safety projection
+  // Candidate discovery is based on an expired application deadline, not examDate.
+  // Some valid recruitment notices have no announced exam date; the full safety
+  // predicate below independently protects upcoming exams and later selection stages.
   const rawDocs = await NotificationModel.find(
     {
-      examDate: { $exists: true, $nin: [null, ''] }
+      $or: [
+        { closingDate: { $exists: true, $nin: [null, ''] } },
+        { applicationEndDate: { $exists: true, $nin: [null, ''] } },
+        { applicationLastDate: { $exists: true, $nin: [null, ''] } },
+        { extendedClosingDate: { $exists: true, $nin: [null, ''] } },
+        { extendedLastDate: { $exists: true, $nin: [null, ''] } },
+        { revisedClosingDate: { $exists: true, $nin: [null, ''] } }
+      ]
     },
     EXPIRED_EXAM_SAFETY_PROJECTION
   ).lean();
@@ -1026,8 +1061,10 @@ export async function findExpiredExamCandidates(NotificationModel, todayObj = ge
   const candidates = [];
   for (const doc of rawDocs) {
     if (shouldDeleteExpiredExamNotification(doc, todayObj)) {
-      const examStatus = calculateExamStatus(doc.examDate, todayObj, { lang: 'en' });
-      const daysExpired = examStatus.latestEpochDays
+      const examStatus = typeof doc.examDate === 'string' && doc.examDate.trim()
+        ? calculateExamStatus(doc.examDate, todayObj, { lang: 'en' })
+        : null;
+      const daysExpired = examStatus && typeof examStatus.latestEpochDays === 'number'
         ? todayObj.epochDays - examStatus.latestEpochDays
         : 0;
 
@@ -1040,7 +1077,7 @@ export async function findExpiredExamCandidates(NotificationModel, todayObj = ge
         closingDate: doc.closingDate,
         interviewDate: doc.interviewDate,
         documentVerificationDate: doc.documentVerificationDate,
-        latestEpochDays: examStatus.latestEpochDays,
+        latestEpochDays: examStatus?.latestEpochDays ?? null,
         daysExpired,
         ingestionStatus: doc.ingestionStatus,
         status: doc.status

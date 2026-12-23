@@ -1200,6 +1200,46 @@ export const PHOTO_TOOLS_CATALOG = [
       { step: 3, title: 'Download Locally', titleTa: 'உடனே பதிவிறக்கவும்', text: 'Save the resized file locally without any server upload.', textTa: 'சர்வருக்கு அனுப்பாமல் உங்கள் சாதனத்தில் உடனே சேமிக்கவும்.' }
     ],
     relatedTools: ['govt-exam-photo-tool', 'tnpsc-photo-resizer', 'ssc-photo-resizer', 'signature-resize']
+  },
+
+  // 32. TAMIL UNICODE TO BAMINI CONVERTER
+  {
+    id: 'tamil-font-converter',
+    path: '/tools/tamil-font-converter',
+    category: 'utility',
+    categoryTitle: 'Text & Typography Tools',
+    categoryTitleTa: 'எழுத்து & தட்டச்சுக் கருவிகள்',
+    title: 'Tamil Unicode to Bamini Converter Online | AK E-SEVAI',
+    titleTa: 'தமிழ் யூனிகோட் - பாமினி எழுத்துரு மாற்றி | AK E-SEVAI',
+    description: 'Convert Tamil Unicode text to standard Bamini font layout and Bamini back to Unicode online for Photoshop, PageMaker, MS Word, and DTP printing across Tamil Nadu. 100% free & client-side.',
+    descriptionTa: 'தமிழ் யூனிகோட் உரையை பாமினி எழுத்துருவாகவும், பாமினியை யூனிகோடாகவும் எளிதாக மாற்றுங்கள். போட்டோஷாப், பேஜ்மேக்கர் மற்றும் டிடிபி பணிகளுக்கு உகந்தது.',
+    keywords: 'tamil unicode to bamini converter, bamini to unicode online, tamil font converter, bamini converter online, tamil dtp typing converter, akesevai tamil converter',
+    mode: 'tamil-font-converter',
+    icon: 'FileText',
+    badge: '100% Client-Side',
+    badgeTa: 'நேரடி பிரவுசர் மாற்றி',
+    shortDesc: 'Instant bidirectional converter between Tamil Unicode and standard Bamini layouts.',
+    shortDescTa: 'தமிழ் யூனிகோட் மற்றும் பாமினி எழுத்துருக்களுக்கு இடையேயான இருவழி மாற்றி.',
+    faqs: [
+      {
+        q: 'How do I use converted Bamini text in Photoshop or PageMaker?',
+        qTa: 'மாற்றப்பட்ட பாமினி உரையை போட்டோஷாப் அல்லது பேஜ்மேக்கரில் பயன்படுத்துவது எப்படி?',
+        a: 'Copy the converted text, paste it into your editing software, and select "Bamini" font from the font family dropdown.',
+        aTa: 'மாற்றப்பட்ட உரையை நகலெடுத்து உங்கள் மென்பொருளில் ஒட்டி, எழுத்துருவாக "Bamini"-ஐத் தேர்ந்தெடுக்கவும்.'
+      },
+      {
+        q: 'Does this converter send my text to any server?',
+        qTa: 'எனது உரை ஏதேனும் வெளி சர்வருக்கு அனுப்பப்படுகிறதா?',
+        a: 'No. All conversion algorithms run 100% locally in your web browser. Your confidential documents remain strictly private.',
+        aTa: 'இல்லை. அனைத்து எழுத்து மாற்றங்களும் உங்கள் பிரவுசரிலேயே பாதுகாப்பாக நடைபெறுகிறது.'
+      }
+    ],
+    howTo: [
+      { step: 1, title: 'Choose Mode', titleTa: 'வகையைத் தேர்ந்தெடுக்கவும்', text: 'Select Unicode to Bamini or Bamini to Unicode.', textTa: 'யூனிகோட் ➔ பாமினி அல்லது பாமினி ➔ யூனிகோட் திசையைத் தேர்ந்தெடுக்கவும்.' },
+      { step: 2, title: 'Enter Text', titleTa: 'உரையை உள்ளிடவும்', text: 'Type or paste Tamil text into the input box.', textTa: 'உரையை உள்ளீட்டுப் பெட்டியில் ஒட்டவும்.' },
+      { step: 3, title: 'Copy or Download', titleTa: 'நகலெடுக்கவும் அல்லது சேமிக்கவும்', text: 'Click Copy Result to paste directly into your DTP software.', textTa: 'நகலெடு பட்டனை அழுத்தி போட்டோஷாப் அல்லது வேர்டில் ஒட்டவும்.' }
+    ],
+    relatedTools: ['document-size-checker', 'pdf-merge', 'pdf-compress', 'passport-size-photo']
   }
 ];
 

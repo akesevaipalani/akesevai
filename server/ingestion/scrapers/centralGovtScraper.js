@@ -3,6 +3,7 @@ import * as cheerio from 'cheerio';
 import { safeFetchHtml } from '../fetchHelper.js';
 import { EXPLICIT_SOURCE_DOMAIN_MAP, validateExplicitSourceUrl } from '../officialDomainPolicy.js';
 import { toKolkataIsoDate } from '../../../src/utils/notificationDateHelper.js';
+import { isNonRecruitmentNotice } from '../trustScoringEngine.js';
 
 function withSourceKey(sourceConfig, options = {}, fallbackKey = '') {
   const canonicalFallback = String(fallbackKey || '').trim();
@@ -63,7 +64,7 @@ export async function scrapeUpscNotifications(sourceConfig, options = {}) {
   const url = sourceConfig.url || 'https://upsc.gov.in/active-examinations';
   const res = await safeFetchHtml(url, withSourceKey(sourceConfig, options, 'upsc_active'));
   if (!res.ok) {
-    return { success: false, source: sourceConfig.key, error: res.error, items: [] };
+    return { success: false, source: sourceConfig.key, status: res.status, failureCode: res.failureCode, error: res.error, items: [] };
   }
 
   const $ = cheerio.load(res.html);
@@ -79,7 +80,7 @@ export async function scrapeUpscNotifications(sourceConfig, options = {}) {
     const titleEl = $(cols[0]);
     const a = titleEl.find('a').first();
     const rawTitle = titleEl.text().replace(/\s+/g, ' ').trim();
-    if (!rawTitle || rawTitle.toLowerCase().includes('examination name')) return;
+    if (!rawTitle || rawTitle.toLowerCase().includes('examination name') || isNonRecruitmentNotice(rawTitle)) return;
 
     const lower = rawTitle.toLowerCase();
     if (lower.startsWith('final result:') || lower.includes('marks of recommended candidates')) {
@@ -121,7 +122,7 @@ export async function scrapeUpscNotifications(sourceConfig, options = {}) {
       const a = $(row).find('a').first();
       const rawTitle = $(row).text().replace(/\s+/g, ' ').trim();
       const href = a.attr('href') || '';
-      if (!rawTitle || !href) return;
+      if (!rawTitle || !href || isNonRecruitmentNotice(rawTitle)) return;
 
       const lower = rawTitle.toLowerCase();
       if (lower.startsWith('final result:') || lower.includes('marks of recommended candidates')) {
@@ -256,7 +257,7 @@ export async function scrapeSscNotifications(sourceConfig, options = {}) {
   const url = sourceConfig.url;
   const res = await safeFetchHtml(url, withSourceKey(sourceConfig, options, 'ssc_notices'));
   if (!res.ok) {
-    return { success: false, source: sourceConfig.key, error: res.error, items: [] };
+    return { success: false, source: sourceConfig.key, status: res.status, failureCode: res.failureCode, error: res.error, items: [] };
   }
 
   const items = [];
@@ -266,7 +267,7 @@ export async function scrapeSscNotifications(sourceConfig, options = {}) {
 
     for (const notice of notices) {
       const headline = (notice.headline || '').replace(/[\r\n]+/g, ' ').replace(/\s+/g, ' ').trim();
-      if (!headline || headline.length < 5) continue;
+      if (!headline || headline.length < 5 || isNonRecruitmentNotice(headline)) continue;
 
       let detailsLink = 'https://ssc.gov.in/notices';
       if (Array.isArray(notice.attachments) && notice.attachments.length > 0) {
@@ -336,7 +337,7 @@ export async function scrapeRrbNotifications(sourceConfig, options = {}) {
   const url = sourceConfig.url;
   const res = await safeFetchHtml(url, withSourceKey(sourceConfig, options, 'rrb_chennai'));
   if (!res.ok) {
-    return { success: false, source: sourceConfig.key, error: res.error, items: [] };
+    return { success: false, source: sourceConfig.key, status: res.status, failureCode: res.failureCode, error: res.error, items: [] };
   }
 
   const $ = cheerio.load(res.html);
@@ -358,7 +359,7 @@ export async function scrapeRrbNotifications(sourceConfig, options = {}) {
       href.includes('category=Application') ||
       href.includes('category=Special+Notice');
 
-    if (isCenLink && isRecruitmentCat && rawText.length > 5) {
+    if (isCenLink && isRecruitmentCat && rawText.length > 5 && !isNonRecruitmentNotice(rawText)) {
       seenLinks.add(href);
 
       // Extract CEN Number (e.g., "(09/2025)" -> "CEN 09/2025")
@@ -404,7 +405,7 @@ export async function scrapeIndiaPostNotifications(sourceConfig, options = {}) {
   const url = sourceConfig.url;
   const res = await safeFetchHtml(url, withSourceKey(sourceConfig, options, 'india_post_gds'));
   if (!res.ok) {
-    return { success: false, source: sourceConfig.key, error: res.error, items: [] };
+    return { success: false, source: sourceConfig.key, status: res.status, failureCode: res.failureCode, error: res.error, items: [] };
   }
 
   const $ = cheerio.load(res.html);
@@ -419,10 +420,11 @@ export async function scrapeIndiaPostNotifications(sourceConfig, options = {}) {
 
     const lower = text.toLowerCase();
     if (
-      lower.includes('descriptive notification') ||
+      !isNonRecruitmentNotice(text) &&
+      (lower.includes('descriptive notification') ||
       lower.includes('gds online engagement') ||
       lower.includes('gramin dak sevak') ||
-      lower.includes('special drive')
+      lower.includes('special drive'))
     ) {
       seenHrefs.add(href);
       items.push({

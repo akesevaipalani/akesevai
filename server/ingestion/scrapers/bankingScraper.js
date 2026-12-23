@@ -1,6 +1,7 @@
 import * as cheerio from 'cheerio';
 import { safeFetchHtml } from '../fetchHelper.js';
 import { EXPLICIT_SOURCE_DOMAIN_MAP } from '../officialDomainPolicy.js';
+import { isNonRecruitmentNotice } from '../trustScoringEngine.js';
 
 function withSourceKey(sourceConfig, options = {}, fallbackKey = '') {
   const canonicalFallback = String(fallbackKey || '').trim();
@@ -57,7 +58,7 @@ export async function scrapeIbpsNotifications(sourceConfig, options = {}) {
   const url = sourceConfig.url;
   const res = await safeFetchHtml(url, withSourceKey(sourceConfig, options, 'ibps'));
   if (!res.ok) {
-    return { success: false, source: sourceConfig.key, error: res.error, items: [] };
+    return { success: false, source: sourceConfig.key, status: res.status, failureCode: res.failureCode, error: res.error, items: [] };
   }
 
   const $ = cheerio.load(res.html);
@@ -86,7 +87,7 @@ export async function scrapeIbpsNotifications(sourceConfig, options = {}) {
       lower.includes('result of') ||
       lower.includes('candidature cancelled');
 
-    if (isRecruitment && !isPastResult && !seenTitles.has(text)) {
+    if (isRecruitment && !isPastResult && !isNonRecruitmentNotice(text) && !seenTitles.has(text)) {
       const absLink = resolveUrlSafe(href, url);
       if (!absLink) return;
       seenTitles.add(text);
@@ -119,7 +120,7 @@ export async function scrapeSbiNotifications(sourceConfig, options = {}) {
   const url = sourceConfig.url;
   const res = await safeFetchHtml(url, withSourceKey(sourceConfig, options, 'sbi_careers'));
   if (!res.ok) {
-    return { success: false, source: sourceConfig.key, error: res.error, items: [] };
+    return { success: false, source: sourceConfig.key, status: res.status, failureCode: res.failureCode, error: res.error, items: [] };
   }
 
   const $ = cheerio.load(res.html);
@@ -139,6 +140,7 @@ export async function scrapeSbiNotifications(sourceConfig, options = {}) {
     const lower = rawHeading.toLowerCase();
     // Exclude past results, marks secured, waitlists, archive
     if (
+      isNonRecruitmentNotice(rawHeading) ||
       lower.includes('final result') ||
       lower.includes('marks secured') ||
       lower.includes('waitlist') ||
@@ -220,7 +222,7 @@ export async function scrapeRbiNotifications(sourceConfig, options = {}) {
   const url = sourceConfig.url;
   const res = await safeFetchHtml(url, withSourceKey(sourceConfig, options, 'rbi_vacancies'));
   if (!res.ok) {
-    return { success: false, source: sourceConfig.key, error: res.error, items: [] };
+    return { success: false, source: sourceConfig.key, status: res.status, failureCode: res.failureCode, error: res.error, items: [] };
   }
 
   const $ = cheerio.load(res.html);
@@ -246,7 +248,7 @@ export async function scrapeRbiNotifications(sourceConfig, options = {}) {
       const title = a.text().trim().replace(/\s+/g, ' ') || text;
       const link = resolveUrlSafe(a.attr('href') || '', url);
 
-      if (title && title.length > 5) {
+      if (title && title.length > 5 && !isNonRecruitmentNotice(title)) {
         items.push({
           sourceKey: 'rbi_vacancies',
           category: 'banking',

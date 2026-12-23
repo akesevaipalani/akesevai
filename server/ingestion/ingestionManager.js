@@ -1,7 +1,13 @@
 // server/ingestion/ingestionManager.js
 // Durable, Fenced, Trust-Scored Notification Ingestion Orchestrator
 
-import { OFFICIAL_EXAM_SOURCES, INGESTION_CONFIG } from './sourcesConfig.js';
+import {
+  OFFICIAL_EXAM_SOURCES,
+  ALL_INGESTION_SOURCES,
+  INGESTION_CONFIG,
+  findRegisteredSourceByKey,
+  getRegisteredIngestionSources
+} from './sourcesConfig.js';
 import {
   generateNotificationFingerprint,
   buildDeterministicId,
@@ -27,7 +33,18 @@ import {
   releaseIngestionLock,
   recoverStaleIngestionJobs
 } from './ingestionLockHelper.js';
-import { getKolkataToday } from '../../src/utils/notificationDateHelper.js';
+import {
+  getKolkataToday,
+  isSafePdfPathnameUrl,
+  parseDateDetailed,
+  calculateApplicationStatus,
+  calculateExamStatus,
+  calculateResultStatus,
+  resolveNotificationLifecycleStatus,
+  enrichNotificationWithDateStatus,
+  deduplicateNotificationsById,
+  NOTIFICATION_LIFECYCLE_STATUS
+} from '../../src/utils/notificationDateHelper.js';
 
 import { scrapeTnpscNotifications, scrapeTnusrbNotifications, scrapeTrbNotifications, scrapeMrbNotifications } from './scrapers/tnStateScraper.js';
 import { scrapeIbpsNotifications, scrapeSbiNotifications, scrapeRbiNotifications } from './scrapers/bankingScraper.js';
@@ -117,7 +134,8 @@ function emptySourceStats() {
     quarantined: 0,
     corrigendaUpdated: 0,
     duplicatesSkipped: 0,
-    rejectedSkipped: 0
+    rejectedSkipped: 0,
+    invalidDateCount: 0
   };
 }
 
@@ -257,22 +275,33 @@ async function persistSourceHealthTelemetry(IngestionSourceHealth, params) {
     durationMs,
     status,
     error = '',
+    failureCode = '',
+    httpStatus = null,
     stats = {}
   } = params;
+
+  const parsedHttpStatus = Number.isFinite(Number(httpStatus)) && Number(httpStatus) > 0 ? Number(httpStatus) : null;
 
   const baseSet = {
     sourceName: source.name,
     category: source.category,
-    url: source.url,
+    coverageTier: source.coverageTier || (source.districtId ? 'tn_district_38' : 'national_state'),
+    districtId: source.districtId || '',
+    url: source.url || source.recruitmentUrl || '',
+    homepage: source.homepage || '',
     enabled: Boolean(source.enabled),
     lastAttemptAt: ranAt,
     lastStatus: status,
     lastError: status === 'ok' ? '' : String(error || '').slice(0, 500),
+    lastFailureCode: status === 'ok' ? '' : String(failureCode || '').slice(0, 80),
+    lastHttpStatus: status === 'ok' ? 200 : parsedHttpStatus,
     lastDurationMs: durationMs,
     lastItemsExtracted: stats.itemsFound || 0,
     lastInserted: stats.newlyInserted || 0,
     lastUpdated: stats.corrigendaUpdated || 0,
+    lastDuplicatesSkipped: stats.duplicatesSkipped || 0,
     lastQuarantined: stats.quarantined || 0,
+    lastInvalidDateCount: stats.invalidDateCount || 0,
     lastRunId: runId,
     lastJobId: jobId,
     lastWriteFencingToken: fencingToken,
@@ -326,7 +355,11 @@ async function persistSourceHealthTelemetry(IngestionSourceHealth, params) {
     itemsFound: stats.itemsFound || 0,
     inserted: stats.newlyInserted || 0,
     updated: stats.corrigendaUpdated || 0,
+    duplicatesSkipped: stats.duplicatesSkipped || 0,
     quarantined: stats.quarantined || 0,
+    invalidDateCount: stats.invalidDateCount || 0,
+    failureCode: status === 'ok' ? '' : String(failureCode || '').slice(0, 80),
+    httpStatus: status === 'ok' ? 200 : parsedHttpStatus,
     error: status === 'ok' ? '' : String(error || '').slice(0, 300)
   };
 
@@ -399,14 +432,30 @@ export function classifyFailureStatus(result = {}) {
     failureCode === 'UNABLE_TO_VERIFY_LEAF_SIGNATURE' ||
     failureCode === 'ERR_TLS_CERT_ALTNAME_INVALID' ||
     failureCode === 'CERT_UNTRUSTED' ||
-    /tls|ssl|handshake|certificate|unable to verify leaf|cert_has_expired/i.test(errLower)
+    failureCode === 'EPROTO' ||
+    /tls|ssl|handshake|certificate|unable to verify leaf|cert_has_expired|eproto/i.test(errLower)
   ) {
     return 'tls_failed';
+  }
+
+  // 4B. Redirect policy / loop rejections
+  if (
+    failureCode === 'UNTRUSTED_REDIRECT' ||
+    failureCode === 'TOO_MANY_REDIRECTS' ||
+    failureCode === 'REDIRECT_ERROR' ||
+    /untrusted_redirect|too_many_redirects/i.test(errLower)
+  ) {
+    return 'redirect_blocked';
   }
 
   // 5. Geographic / IP Blocking
   if (/geo[-_]?block|geographic|region[-_]?block|country[-_]?block/i.test(errLower)) {
     return 'geo_blocked';
+  }
+
+  // 5B. HTTP 429 Rate Limited
+  if (status === 429 || /\b429\b|too many requests|rate limit/i.test(errLower)) {
+    return 'rate_limited';
   }
 
   // 6. HTTP 403 Forbidden
@@ -431,7 +480,7 @@ export function classifyFailureStatus(result = {}) {
   }
 
   // 9. Server 5xx Errors
-  if ((status >= 500 && status < 600) || /internal server error|\b502\b|\b503\b|\b504\b|bad gateway|service unavailable/i.test(errLower)) {
+  if ((status >= 500 && status < 600) || /internal server error|\bhttp 50\d\b|\b500\b|\b502\b|\b503\b|\b504\b|bad gateway|service unavailable/i.test(errLower)) {
     return 'server_error';
   }
 
@@ -451,11 +500,17 @@ async function loadExistingNotifications(NotificationModel) {
     service: 1,
     postName: 1,
     notificationNo: 1,
+    officialNotificationNumber: 1,
     openingDate: 1,
     closingDate: 1,
     examDate: 1,
     posts: 1,
+    qualification: 1,
+    ageLimit: 1,
+    applicationFee: 1,
     detailsLink: 1,
+    officialPdfUrl: 1,
+    officialNotificationUrl: 1,
     applyLink: 1,
     sourcePublishedAt: 1,
     ingestionStatus: 1,
@@ -578,9 +633,11 @@ export async function runAllIngestionJobs(NotificationModel, options = {}) {
 
     const hasExplicitSourceKey = options.sourceKey !== undefined && options.sourceKey !== null && options.sourceKey !== '';
     const requestedSourceKey = hasExplicitSourceKey ? String(options.sourceKey).trim() : '';
+    const includeDistricts = Boolean(options.includeDistricts);
+    const catalogPool = getRegisteredIngestionSources({ includeDistricts });
     if (hasExplicitSourceKey) {
       const matchedSource = requestedSourceKey
-        ? OFFICIAL_EXAM_SOURCES.find((s) => s.key === requestedSourceKey)
+        ? findRegisteredSourceByKey(requestedSourceKey)
         : null;
       if (!matchedSource || matchedSource.enabled === false) {
         const rejectReason = !requestedSourceKey
@@ -618,16 +675,35 @@ export async function runAllIngestionJobs(NotificationModel, options = {}) {
     }
 
     const allMatchingSources = requestedSourceKey
-      ? OFFICIAL_EXAM_SOURCES.filter((s) => s.key === requestedSourceKey && s.enabled !== false)
-      : OFFICIAL_EXAM_SOURCES.filter((s) => s.enabled);
-    const totalSourcesMatching = allMatchingSources.length;
+      ? ALL_INGESTION_SOURCES.filter((s) => (s.key === requestedSourceKey || s.sourceKey === requestedSourceKey) && s.enabled !== false)
+      : catalogPool.filter((s) => s.enabled);
+
+    // L-2143-3: Operationally invoke getResultMonitoringTargets() inside the existing ingestion lifecycle
+    // (read-only target discovery; keeps AUTO_PUBLISH_RESULTS=false, preserves mandatory Admin approval,
+    // never enables schedulers, and avoids duplicate monitoring jobs or duplicate notifications).
+    const resultMonitoringPlan = await getResultMonitoringTargets(NotificationModel, {
+      today: getKolkataToday(getNow())
+    }).catch(() => ({ totalResultAwaited: 0, uniqueSourceKeys: [], targets: [] }));
+    const resultMonitoringKeySet = new Set(resultMonitoringPlan.uniqueSourceKeys || []);
+    const prioritizedSources = [];
+    const remainingSources = [];
+    for (const src of allMatchingSources) {
+      if (resultMonitoringKeySet.has(src.key)) {
+        prioritizedSources.push(src);
+      } else {
+        remainingSources.push(src);
+      }
+    }
+    const orderedMatchingSources = [...prioritizedSources, ...remainingSources];
+    const prioritizedResultSourceKeys = prioritizedSources.map((s) => s.key);
+    const totalSourcesMatching = orderedMatchingSources.length;
     const rawOffset = Number(options.sourceOffset);
     const effectiveOffset = isStrictReadOnlyDryRun && Number.isInteger(rawOffset) && rawOffset >= 0
       ? Math.min(rawOffset, totalSourcesMatching)
       : 0;
     const sourcesToRun = effectiveOffset > 0
-      ? allMatchingSources.slice(effectiveOffset)
-      : allMatchingSources;
+      ? orderedMatchingSources.slice(effectiveOffset)
+      : orderedMatchingSources;
 
     // 3. Create or resume durable IngestionJob bound with same (runId, fencingToken)
     let activeJob = null;
@@ -803,7 +879,7 @@ export async function runAllIngestionJobs(NotificationModel, options = {}) {
         await assertLockOwnership(IngestionLock, { lockKey, runId, fencingToken, now: getNow() });
       }
 
-      const source = OFFICIAL_EXAM_SOURCES.find((s) => s.key === slot.sourceKey);
+      const source = findRegisteredSourceByKey(slot.sourceKey);
       if (!source) {
         slot.status = 'failed';
         slot.lastError = 'Source missing from registry';
@@ -870,7 +946,18 @@ export async function runAllIngestionJobs(NotificationModel, options = {}) {
           }
           if (!isDryRun) {
             await persistSourceHealthTelemetry(IngestionSourceHealth, {
-              source, jobId, runId, fencingToken, ranAt: getNow(), durationMs: srcDur, status: failStatus, error: failErr, stats: slot.stats, dryRun: isDryRun
+              source,
+              jobId,
+              runId,
+              fencingToken,
+              ranAt: getNow(),
+              durationMs: srcDur,
+              status: failStatus,
+              error: failErr,
+              failureCode: scrapeResult?.failureCode || '',
+              httpStatus: scrapeResult?.status ?? null,
+              stats: slot.stats,
+              dryRun: isDryRun
             });
           }
           if (!isStrictReadOnlyDryRun && IngestionJob) {
@@ -902,11 +989,22 @@ export async function runAllIngestionJobs(NotificationModel, options = {}) {
             throw err;
           }
 
+          const resolvedDetailsLink = String(rawItem.detailsLink || '').trim();
+          const derivedOfficialPdfUrl = String(rawItem.officialPdfUrl || '').trim() ||
+            (isSafePdfPathnameUrl(resolvedDetailsLink) ? resolvedDetailsLink : '');
+          const derivedOfficialNotificationUrl = String(rawItem.officialNotificationUrl || '').trim() ||
+            (!derivedOfficialPdfUrl && resolvedDetailsLink ? resolvedDetailsLink : '');
+
           const item = {
             ...rawItem,
             sourceKey: rawItem.sourceKey || source.key,
+            officialPdfUrl: derivedOfficialPdfUrl,
+            officialNotificationUrl: derivedOfficialNotificationUrl,
             posts: normalizeNotificationPosts(rawItem)
           };
+          if (Array.isArray(item.invalidDateFields) && item.invalidDateFields.length > 0) {
+            srcStats.invalidDateCount++;
+          }
           const fingerprint = generateNotificationFingerprint(item);
           const identityFingerprint = buildIdentityFingerprint(item);
           const contentHash = computeContentHash(item);
@@ -962,6 +1060,12 @@ export async function runAllIngestionJobs(NotificationModel, options = {}) {
           });
 
           // C. Corrigendum / Deadline-Extension / Update Reconciliation
+          // STRICT POLICY: Automated ingestion ALWAYS enforces AUTO_PUBLISH_ENABLED=false & AUTO_PUBLISH_RESULTS=false.
+          const enforcedNoAutoPublishEnv = {
+            ...(options.env || process.env),
+            AUTO_PUBLISH_ENABLED: 'false',
+            AUTO_PUBLISH_RESULTS: 'false'
+          };
           if (dupCheck.isDuplicate && dupCheck.isCorrigendumCandidate && dupCheck.matchedExisting) {
             const existingDoc = dupCheck.matchedExisting;
             const corrDecision = evaluateCorrigendumUpdate({
@@ -974,7 +1078,7 @@ export async function runAllIngestionJobs(NotificationModel, options = {}) {
               jobId,
               now: nowDt,
               today: todayKolkata,
-              env: options.env || process.env,
+              env: enforcedNoAutoPublishEnv,
               allowHttpForLocalMock: Boolean(options.allowHttpForLocalMock)
             });
 
@@ -1040,6 +1144,9 @@ export async function runAllIngestionJobs(NotificationModel, options = {}) {
 
             // Conflicting / Manual-Locked / AUTO_PUBLISH_ENABLED=false corrigendum -> queue isolated proposal
             const isQuarantineCorr = corrDecision.decision === 'quarantined_corrigendum';
+            if (isQuarantineCorr && /DATE|CLOSING_BEFORE|EXAM_BEFORE/i.test(String(corrDecision.reason || ''))) {
+              srcStats.invalidDateCount++;
+            }
             const revProposalId = `${stableId}-rev-${contentHash.slice(0, 8)}`;
             const existingProposal = existingList.find((e) => e.id === revProposalId);
             if (existingProposal) {
@@ -1053,20 +1160,63 @@ export async function runAllIngestionJobs(NotificationModel, options = {}) {
               continue;
             }
 
+            const resolvedProposalEvidence = corrDecision.updateEvidence || {
+              sourceUrl: enrichedCandidate.sourceUrl || enrichedCandidate.detailsLink || '',
+              officialSourceUrl: enrichedCandidate.officialPdfUrl || enrichedCandidate.detailsLink || '',
+              fetchedAt: nowDt.toISOString(),
+              publicationDate: String(enrichedCandidate.sourcePublishedDate || enrichedCandidate.sourcePublishedAt || '').trim(),
+              detectedChanges: Array.isArray(corrDecision.changedFields) ? corrDecision.changedFields : [],
+              previousValues: corrDecision.previousValues || {},
+              newValues: corrDecision.proposedFields || {},
+              docVerificationStatus: docVerification.docState,
+              matchedReason: dupCheck.reason || '',
+              updateCategory: corrDecision.updateCategory || 'corrigendum',
+              detectedAt: nowDt.toISOString()
+            };
+            const proposalAuditEntry = corrDecision.revisionEntry || {
+              revisionNo: 1,
+              revisedAt: nowDt,
+              fetchedAt: resolvedProposalEvidence.fetchedAt || nowDt.toISOString(),
+              changeType: 'update_proposal_queued',
+              triggerSource: `scraper_${source.key}`,
+              runId,
+              fencingToken,
+              sourceUrl: resolvedProposalEvidence.sourceUrl || resolvedProposalEvidence.officialSourceUrl || '',
+              verifiedDocUrl: resolvedProposalEvidence.officialSourceUrl || '',
+              summary: corrDecision.corrigendumSummary || `Pending update (${corrDecision.reason})`,
+              changedFields: Array.isArray(corrDecision.changedFields) ? corrDecision.changedFields : [],
+              previousValues: corrDecision.previousValues || {},
+              newValues: corrDecision.proposedFields || {},
+              evidence: resolvedProposalEvidence,
+              actor: 'automated_ingestion'
+            };
+
             const proposalPayload = {
               ...enrichedCandidate,
+              ...(corrDecision.proposedFields?.extendedClosingDate ? { extendedClosingDate: corrDecision.proposedFields.extendedClosingDate } : {}),
+              ...(corrDecision.proposedFields?.originalClosingDate ? { originalClosingDate: corrDecision.proposedFields.originalClosingDate } : {}),
               id: revProposalId,
               parentNotificationId: existingDoc.id,
+              changedFields: Array.isArray(corrDecision.changedFields) ? corrDecision.changedFields : [],
+              previousValuesSnapshot: corrDecision.previousValues || null,
+              proposedFields: corrDecision.proposedFields || null,
+              updateCategory: corrDecision.updateCategory || 'corrigendum',
+              updateEvidence: resolvedProposalEvidence,
+              revisionCount: 1,
+              revisionHistory: [proposalAuditEntry],
               ingestionStatus: isQuarantineCorr ? 'quarantined' : 'pending_review',
+              approvalQueueState: isQuarantineCorr ? 'QUARANTINED' : 'UPDATE_REVIEW_PENDING',
               isVerified: false,
               sourceIntegrityVerified: false,
               applicationDatesVerified: false,
+              resultPublished: false,
+              resultVerified: false,
               autoPublished: false,
               quarantineReason: isQuarantineCorr ? corrDecision.reason : '',
               hasCorrigendum: true,
               corrigendumSummary: corrDecision.corrigendumSummary || `Pending update (${corrDecision.reason})`,
               corrigendumDetectedAt: nowDt,
-              noticeType: 'corrigendum',
+              noticeType: corrDecision.updateCategory === 'result_announcement' ? 'result_key' : 'corrigendum',
               docVerificationStatus: docVerification.docState,
               ingestionSource: `scraper_${source.key}_corrigendum`,
               originJobId: jobId,
@@ -1107,26 +1257,37 @@ export async function runAllIngestionJobs(NotificationModel, options = {}) {
             docVerification,
             today: todayKolkata,
             now: nowDt,
-            env: options.env || process.env,
+            env: enforcedNoAutoPublishEnv,
             allowHttpForLocalMock: Boolean(options.allowHttpForLocalMock)
           });
 
+          if (
+            trustEval.ingestionStatus === 'quarantined' &&
+            /INVALID_CALENDAR_DATE|CHRONOLOGY|CLOSING_BEFORE_OPENING|EXAM_BEFORE_OPENING/i.test(String(trustEval.quarantineReason || '')) &&
+            !(Array.isArray(item.invalidDateFields) && item.invalidDateFields.length > 0)
+          ) {
+            srcStats.invalidDateCount++;
+          }
+
+          // HARD INVARIANT: Automated ingestion NEVER auto-publishes or pre-verifies records
+          const safeIngestionStatus = trustEval.ingestionStatus === 'quarantined' ? 'quarantined' : 'pending_review';
           const recordToPersist = {
             ...enrichedCandidate,
             sourceKey: source.key,
             noticeType: trustEval.noticeType,
-            ingestionStatus: trustEval.ingestionStatus,
-            isVerified: trustEval.isVerified,
-            sourceIntegrityVerified: Boolean(trustEval.sourceIntegrityVerified),
-            applicationDatesVerified: Boolean(trustEval.applicationDatesVerified),
-            autoPublished: trustEval.autoPublished,
+            ingestionStatus: safeIngestionStatus,
+            approvalQueueState: safeIngestionStatus === 'quarantined' ? 'QUARANTINED' : 'PENDING',
+            isVerified: false,
+            sourceIntegrityVerified: false,
+            applicationDatesVerified: false,
+            autoPublished: false,
             trustScore: trustEval.trustScore,
             trustTier: trustEval.trustTier,
             trustBreakdown: trustEval.breakdown,
             quarantineReason: trustEval.quarantineReason,
             docVerificationStatus: trustEval.docVerificationStatus,
             docVerificationReason: trustEval.docVerificationReason,
-            publishRunId: trustEval.autoPublished ? runId : '',
+            publishRunId: '',
             originJobId: jobId,
             originFencingToken: fencingToken,
             lastWriteFencingToken: fencingToken,
@@ -1237,6 +1398,15 @@ export async function runAllIngestionJobs(NotificationModel, options = {}) {
       }
     }
 
+    let autoClosedSummary = { closedCount: 0, closedIds: [] };
+    if (!isDryRun && !isStrictReadOnlyDryRun && options.autoCloseExpired !== false && NotificationModel) {
+      autoClosedSummary = await autoCloseExpiredNotifications(NotificationModel, {
+        now: getNow(),
+        runId,
+        fencingToken
+      }).catch(() => ({ closedCount: 0, closedIds: [] }));
+    }
+
     const endTime = getNow().getTime();
     const finalAgg = recomputeJobSummary(sourceQueue);
     const hasRemainingPending = sourceQueue.some((s) => s.status === 'pending' || s.status === 'running');
@@ -1260,6 +1430,15 @@ export async function runAllIngestionJobs(NotificationModel, options = {}) {
       sourceOffset: effectiveOffset,
       nextOffset,
       hasMoreSources: isStrictReadOnlyDryRun ? nextOffset < totalSourcesMatching : hasRemainingPending,
+      autoClosedExpiredCount: autoClosedSummary.closedCount,
+      autoClosedExpiredIds: autoClosedSummary.closedIds,
+      resultMonitoring: {
+        totalResultAwaited: resultMonitoringPlan.totalResultAwaited,
+        uniqueSourceKeys: resultMonitoringPlan.uniqueSourceKeys,
+        prioritizedSourceKeys: prioritizedResultSourceKeys,
+        autoPublishResults: false,
+        targets: (resultMonitoringPlan.targets || []).slice(0, 50)
+      },
       ...finalAgg,
       errors,
       sourceResults
@@ -1380,4 +1559,311 @@ async function insertNotificationIdempotently({
     }
     throw err;
   }
+}
+
+/**
+ * Non-destructive lifecycle automation (IST):
+ * 1. Published notices whose effective application closing date passed at least 10 IST calendar days ago (with no upcoming/completed-result-awaited exam):
+ *    marks `status: 'closed'`, `lifecycleStatus: 'APPLICATION_CLOSED'`, `isArchived: true`, `archivedAt` (NEVER deletes!).
+ * 2. Published notices whose closing date has passed while exam is still upcoming:
+ *    marks `lifecycleStatus: 'EXAM_SCHEDULED'`, `closedAt`, `isArchived: false` (keeps visible under Upcoming Exams).
+ * 3. Published notices whose exam date has passed without an officially verified result:
+ *    marks `lifecycleStatus: 'EXAM_COMPLETED_RESULT_AWAITED'`, `isArchived: false` (NEVER removes/archives merely because exam passed).
+ * NEVER deletes records, NEVER touches pending/quarantined/rejected/cancelled or unresolved corrigenda,
+ * and appends bounded audit entries to `revisionHistory`.
+ */
+export async function autoCloseExpiredNotifications(NotificationModel, options = {}) {
+  if (!NotificationModel || typeof NotificationModel.find !== 'function' || typeof NotificationModel.updateOne !== 'function') {
+    return {
+      closedCount: 0,
+      closedIds: [],
+      examScheduledCount: 0,
+      examScheduledIds: [],
+      resultAwaitedCount: 0,
+      resultAwaitedIds: []
+    };
+  }
+  const now = options.now instanceof Date ? options.now : new Date();
+  const today = options.today || getKolkataToday(now);
+  const runId = String(options.runId || '');
+  const fencingToken = Number(options.fencingToken || 0);
+
+  const candidates = await NotificationModel.find(
+    {
+      $or: [
+        { ingestionStatus: 'published' },
+        { ingestionStatus: { $exists: false } },
+        { ingestionStatus: null },
+        { ingestionStatus: '' }
+      ]
+    },
+    {
+      id: 1,
+      status: 1,
+      lifecycleStatus: 1,
+      ingestionStatus: 1,
+      openingDate: 1,
+      closingDate: 1,
+      extendedClosingDate: 1,
+      revisedClosingDate: 1,
+      admitCardDate: 1,
+      examDate: 1,
+      resultDate: 1,
+      resultUrl: 1,
+      verifiedResultLink: 1,
+      resultPublished: 1,
+      resultVerified: 1,
+      isVerified: 1,
+      noticeType: 1,
+      isArchived: 1,
+      closedAt: 1,
+      hasCorrigendum: 1,
+      corrigendumResolved: 1,
+      manualOverrideLock: 1,
+      revisionCount: 1
+    }
+  ).lean();
+
+  // Protect any parent notification that has an active pending/merging/quarantined corrigendum or deadline-extension proposal
+  const pendingChildProposals = await NotificationModel.find(
+    {
+      parentNotificationId: { $nin: [null, ''] },
+      ingestionStatus: { $in: ['pending_review', 'update_review_pending', 'merging_corrigendum', 'quarantined'] }
+    },
+    { parentNotificationId: 1 }
+  ).lean();
+  const protectedParentIds = new Set(
+    (pendingChildProposals || [])
+      .map((p) => String(p?.parentNotificationId || '').trim())
+      .filter(Boolean)
+  );
+
+  const closedIds = [];
+  const examScheduledIds = [];
+  const resultAwaitedIds = [];
+
+  for (const doc of (candidates || [])) {
+    if (!doc?.id) continue;
+    // Protect unresolved corrigenda, parents with pending update proposals, and explicit CANCELLED/POSTPONED notices
+    if ((doc.hasCorrigendum && !doc.corrigendumResolved) || protectedParentIds.has(doc.id)) continue;
+    const rawLifecycle = String(doc.lifecycleStatus || '').trim().toUpperCase();
+    if (
+      rawLifecycle === NOTIFICATION_LIFECYCLE_STATUS.CANCELLED ||
+      rawLifecycle === NOTIFICATION_LIFECYCLE_STATUS.POSTPONED ||
+      doc.status === 'cancelled' ||
+      doc.status === 'postponed'
+    ) {
+      continue;
+    }
+
+    const effectiveClosing = String(doc.extendedClosingDate || doc.revisedClosingDate || doc.closingDate || '').trim();
+    const parsedClose = effectiveClosing ? parseDateDetailed(effectiveClosing) : { valid: false };
+    const closingPassed = Boolean(parsedClose.valid && parsedClose.components && parsedClose.components.epochDays < today.epochDays);
+
+    const appStatus = calculateApplicationStatus(doc.openingDate || '', doc.closingDate || '', today, {
+      extendedClosingDate: doc.extendedClosingDate || doc.revisedClosingDate || ''
+    });
+    const examStatus = calculateExamStatus(doc.examDate || '', today);
+    const resultStatus = calculateResultStatus(doc, today);
+    const resolvedLifecycle = resolveNotificationLifecycleStatus(doc, appStatus, examStatus, resultStatus, today).status;
+
+    // Transition 1: Exam date passed with NO verified official result -> mark EXAM_COMPLETED + EXAM_COMPLETED_RESULT_AWAITED (never delete/archive!)
+    if (resolvedLifecycle === NOTIFICATION_LIFECYCLE_STATUS.EXAM_COMPLETED_RESULT_AWAITED) {
+      if (
+        rawLifecycle === NOTIFICATION_LIFECYCLE_STATUS.EXAM_COMPLETED_RESULT_AWAITED &&
+        doc.examLifecycleStatus === 'EXAM_COMPLETED' &&
+        doc.resultPending === true &&
+        doc.isArchived !== true
+      ) {
+        continue;
+      }
+      const revEntry = {
+        revisionNo: (doc.revisionCount || 0) + 1,
+        revisedAt: now,
+        changeType: 'lifecycle_exam_completed_result_awaited',
+        triggerSource: 'automated_lifecycle',
+        runId,
+        fencingToken,
+        summary: `Examination date (${doc.examDate || 'scheduled'}) passed without verified result; marked EXAM_COMPLETED (resultPending=true) and retained as EXAM_COMPLETED_RESULT_AWAITED.`,
+        changedFields: ['lifecycleStatus', 'examLifecycleStatus', 'resultPending', 'isArchived'],
+        previousValues: { lifecycleStatus: rawLifecycle || doc.status || 'active', examLifecycleStatus: doc.examLifecycleStatus || '' },
+        newValues: { lifecycleStatus: NOTIFICATION_LIFECYCLE_STATUS.EXAM_COMPLETED_RESULT_AWAITED, examLifecycleStatus: 'EXAM_COMPLETED', resultPending: true, isArchived: false },
+        actor: 'automated_lifecycle'
+      };
+      const upd = await NotificationModel.updateOne(
+        { id: doc.id, $or: [{ lifecycleStatus: { $ne: NOTIFICATION_LIFECYCLE_STATUS.EXAM_COMPLETED_RESULT_AWAITED } }, { examLifecycleStatus: { $ne: 'EXAM_COMPLETED' } }] },
+        {
+          $set: {
+            lifecycleStatus: NOTIFICATION_LIFECYCLE_STATUS.EXAM_COMPLETED_RESULT_AWAITED,
+            examLifecycleStatus: 'EXAM_COMPLETED',
+            resultPending: true,
+            isArchived: false,
+            isExpired: false,
+            ...(closingPassed && !doc.closedAt ? { closedAt: now } : {}),
+            updatedAt: now
+          },
+          $inc: { revisionCount: 1 },
+          $push: { revisionHistory: { $each: [revEntry], $slice: -20 } }
+        }
+      );
+      if ((upd?.modifiedCount ?? upd?.nModified ?? 0) > 0) {
+        resultAwaitedIds.push(doc.id);
+      }
+      continue;
+    }
+
+    // Transition 2: Application closing date passed while examination is still upcoming -> EXAM_SCHEDULED (not archived!)
+    if (closingPassed && resolvedLifecycle === NOTIFICATION_LIFECYCLE_STATUS.EXAM_SCHEDULED) {
+      if (rawLifecycle === NOTIFICATION_LIFECYCLE_STATUS.EXAM_SCHEDULED && doc.closedAt) {
+        continue;
+      }
+      const revEntry = {
+        revisionNo: (doc.revisionCount || 0) + 1,
+        revisedAt: now,
+        changeType: 'lifecycle_exam_scheduled',
+        triggerSource: 'automated_lifecycle',
+        runId,
+        fencingToken,
+        summary: `Application closing date (${effectiveClosing}) passed while exam (${doc.examDate}) is upcoming; transitioned to EXAM_SCHEDULED (removed from open applications, preserved for exam tracking).`,
+        changedFields: ['lifecycleStatus', 'examLifecycleStatus', 'closedAt'],
+        previousValues: { lifecycleStatus: rawLifecycle || 'APPLICATION_OPEN' },
+        newValues: { lifecycleStatus: NOTIFICATION_LIFECYCLE_STATUS.EXAM_SCHEDULED, examLifecycleStatus: 'EXAM_UPCOMING' },
+        actor: 'automated_lifecycle'
+      };
+      const upd = await NotificationModel.updateOne(
+        { id: doc.id, lifecycleStatus: { $ne: NOTIFICATION_LIFECYCLE_STATUS.EXAM_SCHEDULED } },
+        {
+          $set: {
+            lifecycleStatus: NOTIFICATION_LIFECYCLE_STATUS.EXAM_SCHEDULED,
+            examLifecycleStatus: 'EXAM_UPCOMING',
+            isArchived: false,
+            closedAt: doc.closedAt || now,
+            updatedAt: now
+          },
+          $inc: { revisionCount: 1 },
+          $push: { revisionHistory: { $each: [revEntry], $slice: -20 } }
+        }
+      );
+      if ((upd?.modifiedCount ?? upd?.nModified ?? 0) > 0) {
+        examScheduledIds.push(doc.id);
+      }
+      continue;
+    }
+
+    // Transition 3: Pure closed application (closing date passed, no upcoming/completed-result-awaited exam, not result-published)
+    if (!closingPassed) continue;
+    if (resolvedLifecycle !== NOTIFICATION_LIFECYCLE_STATUS.APPLICATION_CLOSED) continue;
+    if (doc.status === 'closed' || doc.status === 'expired') continue;
+
+    // Keep a 10-day grace window after the EFFECTIVE closing date. A revised/extended
+    // deadline automatically moves this threshold because effectiveClosing is resolved above.
+    // Use IST calendar-day epochs (not elapsed milliseconds) to avoid timezone/DST drift.
+    const daysSinceEffectiveClosing = today.epochDays - parsedClose.components.epochDays;
+    if (daysSinceEffectiveClosing < 10) continue;
+
+    const revEntry = {
+      revisionNo: (doc.revisionCount || 0) + 1,
+      revisedAt: now,
+      changeType: 'auto_closed_expired',
+      triggerSource: 'automated_lifecycle',
+      runId,
+      fencingToken,
+      summary: `Application closing date (${effectiveClosing}) passed ${daysSinceEffectiveClosing} IST calendar days ago; marked APPLICATION_CLOSED and hidden from the public feed. Eligible records are permanently deleted by the separate guarded cleanup after the 10-day grace period.`,
+      changedFields: ['status', 'lifecycleStatus', 'isExpired', 'isArchived', 'closedAt'],
+      previousValues: { status: doc.status || 'active', lifecycleStatus: rawLifecycle || 'APPLICATION_OPEN' },
+      newValues: { status: 'closed', lifecycleStatus: NOTIFICATION_LIFECYCLE_STATUS.APPLICATION_CLOSED, isExpired: true, isArchived: false },
+      actor: 'automated_lifecycle'
+    };
+
+    const upd = await NotificationModel.updateOne(
+      {
+        id: doc.id,
+        status: { $nin: ['closed', 'expired'] }
+      },
+      {
+        $set: {
+          status: 'closed',
+          lifecycleStatus: NOTIFICATION_LIFECYCLE_STATUS.APPLICATION_CLOSED,
+          isExpired: true,
+          isArchived: false,
+          closedAt: doc.closedAt || now,
+          autoClosedReason: 'APPLICATION_CLOSING_DATE_PASSED',
+          preArchiveState: {
+            status: doc.status || 'active',
+            lifecycleStatus: rawLifecycle || NOTIFICATION_LIFECYCLE_STATUS.APPLICATION_OPEN,
+            isExpired: Boolean(doc.isExpired)
+          },
+          updatedAt: now
+        },
+        $inc: { revisionCount: 1 },
+        $push: { revisionHistory: { $each: [revEntry], $slice: -20 } }
+      }
+    );
+
+    if ((upd?.modifiedCount ?? upd?.nModified ?? 0) > 0) {
+      closedIds.push(doc.id);
+    }
+  }
+
+  return {
+    closedCount: closedIds.length,
+    closedIds,
+    examScheduledCount: examScheduledIds.length,
+    examScheduledIds,
+    resultAwaitedCount: resultAwaitedIds.length,
+    resultAwaitedIds
+  };
+}
+
+/**
+ * Identifies all completed examinations awaiting official result publication (RESULT_AWAITED)
+ * so automated source monitoring keeps tracking their official boards until verified results arrive.
+ */
+export async function getResultMonitoringTargets(NotificationModel, { today = getKolkataToday() } = {}) {
+  if (!NotificationModel || typeof NotificationModel.find !== 'function') {
+    return { totalResultAwaited: 0, uniqueSourceKeys: [], targets: [] };
+  }
+  const docs = await NotificationModel.find({
+    $or: [
+      { ingestionStatus: 'published' },
+      { ingestionStatus: { $exists: false } },
+      { ingestionStatus: null },
+      { ingestionStatus: '' }
+    ],
+    isArchived: { $ne: true }
+  }).lean();
+
+  const targets = [];
+  const sourceKeySet = new Set();
+  const seenTargetIds = new Set();
+  for (const doc of deduplicateNotificationsById(docs || [])) {
+    const enr = enrichNotificationWithDateStatus(doc, today);
+    if (!enr) continue;
+    const isAwaited = Boolean(
+      enr.resultPending === true ||
+      enr.lifecycleStatus === NOTIFICATION_LIFECYCLE_STATUS.EXAM_COMPLETED_RESULT_AWAITED
+    );
+    if (!isAwaited || enr.isResultPublished || enr.isCancelled) continue;
+    const targetId = String(doc.id || '').trim();
+    if (targetId && seenTargetIds.has(targetId)) continue;
+    if (targetId) seenTargetIds.add(targetId);
+    const sKey = String(doc.sourceKey || '').trim();
+    if (sKey) sourceKeySet.add(sKey);
+    targets.push({
+      id: doc.id,
+      service: doc.service || '',
+      organization: doc.organization || '',
+      sourceKey: sKey,
+      examDate: doc.examDate || '',
+      officialUrl: doc.officialNotificationUrl || doc.detailsLink || doc.sourceUrl || '',
+      resultAwaitedStatus: 'RESULT_AWAITED',
+      lastScrapedAt: doc.lastScrapedAt || null
+    });
+  }
+
+  return {
+    totalResultAwaited: targets.length,
+    uniqueSourceKeys: Array.from(sourceKeySet),
+    targets
+  };
 }

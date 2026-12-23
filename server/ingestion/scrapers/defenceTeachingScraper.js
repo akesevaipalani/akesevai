@@ -1,7 +1,8 @@
 // server/ingestion/scrapers/defenceTeachingScraper.js
 import * as cheerio from 'cheerio';
 import { safeFetchHtml } from '../fetchHelper.js';
-import { EXPLICIT_SOURCE_DOMAIN_MAP } from '../officialDomainPolicy.js';
+import { EXPLICIT_SOURCE_DOMAIN_MAP, validateExplicitSourceUrl } from '../officialDomainPolicy.js';
+import { isNonRecruitmentNotice } from '../trustScoringEngine.js';
 
 function withSourceKey(sourceConfig, options = {}, fallbackKey = '') {
   const canonicalFallback = String(fallbackKey || '').trim();
@@ -64,6 +65,8 @@ export async function scrapeIndianArmyNotifications(sourceConfig, options = {}) 
     return {
       success: false,
       source: sourceConfig.key,
+      status: res.status,
+      failureCode: res.failureCode,
       error: res.error || 'Connection failed',
       items: []
     };
@@ -95,11 +98,12 @@ export async function scrapeIndianArmyNotifications(sourceConfig, options = {}) 
 
     const lower = text.toLowerCase();
     if (
-      lower.includes('agniveer') ||
+      !isNonRecruitmentNotice(text) &&
+      (lower.includes('agniveer') ||
       lower.includes('rally') ||
       lower.includes('officer') ||
       lower.includes('soldier') ||
-      lower.includes('recruitment')
+      lower.includes('recruitment'))
     ) {
       const absLink = resolveUrlSafe(href, url);
       if (!absLink) return;
@@ -135,7 +139,7 @@ export async function scrapeIndianNavyNotifications(sourceConfig, options = {}) 
   const url = sourceConfig.url;
   const res = await safeFetchHtml(url, withSourceKey(sourceConfig, options, 'indian_navy'));
   if (!res.ok) {
-    return { success: false, source: sourceConfig.key, error: res.error, items: [] };
+    return { success: false, source: sourceConfig.key, status: res.status, failureCode: res.failureCode, error: res.error, items: [] };
   }
 
   const $ = cheerio.load(res.html);
@@ -158,7 +162,7 @@ export async function scrapeIndianNavyNotifications(sourceConfig, options = {}) 
       lower.includes('callups') ||
       lower.includes('entry');
 
-    if (isNavyRecruit && !seenHeadings.has(text)) {
+    if (isNavyRecruit && !isNonRecruitmentNotice(text) && !seenHeadings.has(text)) {
       seenHeadings.add(text);
       items.push({
         sourceKey: 'indian_navy',
@@ -190,11 +194,14 @@ export async function scrapeIndianNavyNotifications(sourceConfig, options = {}) 
  */
 export async function scrapeIndianAirforceNotifications(sourceConfig, options = {}) {
   const url = sourceConfig.url;
-  const res = await safeFetchHtml(url, withSourceKey(sourceConfig, options, 'indian_airforce'));
+  const sourceKeyOptions = withSourceKey(sourceConfig, options, 'indian_airforce');
+  const res = await safeFetchHtml(url, sourceKeyOptions);
   if (!res.ok) {
     return {
       success: false,
       source: sourceConfig.key,
+      status: res.status,
+      failureCode: res.failureCode,
       error: res.error || 'Server responded with error status',
       items: []
     };
@@ -202,40 +209,59 @@ export async function scrapeIndianAirforceNotifications(sourceConfig, options = 
 
   const $ = cheerio.load(res.html);
   const items = [];
+  const seen = new Set();
 
   $('a').each((_, a) => {
     const text = $(a).text().trim().replace(/\s+/g, ' ');
-    const href = $(a).attr('href');
+    const href = $(a).attr('href') || '';
+    const lower = text.toLowerCase();
     if (
-      href &&
-      text &&
-      (text.toLowerCase().includes('agniveervayu') ||
-        text.toLowerCase().includes('intake') ||
-        text.toLowerCase().includes('recruitment') ||
-        text.toLowerCase().includes('notification'))
-    ) {
-      const absLink = resolveUrlSafe(href, url);
-      if (!absLink) return;
-      items.push({
-        sourceKey: 'indian_airforce',
-        category: 'police_defence',
-        organization: 'Indian Air Force (Bharatiya Vayu Sena)',
-        service: text,
-        postName: text,
-        notificationNo: '',
-        openingDate: '',
-        closingDate: '',
-        examDate: 'To Be Announced',
-        qualification: 'Refer Official Notification',
-        ageLimit: 'Refer Official Notification',
-        applicationFee: 'Refer Official Notification',
-        vacancies: 'Not Specified',
-        detailsLink: absLink,
-        applyLink: 'https://agnipathvayu.cdac.in/',
-        source: 'Official Agnipath Vayu Portal',
-        sourceUrl: url
-      });
-    }
+      !href ||
+      !text ||
+      isNonRecruitmentNotice(text) ||
+      !(lower.includes('agniveervayu') ||
+        lower.includes('intake') ||
+        lower.includes('recruitment') ||
+        lower.includes('notification'))
+    ) return;
+
+    const absLink = resolveUrlSafe(href, url);
+    if (!absLink) return;
+
+    // Only retain notice links explicitly allowed for this source. Never treat an
+    // arbitrary external anchor as an official recruitment notification.
+    const noticeCheck = validateExplicitSourceUrl(absLink, 'indian_airforce', 'notice');
+    const isApplyAnchor = /\b(apply|application|register|registration|login)\b/i.test(text);
+    const applyCheck = isApplyAnchor
+      ? validateExplicitSourceUrl(absLink, 'indian_airforce', 'apply')
+      : { valid: false };
+    if (!noticeCheck.valid && !applyCheck.valid) return;
+
+    const detailsLink = noticeCheck.valid ? absLink : '';
+    const applyLink = applyCheck.valid ? absLink : '';
+    const dedupKey = (detailsLink || applyLink).toLowerCase();
+    if (seen.has(dedupKey)) return;
+    seen.add(dedupKey);
+
+    items.push({
+      sourceKey: 'indian_airforce',
+      category: 'police_defence',
+      organization: 'Indian Air Force (Bharatiya Vayu Sena)',
+      service: text,
+      postName: text,
+      notificationNo: '',
+      openingDate: '',
+      closingDate: '',
+      examDate: 'To Be Announced',
+      qualification: 'Refer Official Notification',
+      ageLimit: 'Refer Official Notification',
+      applicationFee: 'Refer Official Notification',
+      vacancies: 'Not Specified',
+      detailsLink,
+      applyLink,
+      source: 'Official Indian Air Force Recruitment Portal',
+      sourceUrl: url
+    });
   });
 
   return { success: true, source: sourceConfig.key, items: items.slice(0, 5) };
@@ -248,7 +274,7 @@ export async function scrapeCtetNotifications(sourceConfig, options = {}) {
   const url = sourceConfig.url;
   const res = await safeFetchHtml(url, withSourceKey(sourceConfig, options, 'ctet_cbse'));
   if (!res.ok) {
-    return { success: false, source: sourceConfig.key, error: res.error, items: [] };
+    return { success: false, source: sourceConfig.key, status: res.status, failureCode: res.failureCode, error: res.error, items: [] };
   }
 
   const $ = cheerio.load(res.html);
@@ -263,11 +289,12 @@ export async function scrapeCtetNotifications(sourceConfig, options = {}) {
 
     const lower = text.toLowerCase();
     if (
-      lower.includes('ctet') ||
+      !isNonRecruitmentNotice(text) &&
+      (lower.includes('ctet') ||
       lower.includes('public notice') ||
       lower.includes('bulletin') ||
       lower.includes('information bulletin') ||
-      lower.includes('online application')
+      lower.includes('online application'))
     ) {
       if (seenTitles.has(text)) return;
       seenTitles.add(text);
@@ -304,7 +331,7 @@ export async function scrapeKvsNotifications(sourceConfig, options = {}) {
   const url = sourceConfig.url;
   const res = await safeFetchHtml(url, withSourceKey(sourceConfig, options, 'kvs_delhi'));
   if (!res.ok) {
-    return { success: false, source: sourceConfig.key, error: res.error, items: [] };
+    return { success: false, source: sourceConfig.key, status: res.status, failureCode: res.failureCode, error: res.error, items: [] };
   }
 
   const $ = cheerio.load(res.html);
@@ -319,7 +346,7 @@ export async function scrapeKvsNotifications(sourceConfig, options = {}) {
       const a = $(row).find('a');
       const link = resolveUrlSafe(a.attr('href') || '', url);
 
-      if (title && title.length > 5) {
+      if (title && title.length > 5 && !isNonRecruitmentNotice(title)) {
         items.push({
           sourceKey: 'kvs_delhi',
           category: 'teaching',

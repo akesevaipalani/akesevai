@@ -332,8 +332,8 @@ test('MRB TN fixture: uppercase .PDF extraction, inline dates/vacancies, missing
   assert.equal(validItem.openingDate, '12-11-2026');
   assert.equal(validItem.closingDate, '28-12-2026');
   assert.equal(validItem.examDate, '28-02-2027');
-  assert.equal(validItem.detailsLink, 'https://www.mrb.tn.gov.in/pdf/2026/04_MRB_2026_Assistant_Surgeon.PDF');
-  assert.equal(validItem.applyLink, 'https://www.mrb.tn.gov.in/apply_online.php?advt=04-MRB-2026');
+  assert.equal(validItem.detailsLink, 'https://mrb.tn.gov.in/pdf/2026/04_MRB_2026_Assistant_Surgeon.PDF');
+  assert.equal(validItem.applyLink, 'https://mrb.tn.gov.in/apply_online.php?advt=04-MRB-2026');
 
   // 2) Missing closingDate + zero vacancies + generic listing page Apply URL rejected
   const missingItem = res.items.find((i) => i.notificationNo === '05/MRB/2026');
@@ -342,7 +342,7 @@ test('MRB TN fixture: uppercase .PDF extraction, inline dates/vacancies, missing
   assert.equal(missingItem.sourcePublishedAt, '19-11-2026');
   assert.equal(missingItem.openingDate, '');
   assert.equal(missingItem.closingDate, '');
-  assert.equal(missingItem.detailsLink, 'https://www.mrb.tn.gov.in/pdf/2026/05_MRB_2026_Pharmacist.pdf');
+  assert.equal(missingItem.detailsLink, 'https://mrb.tn.gov.in/pdf/2026/05_MRB_2026_Pharmacist.pdf');
   assert.equal(missingItem.applyLink, '', 'Generic MRB content.php listing URL must not be emitted as applyLink');
 
   // 3) Invalid calendar date (32-13-2026) & generic root Apply URL rejected

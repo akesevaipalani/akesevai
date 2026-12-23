@@ -32,7 +32,7 @@ export default function SmartQuickApplicationHub({ notify, navigate }) {
       id: ackNo,
       applicantName: name.trim(),
       phone: phone.trim(),
-      aadhaarNo: aadhaar || 'XXXX XXXX 9842',
+      aadhaarNo: aadhaar.trim(),
       service,
       fee: '₹60',
       currentStage: 2,
