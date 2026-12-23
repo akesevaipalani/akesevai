@@ -499,10 +499,12 @@ export async function rollbackIndexMigration(
     verificationErrors.push(...post.blockers.map((item) => `POST_ROLLBACK_BLOCKER:${item}`));
   }
 
+  // A dry-run deliberately performs no rollback writes. Verify protected indexes
+  // and document counts, but only assert the restored target state after execution.
   for (const spec of CONFLICT_INDEX_MIGRATIONS) {
     const list = post.currentIndexes[spec.collection] || [];
     const found = list.find((ix) => ix.name === spec.name);
-    if (!indexMatchesSpec(found, spec.key, spec.rollbackOptions)) {
+    if (!dryRun && !indexMatchesSpec(found, spec.key, spec.rollbackOptions)) {
       verificationErrors.push(`POST_ROLLBACK_VERIFY_FAILED:${spec.collection}.${spec.name}`);
     }
     for (const protectedName of spec.protectedIndexes) {
@@ -512,7 +514,7 @@ export async function rollbackIndexMigration(
     }
   }
 
-  if (removeNewIndexes) {
+  if (removeNewIndexes && !dryRun) {
     for (const spec of EXPLICIT_NON_UNIQUE_INDEXES) {
       const list = post.currentIndexes[spec.collection] || [];
       if (list.some((ix) => ix.name === spec.name)) {
