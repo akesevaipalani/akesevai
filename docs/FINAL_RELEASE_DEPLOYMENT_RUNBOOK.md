@@ -167,7 +167,7 @@ node server/db/runProductionIndexMigration.mjs --expected-db=akesevai --rollback
   - Production startup passes **`autoIndex: false`** to `mongoose.connect(...)` by default whenever `APP_ENV=production`, Render identity indicates Production (`akesevai.onrender.com`), or environment metadata is ambiguous/misconfigured — **guaranteeing application startup CANNOT unexpectedly create, drop, or modify ANY Production index before or after the planned migration** unless explicitly opted in via `MONGOOSE_AUTO_INDEX=true`.
   - Staging (`APP_ENV=staging`, even with `NODE_ENV=production`), Development, and Test retain default `autoIndex: true` unless explicitly disabled via `MONGOOSE_AUTO_INDEX=false`.
   - `/api/health` exposes `database.autoIndexEnabled` (`false` in Production by default; `true` in Staging) and startup logs emit `📑 [MongoDB AutoIndex Policy]: autoIndex=false (env=production)`.
-  - Verified by automated unit tests Test 9 & Test 10 in `server/ingestion/finalReleaseQa.test.mjs` (`175 / 175` passing).
+  - Verified by automated unit tests Test 9 & Test 10 in `server/ingestion/finalReleaseQa.test.mjs` (`176 / 176` passing per latest owner-reported local verification).
 - **Other Startup Hooks Verified Safe / Fail-Closed:**
   - `initializeAdminAuth()` (`server.js:2286`): Read-only when `adminauths` already exists (`1` doc present in Production).
   - `isMasterFeedAutoSyncDisabled()` (`server.js:1868`): **Fail-closed (disabled)** unless `ENABLE_MASTER_FEED_AUTO_SYNC=true`.
