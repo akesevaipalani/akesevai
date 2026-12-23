@@ -6,6 +6,7 @@ on:
       - integration/staging-reconciliation
   pull_request:
     branches:
+      - main
       - integration/staging-reconciliation
   workflow_dispatch:
 
