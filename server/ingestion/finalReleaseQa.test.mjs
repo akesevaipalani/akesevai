@@ -37,6 +37,8 @@ import {
   app as mainApp,
   tokenSchema,
   matchesAllowedCorsOrigin,
+  resolveMongooseAutoIndex,
+  buildHealthStatusPayload,
   createOtpRouteHandlers,
   signCustomerToken,
   resolveAuthContext,
@@ -726,4 +728,84 @@ test('8. CORS matcher supports Vercel preview wildcards/suffixes safely and Toke
   assert.ok(utrOpts.partialFilterExpression, 'partialFilterExpression must be defined');
   assert.equal(JSON.stringify(utrOpts.partialFilterExpression).includes('$ne'), false, 'partialFilterExpression must not use $ne (MongoDB code 67)');
   assert.deepEqual(utrOpts.partialFilterExpression.paymentStatus, { $in: ['PENDING_VERIFICATION', 'VERIFIED'] });
+});
+
+// ============================================================================
+// 9. PRODUCTION STARTUP INDEX SAFETY (AUTOINDEX FAIL-CLOSED IN PRODUCTION)
+// ============================================================================
+test('9. Production startup disables Mongoose autoIndex by default to prevent unexpected Production index changes', () => {
+  // Production environments MUST default to autoIndex=false
+  assert.equal(
+    resolveMongooseAutoIndex({
+      NODE_ENV: 'production',
+      APP_ENV: 'production',
+      RENDER: 'true',
+      RENDER_SERVICE_NAME: 'akesevai',
+      RENDER_EXTERNAL_HOSTNAME: 'akesevai.onrender.com'
+    }),
+    false
+  );
+  assert.equal(
+    resolveMongooseAutoIndex({
+      NODE_ENV: 'production',
+      RENDER: 'true',
+      RENDER_EXTERNAL_HOSTNAME: 'akesevai.onrender.com'
+    }),
+    false
+  );
+  // Ambiguous / misconfigured production-like env must also fail closed to false
+  assert.equal(resolveMongooseAutoIndex({ NODE_ENV: 'production' }), false);
+
+  // Explicit opt-out works in every environment
+  assert.equal(
+    resolveMongooseAutoIndex({
+      NODE_ENV: 'production',
+      APP_ENV: 'staging',
+      RENDER: 'true',
+      RENDER_SERVICE_NAME: 'akesevai-staging-api-jqp2',
+      RENDER_EXTERNAL_HOSTNAME: 'akesevai-staging-api-jqp2.onrender.com',
+      MONGOOSE_AUTO_INDEX: 'false'
+    }),
+    false
+  );
+
+  // Explicit opt-in override works only when explicitly requested
+  assert.equal(
+    resolveMongooseAutoIndex({
+      NODE_ENV: 'production',
+      APP_ENV: 'production',
+      RENDER: 'true',
+      RENDER_EXTERNAL_HOSTNAME: 'akesevai.onrender.com',
+      MONGOOSE_AUTO_INDEX: 'true'
+    }),
+    true
+  );
+
+  // Staging, development, and test retain default autoIndex=true unless disabled
+  assert.equal(
+    resolveMongooseAutoIndex({
+      NODE_ENV: 'production',
+      APP_ENV: 'staging',
+      RENDER: 'true',
+      RENDER_SERVICE_NAME: 'akesevai-staging-api-jqp2',
+      RENDER_EXTERNAL_HOSTNAME: 'akesevai-staging-api-jqp2.onrender.com'
+    }),
+    true
+  );
+  assert.equal(resolveMongooseAutoIndex({ NODE_ENV: 'test' }), true);
+  assert.equal(resolveMongooseAutoIndex({ APP_ENV: 'development' }), true);
+
+  // /api/health exposes autoIndexEnabled=false for Production and true for Staging
+  const prodHealth = buildHealthStatusPayload({
+    env: {
+      NODE_ENV: 'production',
+      APP_ENV: 'production',
+      RENDER: 'true',
+      RENDER_SERVICE_NAME: 'akesevai',
+      RENDER_EXTERNAL_HOSTNAME: 'akesevai.onrender.com'
+    },
+    mongooseConnection: { readyState: 1, name: 'akesevai' },
+    mongoUri: 'mongodb+srv://u:p@cluster0.example.mongodb.net/akesevai'
+  });
+  assert.equal(prodHealth.database.autoIndexEnabled, false);
 });

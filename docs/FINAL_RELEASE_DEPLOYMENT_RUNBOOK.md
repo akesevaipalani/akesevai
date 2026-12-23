@@ -30,38 +30,46 @@ npm run build
 node api/_prepare.mjs
 git diff --check
 ```
-All **173 / 173** tests must pass with exit code `0`.
+All **174 / 174** tests (`144` non-isolated + `30` isolated) must pass with exit code `0`.
 
-### Gate 2 — Verified Production MongoDB Backup (M0 Free Tier — COMPLETED & VERIFIED)
+### Gate 2 — Verified Production MongoDB Backup (`mongodump 100.20.1` — COMPLETED & VERIFIED)
 Read-only Atlas inspection of Production **`Project 0` → `Cluster0`** (`MongoDB 8.0.40`, AWS Mumbai `ap-south-1`) confirmed:
 - **Cluster Tier:** `M0 Free Tier` (`512 MB` quota; `akesevai` DB = `4.93 MB` data / `6.82 MB` storage across `15` collections).
 - **Atlas Cloud Backup Status:** **`BACKUP: INACTIVE`** (`0` Atlas snapshots; automated Cloud Backup and On-Demand Snapshots are unavailable on M0 Free Tier without upgrading or purchasing Atlas Daily Backups).
 
-#### Verified Local Backup Executed (2026-12-23T07:47:44Z — Read-Only, ZERO Production Writes)
-- **Destination Path (Outside All Git Repos):** `D:\AK_ESEVAI_BACKUPS\prod_akesevai_20261223_074744Z`
-- **Format:** Native `mongodump --gzip` compatible BSON directory (`akesevai\<collection>.bson.gz` + `akesevai\<collection>.metadata.json.gz`, 30 archive files + `backup_manifest.json`).
-- **Manifest SHA-256 (`backup_manifest.json`):** `a8d90443145078b0c9f347f8ba7fd3c23e2889612ab6d0a99e59c61cbe5113d6`
-- **Coverage & Offline Integrity Verification:** **15 / 15 collections**, **385 / 385 BSON documents** deserialized and count-matched offline, **`2,494,917` compressed bytes (`~2.38 MB`)**, `allCollectionsIntegrityVerified: true`:
-  - `adminauths` (`1`), `advertisements` (`1`), `applications` (`5`), `centersettings` (`1`), `cleanup_schedule_state` (`1`), `customers` (`15`), `deletedcustomers` (`2`), `documents` (`8`), `ingestion_jobs` (`79`), `ingestion_locks` (`1`), `ingestion_run_logs` (`34`), `ingestion_source_health` (`20`), `notifications` (`216`), `otpsessions` (`0`), `tokens` (`1`).
-- **Security Hygiene:** Copy the backup folder to encrypted offline / private cloud storage before starting Production maintenance. Never commit backup files or URIs to Git.
+#### Verified Official `mongodump 100.20.1` Backup Executed (2026-12-23T08:13:02Z — Read-Only, ZERO Production Writes)
+- **Tool:** Official `mongodump version: 100.20.1` (`C:\Program Files\MongoDB\Tools\100\bin\mongodump.exe`), `--readPreference=secondaryPreferred`.
+- **Secure Storage Location (Outside All Git Repos, NTFS ACL Locked via `icacls` to `admin`, `SYSTEM`, `Administrators` ONLY):**
+  `D:\AK_ESEVAI_BACKUPS\prod_akesevai_mongodump_20261223_081302Z`
+- **Single Compressed Archive (`--gzip --archive`):**
+  - Path: `D:\AK_ESEVAI_BACKUPS\prod_akesevai_mongodump_20261223_081302Z\akesevai_prod_20261223_081302Z.archive.gz`
+  - Size: `2,866,726` bytes compressed (`4,941,803` bytes uncompressed), valid mongodump archive magic `6de29981`, `archiveValid: true`, `missingInArchive: []`.
+  - SHA-256: `f9e81556159ea7c5d60f23682a4465f49d4797dc03afe5fa00138604d796a7dd`
+- **Per-Collection Gzipped Directory (`--gzip --out`):**
+  - Path: `D:\AK_ESEVAI_BACKUPS\prod_akesevai_mongodump_20261223_081302Z\dump\akesevai`
+  - Files: **15 / 15 `.bson.gz`** + **15 / 15 `.metadata.json.gz`**
+  - Offline Verification: **385 / 385 BSON documents** verified by BOTH `BSON.deserialize` AND official **`bsondump 100.20.1 --quiet --type=debug`** (`bsondumpVerified: true` on all 15 collections):
+    `adminauths` (`1`), `advertisements` (`1`), `applications` (`5`), `centersettings` (`1`), `cleanup_schedule_state` (`1`), `customers` (`15`), `deletedcustomers` (`2`), `documents` (`8`), `ingestion_jobs` (`79`), `ingestion_locks` (`1`), `ingestion_run_logs` (`34`), `ingestion_source_health` (`20`), `notifications` (`216`), `otpsessions` (`0`), `tokens` (`1`).
+- **Manifest (`backup_manifest.json`):** SHA-256 `9ae08c00344d87ac127658b0fc2ed6c879f92dcd5d173fb8e6418ea4dbc7a534`
+- **Security Hygiene:** Copy the backup folder to encrypted offline / private cloud storage before Production cutover. Never commit backup files or URIs to Git. Take one final delta `mongodump` right before the cutover window if live Production data changes.
 
-#### Standard Official `mongodump` Commands (For Workstations With MongoDB Database Tools Installed)
+#### Standard Official `mongodump` Commands (Validated Against `mongodump 100.20.1`)
 Supply the Production URI strictly via a temporary shell variable (`$env:PROD_MONGODB_URI`) — never echo, log, or commit the URI:
 ```powershell
+$toolsBin = "C:\Program Files\MongoDB\Tools\100\bin"
 $ts = (Get-Date).ToUniversalTime().ToString("yyyyMMdd_HHmmssZ")
-$backupDir = "D:\AK_ESEVAI_BACKUPS\prod_akesevai_$ts"
+$backupDir = "D:\AK_ESEVAI_BACKUPS\prod_akesevai_mongodump_$ts"
 New-Item -ItemType Directory -Force -Path $backupDir | Out-Null
 
 # Option A — Compressed single archive of all 15 collections in akesevai (read-only)
-mongodump --uri="$env:PROD_MONGODB_URI" --db=akesevai --readPreference=secondaryPreferred --gzip --archive="$backupDir\akesevai_prod_$ts.archive.gz"
+& "$toolsBin\mongodump.exe" --uri="$env:PROD_MONGODB_URI" --db=akesevai --readPreference=secondaryPreferred --gzip --archive="$backupDir\akesevai_prod_$ts.archive.gz"
 
-# Option B — Per-collection gzipped BSON + metadata directory (matches verified backup layout)
-mongodump --uri="$env:PROD_MONGODB_URI" --db=akesevai --readPreference=secondaryPreferred --gzip --out="$backupDir"
+# Option B — Per-collection gzipped BSON + metadata directory
+& "$toolsBin\mongodump.exe" --uri="$env:PROD_MONGODB_URI" --db=akesevai --readPreference=secondaryPreferred --gzip --out="$backupDir\dump"
 
-# Verify archive readability (dry-run, zero writes)
-mongorestore --gzip --archive="$backupDir\akesevai_prod_$ts.archive.gz" --dryRun
+# Restrict folder ACLs to current user, SYSTEM, and Administrators only
+icacls "$backupDir" /inheritance:r /grant:r "$($env:USERNAME):(OI)(CI)F" "SYSTEM:(OI)(CI)F" "Administrators:(OI)(CI)F"
 ```
-*(If a fresh delta occurs between this pre-flight backup and the final Production cutover window, take one final fresh backup right before running index remediation.)*
 
 ### Gate 3 — Verified Production Index Audit & Legacy Conflict Remediation (DO NOT EXECUTE WITHOUT APPROVAL)
 An offline programmatic diff of all **15 Production collections** against all **15 Mongoose schemas** (`server.js` + `server/cleanup/expiredExamCleanupHelper.js`) verified:
@@ -126,15 +134,17 @@ An offline programmatic diff of all **15 Production collections** against all **
   db.tokens.getIndexes();
   ```
 
-#### Startup `autoIndex: true` Audit Finding (`server.js:6504`)
+#### Startup `autoIndex` Protection (Hardened in `server.js` — Fail-Closed in Production)
 - **Index Drops / Mutations:** **NONE.** Zero calls to `syncIndexes()`, `dropIndex()`, `reIndex()`, `collMod()`, or imperative `createIndex()` exist anywhere in `server.js`, `server/**`, or `api/**`.
-- **Automatic Index Builds on Startup:** **`server.js:6504`** (inherited from `origin/main:server.js:5075`) currently passes **`autoIndex: true`** unconditionally to `mongoose.connect(...)`. On Production startup, Mongoose will automatically execute background `createIndexes()` for **5 new non-conflicting, non-unique single-field indexes**:
-  1. `akesevai.notifications`: `{ examLifecycleStatus: 1 }`
-  2. `akesevai.notifications`: `{ resultPending: 1 }`
-  3. `akesevai.notifications`: `{ lifecycleStatus: 1 }`
-  4. `akesevai.notifications`: `{ isArchived: 1 }`
-  5. `akesevai.otpsessions`: `{ verifiedTokenHash: 1 }`
-- **Risk Assessment:** All 5 indexes are non-unique single-field indexes on small collections (`216` notification docs, `0` OTP docs; build time `< 50 ms`, zero duplicate-key risk). However, if the owner prefers **strictly zero implicit index builds on Production startup**, approve adding an explicit env guard (`autoIndex: process.env.MONGOOSE_AUTO_INDEX === 'true' || !isProd`) at `server.js:6504` and pre-creating those 5 non-unique indexes during the approved maintenance window.
+- **Production Startup `autoIndex` Guard (`resolveMongooseAutoIndex()` in `server.js`):**
+  - Production startup now passes **`autoIndex: false`** to `mongoose.connect(...)` by default whenever `APP_ENV=production`, Render identity indicates Production (`akesevai.onrender.com`), or environment metadata is ambiguous/misconfigured — **guaranteeing application startup CANNOT unexpectedly create, drop, or modify ANY Production index before or after the planned migration** unless explicitly opted in via `MONGOOSE_AUTO_INDEX=true`.
+  - Staging (`APP_ENV=staging`), Development, and Test retain default `autoIndex: true` unless explicitly disabled via `MONGOOSE_AUTO_INDEX=false`.
+  - `/api/health` exposes `database.autoIndexEnabled` (`false` in Production by default) and startup logs emit `📑 [MongoDB AutoIndex Policy]: autoIndex=false (env=production)`.
+  - Verified by automated unit test Test 9 in `server/ingestion/finalReleaseQa.test.mjs` (`174 / 174` passing).
+- **Non-Conflicting Optional Query Indexes (Not Auto-Created in Production While `autoIndex=false`):**
+  - `akesevai.notifications`: `{ examLifecycleStatus: 1 }`, `{ resultPending: 1 }`, `{ lifecycleStatus: 1 }`, `{ isArchived: 1 }`
+  - `akesevai.otpsessions`: `{ verifiedTokenHash: 1 }`
+  - These 5 non-unique indexes are optional query optimizations (216 docs / 0 docs); they are **NOT** part of the mandatory 2-index migration (`otpsessions.phone_1` and `tokens.utr_1`) and will NOT be unexpectedly created on Production boot.
 - **Other Startup Hooks Verified Safe / Fail-Closed:**
   - `initializeAdminAuth()` (`server.js:2286`): Read-only when `adminauths` already exists (`1` doc present in Production).
   - `isMasterFeedAutoSyncDisabled()` (`server.js:1868`): **Fail-closed (disabled)** unless `ENABLE_MASTER_FEED_AUTO_SYNC=true`.
@@ -142,27 +152,36 @@ An offline programmatic diff of all **15 Production collections** against all **
   - `ENABLE_EXPIRED_EXAM_PURGE` (`server.js:1951`): **Fail-closed (dry-run)** unless `ENABLE_EXPIRED_EXAM_PURGE=true`.
   - `recoverStaleIngestionJobs()` (`server.js:6445`): Only resets stale `status: 'running'` jobs whose lease expired (can also be skipped via `DISABLE_STARTUP_JOB_RECOVERY=true`).
 
-### Gate 4 — Environment Variable & Safety Flag Verification
-Confirm the following variables on Render & Vercel before deploying (never commit secrets to Git):
+### Gate 4 — Verified Production Environment & Deployment Configuration Audit (Read-Only Dashboard Audit Completed)
+Read-only audit of Render Production (**`akesevai`**, `srv-da7d3tid0e5s73e6qsvg`, `https://akesevai.onrender.com`, Free plan, Oregon, Branch `main`) and Vercel Production (**`akesevai-w9pv`**, Hobby plan, Node `24.x`, Branch `main`, Domains `www.akesevai.com`, `akesevai.com` 308→www, `akesevai-w9pv.vercel.app`) verified:
+- **CRITICAL — Render & Vercel Auto-Deploy on `main`:** Render Production has **`Auto-Deploy = On Commit`** on `main` and Vercel Production tracks `main`. Merging to `main` will immediately trigger BOTH Production deployments — therefore Gate 3 index migration and any Render env-var updates MUST be completed **BEFORE** merging `integration/staging-reconciliation` → `main`.
+- **Render Production Pre-Deploy Config Recommendations (Currently Missing / Masked):**
+  1. **Add `ALLOWED_ORIGINS=https://www.akesevai.com,https://akesevai.com`** (currently missing; when unset, Express falls back to permissive `cors()` instead of HTTP `403 CORS_ORIGIN_NOT_ALLOWED`).
+  2. **Add `APP_ENV=production`** (currently missing; safely deduced from `RENDER=true` + `RENDER_EXTERNAL_HOSTNAME=akesevai.onrender.com`, but explicit `APP_ENV=production` is recommended).
+  3. **Verify masked safety flags remain `false`:** `AUTO_PUBLISH_ENABLED=false`, `AUTO_PUBLISH_RESULTS=false`, `ENABLE_IN_PROCESS_SCHEDULER=false`, `ENABLE_PROD_CLEANUP_SCHEDULER=false`, `ENABLE_EXPIRED_EXAM_PURGE=false`.
+  4. **Remove or confirm `ALLOW_TEST_OTP=false`** (key is present on Render Production; code already hard-blocks test OTP whenever `NODE_ENV === 'production'` or `APP_ENV === 'production'`, but removing the key is cleaner).
+  5. **Set Health Check Path to `/api/health`** (currently empty on Render Production).
+  6. **`ADMIN_PASSWORD` missing is SAFE** (existing PBKDF2 admin doc already exists in `akesevai.adminauths`). **`MONGOOSE_AUTO_INDEX` missing is SAFE** (defaults fail-closed to `autoIndex: false` in Production).
+- **Vercel Production (`akesevai-w9pv`) Verified Clean:**
+  - `vercel.json` overrides Build Command (`npm run build && node api/_prepare.mjs`), Output Directory (`dist`), security headers, SSR (`api/ssr-seo.js`), and `/api/*` rewrites for `www.akesevai.com` and `akesevai.com` → `https://akesevai.onrender.com/api/*`.
+  - `VITE_API_URL` and `VITE_APP_ENV` are scoped strictly to `Preview` (absent in Production): on `www.akesevai.com` / `akesevai.com`, `mongoService.js` cleanly resolves to same-origin `/api` proxied via `vercel.json` (zero CORS issues), while `.vercel.app` aliases remain isolated.
 
 | Variable | Render Staging | Render Production | Notes |
 |---|---|---|---|
-| `NODE_ENV` | `production` | `production` | Standard Express runtime |
-| `APP_ENV` | `staging` | `production` | Verified by `databaseIsolation.js` |
-| `MONGODB_URI` | Staging URI (`.../akesevai_staging`) | Prod URI (`.../akesevai`) | Fail-closed isolation check on boot |
-| `ALLOWED_ORIGINS` | Staging Vercel Preview URL | `https://www.akesevai.com,https://akesevai.com` | Disallowed origins return HTTP `403` |
-| `CUSTOMER_AUTH_SECRET` | Strong 32+ byte secret | Distinct strong 32+ byte secret | Required in prod |
-| `DOCUMENT_ENCRYPTION_SECRET` | Strong 32+ byte secret | Distinct strong 32+ byte secret | AES-256-GCM vault key |
-| `AUTO_PUBLISH_ENABLED` | `false` | `false` | Keep manual Admin approval gate |
-| `AUTO_PUBLISH_RESULTS` | `false` | `false` | Keep manual Admin result verification |
-| `ENABLE_IN_PROCESS_SCHEDULER` | `false` | `false` | Opt-in only |
-| `ENABLE_MASTER_FEED_AUTO_SYNC` | `false` (or unset) | `false` (or unset) | Fail-closed by default |
-| `ENABLE_EXPIRED_EXAM_PURGE` | `false` (or unset) | `false` (or unset) | Fail-closed dry-run by default |
+| `NODE_ENV` | `production` | `production` (Present) | Standard Express runtime |
+| `APP_ENV` | `staging` | `production` *(Add explicitly)* | Verified by `databaseIsolation.js` |
+| `MONGODB_URI` | Staging URI (`.../akesevai_staging`) | Prod URI (`.../akesevai`, Present) | Fail-closed isolation check on boot |
+| `ALLOWED_ORIGINS` | Staging Vercel Preview URL | `https://www.akesevai.com,https://akesevai.com` *(Add explicitly)* | Enables strict HTTP `403` CORS enforcement |
+| `CUSTOMER_AUTH_SECRET` | Strong 32+ byte secret | Present (Masked) | Required in prod |
+| `DOCUMENT_ENCRYPTION_SECRET` | Strong 32+ byte secret | Present (Masked) | AES-256-GCM vault key |
+| `MONGOOSE_AUTO_INDEX` | *(unset → `true`)* | *(unset → `false`, fail-closed)* | Prevents unexpected Production index builds on boot |
+| `AUTO_PUBLISH_ENABLED` | `false` | Present *(confirm `false`)* | Keep manual Admin approval gate |
+| `AUTO_PUBLISH_RESULTS` | `false` | Present *(confirm `false`)* | Keep manual Admin result verification |
+| `ENABLE_IN_PROCESS_SCHEDULER` | `false` | Present *(confirm `false`)* | Opt-in only |
+| `ENABLE_PROD_CLEANUP_SCHEDULER` | `false` | Present *(confirm `false`)* | Opt-in only |
+| `ENABLE_EXPIRED_EXAM_PURGE` | `false` | Present *(confirm `false`)* | Fail-closed dry-run by default |
+| `ALLOW_TEST_OTP` | *(unset)* | Present *(recommend remove / `false`)* | Code-hardblocked in Production regardless |
 | `ONLINE_PAYMENT_ENABLED` | *(code-locked `false`)* | *(code-locked `false`)* | Option A: remains disabled until separate verified gateway approval |
-
-On **Vercel**:
-- **Preview (Staging):** `VITE_API_URL=https://akesevai-staging-api-jqp2.onrender.com`, `VITE_APP_ENV=staging`
-- **Production:** `VITE_API_URL=https://akesevai.onrender.com` (or relative `/api` rewrite to `https://akesevai.onrender.com`), `VITE_APP_ENV=production`
 
 ---
 
@@ -218,22 +237,30 @@ git push origin main
 ### 4. Full Database Restore Procedure (Disaster Recovery ONLY — Requires Explicit Owner Approval)
 **CRITICAL RULE:** Always test-restore into a scratch/recovery database (e.g. `akesevai_recovery_test`) FIRST and verify document counts (`385` total across `15` collections) BEFORE ever touching Production `akesevai`. Stop/pause Production Render traffic during any Production restore to avoid split-brain writes.
 
-#### Method A — Official `mongorestore` (Recommended — Direct Compatibility With `D:\AK_ESEVAI_BACKUPS\prod_akesevai_20261223_074744Z`)
+#### Method A — Official `mongorestore 100.20.1` (Validated Flags Against Installed Binary)
+All flags (`--uri`, `--gzip`, `--archive`, `--dir`, `--nsFrom`, `--nsTo`, `--nsInclude`, `--drop`, `--dryRun`) were validated directly against `C:\Program Files\MongoDB\Tools\100\bin\mongorestore.exe` (`100.20.1`):
 ```powershell
-$backupDir = "D:\AK_ESEVAI_BACKUPS\prod_akesevai_20261223_074744Z"
+$toolsBin  = "C:\Program Files\MongoDB\Tools\100\bin"
+$backupDir = "D:\AK_ESEVAI_BACKUPS\prod_akesevai_mongodump_20261223_081302Z"
+$archive   = "$backupDir\akesevai_prod_20261223_081302Z.archive.gz"
 
-# Step 1: Verify backup manifest checksum BEFORE restore
+# Step 1: Re-verify archive & manifest SHA-256 checksums BEFORE restore
+(Get-FileHash $archive -Algorithm SHA256).Hash.ToLower()
+# Expected: f9e81556159ea7c5d60f23682a4465f49d4797dc03afe5fa00138604d796a7dd
 (Get-FileHash "$backupDir\backup_manifest.json" -Algorithm SHA256).Hash.ToLower()
-# Expected: a8d90443145078b0c9f347f8ba7fd3c23e2889612ab6d0a99e59c61cbe5113d6
+# Expected: 9ae08c00344d87ac127658b0fc2ed6c879f92dcd5d173fb8e6418ea4dbc7a534
 
-# Step 2: Dry-run restore verification into an isolated recovery DB first (ZERO impact on Production akesevai)
-mongorestore --uri="$env:RECOVERY_MONGODB_URI" --gzip --dir="$backupDir\akesevai" --nsFrom="akesevai.*" --nsTo="akesevai_recovery_test.*" --drop
+# Step 2: Dry-run restore validation into an isolated recovery DB FIRST (zero Production impact)
+& "$toolsBin\mongorestore.exe" --uri="$env:RECOVERY_MONGODB_URI" --gzip --archive="$archive" --nsFrom="akesevai.*" --nsTo="akesevai_recovery_test.*" --dryRun
 
-# Step 3 (ONLY IF Production restore is explicitly approved during a maintenance window with backend paused):
-# Take a pre-restore safety snapshot of current Production first, then restore akesevai:
-mongorestore --uri="$env:PROD_MONGODB_URI" --gzip --dir="$backupDir\akesevai" --nsInclude="akesevai.*" --drop
+# Step 3: Real test-restore into isolated scratch DB and verify 15 collections / 385 docs
+& "$toolsBin\mongorestore.exe" --uri="$env:RECOVERY_MONGODB_URI" --gzip --archive="$archive" --nsFrom="akesevai.*" --nsTo="akesevai_recovery_test.*" --drop
+
+# Step 4 (ONLY IF Production restore is explicitly approved during a maintenance window with Render paused):
+# Take a pre-restore safety dump of current Production first, then restore akesevai:
+& "$toolsBin\mongorestore.exe" --uri="$env:PROD_MONGODB_URI" --gzip --archive="$archive" --nsInclude="akesevai.*" --drop
+# (Or restore from the per-collection directory using: --dir="$backupDir\dump\akesevai" instead of --archive="$archive")
 ```
-*(If restoring from a single `.archive.gz` created via Option A above, replace `--dir="$backupDir\akesevai"` with `--archive="$backupDir\akesevai_prod_<ts>.archive.gz"`.)*
 
 #### Method B — Node.js BSON Restore Fallback (When MongoDB Database Tools Are Not Installed)
 Because the verified backup uses standard gzipped concatenated BSON streams (`<collection>.bson.gz`) plus `<collection>.metadata.json.gz`, it can also be restored losslessly using the project's bundled `mongodb` driver (`mongodb@6.20.0` `BSON.deserialize`):

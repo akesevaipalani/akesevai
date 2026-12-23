@@ -1884,6 +1884,34 @@ const isInProcessSchedulerEnabled = (env = process.env) => {
 const isStartupJobRecoveryDisabled = (env = process.env) =>
   String((env || process.env).DISABLE_STARTUP_JOB_RECOVERY || '').trim().toLowerCase() === 'true';
 
+// Fail-closed in Production: prevent Mongoose startup autoIndex from unexpectedly
+// creating or modifying Production indexes before/outside planned migrations.
+// Production defaults to autoIndex=false unless explicitly opted in via MONGOOSE_AUTO_INDEX=true.
+// Staging/Dev/Test default to autoIndex=true unless explicitly disabled via MONGOOSE_AUTO_INDEX=false.
+const resolveMongooseAutoIndex = (env = process.env) => {
+  const safeEnv = env && typeof env === 'object' ? env : {};
+  const rawOverride = String(safeEnv.MONGOOSE_AUTO_INDEX ?? '').trim().toLowerCase();
+  if (rawOverride === 'false' || rawOverride === '0') {
+    return false;
+  }
+  if (rawOverride === 'true' || rawOverride === '1') {
+    return true;
+  }
+  try {
+    const appEnv = resolveAppEnvironment(safeEnv);
+    if (appEnv === 'production') {
+      return false;
+    }
+  } catch {
+    return false;
+  }
+  const identity = resolveRenderCloudIdentity(safeEnv);
+  if (identity.isVerifiedRenderProd || identity.isVerifiedProdHostname || identity.isVerifiedProdServiceName) {
+    return false;
+  }
+  return true;
+};
+
 // --- REST API ENDPOINTS ---
 
 const extractSafeShortGitCommit = (env = process.env) => {
@@ -1931,7 +1959,8 @@ const buildHealthStatusPayload = ({
       connected: mongooseConnection?.readyState === 1,
       provider: 'MongoDB Atlas Cloud',
       name: activeDbName,
-      isIsolated
+      isIsolated,
+      autoIndexEnabled: resolveMongooseAutoIndex(safeEnv)
     },
     environment: isProdEnv ? 'production' : 'development',
     environmentDetails: {
@@ -6498,10 +6527,12 @@ const connectWithRetry = async () => {
       exitOnError: true
     });
 
+    const autoIndexEnabled = resolveMongooseAutoIndex(process.env);
+
     await mongoose.connect(MONGODB_URI, {
       serverSelectionTimeoutMS: 15000,
       socketTimeoutMS: 45000,
-      autoIndex: true
+      autoIndex: autoIndexEnabled
     });
 
     if (isServerShuttingDown) return;
@@ -6519,6 +6550,7 @@ const connectWithRetry = async () => {
     console.log(`🌐 ✅ Connected Successfully to MongoDB Atlas Cloud Database!`);
     console.log(`📡 Database Target: ${maskMongoUri(MONGODB_URI)}`);
     console.log(`🔒 [Database Isolation Verified]: Target Database = ${actualConnectedDb}`);
+    console.log(`📑 [MongoDB AutoIndex Policy]: autoIndex=${autoIndexEnabled} (env=${resolvedAppEnv})`);
 
     await runStartupPostConnectHooks();
   } catch (err) {
@@ -6962,6 +6994,7 @@ export {
   isInProcessSchedulerEnabled,
   isMasterFeedAutoSyncDisabled,
   isStartupJobRecoveryDisabled,
+  resolveMongooseAutoIndex,
   runStartupPostConnectHooks,
   registerMasterFeedAutoSyncInterval,
   inspectCustomerToken,

@@ -62,9 +62,9 @@
 | Check | Command | Result |
 |---|---|---|
 | Backend Syntax Check | `node --check server.js` | **PASS** (Exit 0) |
-| Non-Isolated Test Suites (14 files) | `node --test <14 suites>` | **PASS** — **143 / 143** passed (0 failed, 0 skipped) |
+| Non-Isolated Test Suites (14 files) | `node --test <14 suites>` | **PASS** — **144 / 144** passed (0 failed, 0 skipped) |
 | Isolated Ingestion Suite | `node --test --test-isolation=none server/ingestion/autoNotificationUpdate.test.mjs` | **PASS** — **30 / 30** passed (0 failed, 0 skipped) |
-| **Total Automated Tests** | **15 test files** | **PASS** — **173 / 173 passed (100%)** |
+| **Total Automated Tests** | **15 test files** | **PASS** — **174 / 174 passed (100%)** |
 | Production Frontend Build | `npm run build` | **PASS** (`dist/assets/index-*.js` = `411.19 kB` prod build) |
 | Vercel SSR Template Prep | `node api/_prepare.mjs` | **PASS** (`api/_template/index.html` + `templateFallback.js` generated) |
 | Sitemap & SEO Parity | `public/sitemap.xml` vs `seoRoutesConfig.js` | **PASS** (**78 / 78** canonical URLs, 0 missing, 0 extra) |
@@ -100,18 +100,20 @@
 
 Read-only inspection and read-only backup of Production MongoDB Atlas (`Project 0` → `Cluster0`, **M0 Free Tier**, MongoDB `8.0.40`, AWS Mumbai `ap-south-1`, `akesevai` DB: 15 collections, `4.93 MB` data / `6.82 MB` storage, **ZERO writes/mutations**) completed all pre-flight checks:
 
-1. **Verified Full 15-Collection Production Backup (COMPLETED):**
-   - Executed strictly read-only (`readPreference: secondaryPreferred`) into `D:\AK_ESEVAI_BACKUPS\prod_akesevai_20261223_074744Z` (`mongodump --gzip` compatible `.bson.gz` + `.metadata.json.gz` layout; `mongodump` binary was not installed locally, so official `mongodb@6.20.0` `BSON.serialize` generated identical gzipped BSON + metadata files).
-   - Offline integrity check verified **15 / 15 collections**, **385 / 385 BSON documents**, **`2,494,917` compressed bytes (`~2.38 MB`)**, manifest SHA-256 `a8d90443145078b0c9f347f8ba7fd3c23e2889612ab6d0a99e59c61cbe5113d6`, zero credentials/PII logged.
-2. **All-15-Collection Index Diff & Startup `autoIndex` Audit (COMPLETED):**
-   - **35** existing non-`_id_` indexes match identically; **0** orphan/unmodeled collections.
-   - **Exactly 2 legacy index conflicts (`code 85`):**
-     - `akesevai.otpsessions.phone_1` (`0` docs, `0` duplicates, `0` invalid phones; existing non-unique vs schema `unique: true`).
-     - `akesevai.tokens.utr_1` (`1` doc, `1` active non-empty UTR, `0` duplicates; existing plain vs schema `unique: true` + `partialFilterExpression`).
-   - **Startup Index Behavior (`server.js:6504`):** Zero `syncIndexes()`/`dropIndex()`/`collMod()` calls anywhere in the codebase. However, `server.js:6504` (inherited from `origin/main:server.js:5075`) currently passes `autoIndex: true`, which will automatically create **5 benign non-unique single-field indexes** on Production startup (`notifications`: `examLifecycleStatus_1`, `resultPending_1`, `lifecycleStatus_1`, `isArchived_1`; `otpsessions`: `verifiedTokenHash_1`). See `docs/FINAL_RELEASE_DEPLOYMENT_RUNBOOK.md` for both options (pre-create + optional `MONGOOSE_AUTO_INDEX` env guard vs accepting the 5 non-unique builds after resolving the 2 `code 85` conflicts).
-3. **Desktop Header Alignment Fix (COMPLETED & VERIFIED LIVE):**
-   - Resolved in commit `fbaa292` (`src/styles/index.css` `@media (min-width: 1025px) and (max-width: 1440px)`), deployed and visually verified on Vercel Preview `dpl_4YDPRRs2L142f8DYqVsru8CrKhHP` (`1280×800`: **+79.53px Tamil headroom**, **+215.8px English headroom**, 0 clipping/overlap; `375×812`: 0 horizontal overflow).
-4. **Remaining Actions Gated on Explicit Owner Approval:**
-   - Execute Gate 3 remediation for `akesevai.otpsessions.phone_1` and `akesevai.tokens.utr_1` (NOT executed).
-   - Optional 1-line `MONGOOSE_AUTO_INDEX` guard at `server.js:6504` (if owner wants strictly zero implicit startup index builds).
-   - Merge `integration/staging-reconciliation` → `main` and deploy Production Render + Vercel (NOT executed).
+1. **Verified Official `mongodump 100.20.1` Full 15-Collection Production Backup (COMPLETED):**
+   - Installed official `MongoDB.DatabaseTools 100.20.1` (`mongodump`, `mongorestore`, `bsondump`) and executed strictly read-only (`--readPreference=secondaryPreferred`) into `D:\AK_ESEVAI_BACKUPS\prod_akesevai_mongodump_20261223_081302Z` (NTFS ACLs locked down via `icacls` to `admin`, `SYSTEM`, `Administrators` only; outside all Git repos).
+   - Single archive `akesevai_prod_20261223_081302Z.archive.gz` (`2,866,726` bytes compressed / `4,941,803` bytes uncompressed, magic `6de29981`, SHA-256 `f9e81556159ea7c5d60f23682a4465f49d4797dc03afe5fa00138604d796a7dd`) + per-collection `dump\akesevai\` (`15` `.bson.gz` + `15` `.metadata.json.gz`, **385 / 385 BSON documents** cross-verified by `BSON.deserialize` AND `bsondump 100.20.1`, manifest SHA-256 `9ae08c00344d87ac127658b0fc2ed6c879f92dcd5d173fb8e6418ea4dbc7a534`).
+2. **All-15-Collection Index Diff & Production Startup `autoIndex` Hardening (COMPLETED):**
+   - **35** existing non-`_id_` indexes match identically; **0** orphan/unmodeled collections; **exactly 2 legacy index conflicts (`code 85`)**: `akesevai.otpsessions.phone_1` (`0` docs, `0` duplicates) and `akesevai.tokens.utr_1` (`1` doc, `0` duplicates).
+   - Hardened `server.js` with `resolveMongooseAutoIndex()`: **Production startup now defaults fail-closed to `autoIndex: false`** (exposed in `/api/health` as `database.autoIndexEnabled`), guaranteeing startup CANNOT unexpectedly create, drop, or modify Production indexes before or outside planned migrations (verified by Test 9 in `finalReleaseQa.test.mjs`, **174 / 174** tests passing).
+3. **Read-Only Production Render & Vercel Configuration Review (COMPLETED):**
+   - Audited Render Production (`akesevai`, `srv-da7d3tid0e5s73e6qsvg`, `main`, **Auto-Deploy = On Commit**) and Vercel Production (`akesevai-w9pv`, `main`, `www.akesevai.com`). Identified exact pre-deploy configuration items: add `ALLOWED_ORIGINS=https://www.akesevai.com,https://akesevai.com`, add `APP_ENV=production`, set Health Check Path `/api/health`, verify masked safety flags remain `false`, and remove/disable `ALLOW_TEST_OTP` (already hard-blocked in code in Production).
+4. **Live Official Recruitment Source Data Accuracy Probe — Separate From Fixtures (COMPLETED — READ-ONLY):**
+   - Probed **15 / 15 real official portals** (TNPSC, TNUSRB, TRB, MRB, UPSC, SSC, RRB Chennai, India Post GDS, IBPS, SBI, RBI, Dindigul, Chennai, Coimbatore, Madurai) read-only: **15 / 15 HTTP 200**, **79 live items extracted**, **`0` non-recruitment notices leaked**, **`0` reversed dates**, **`0` expired applications shown as Open**, **`0` invalid/unofficial domains**.
+   - Offline audit of all **216** existing Production `notifications` from backup: `103` published (`0` non-recruitment, `0` reversed dates, `0` expired-active, `0` domain policy violations), `34` pending_review, `46` quarantined, `33` rejected.
+5. **Desktop Header Alignment Fix (COMPLETED & VERIFIED LIVE):**
+   - Resolved in commit `fbaa292` (`src/styles/index.css`), deployed and visually verified on Vercel Preview `dpl_4YDPRRs2L142f8DYqVsru8CrKhHP` (`1280×800`: **+79.53px Tamil headroom**, **+215.8px English headroom**, 0 clipping/overlap; `375×812`: 0 horizontal overflow).
+6. **Remaining Actions Gated on Explicit Owner Approval:**
+   - Update recommended Render Production env vars (`ALLOWED_ORIGINS`, `APP_ENV=production`, confirm masked flags, `/api/health`).
+   - Execute Gate 3 migration strictly for `akesevai.otpsessions.phone_1` and `akesevai.tokens.utr_1` (NOT executed).
+   - Merge `integration/staging-reconciliation` → `main` (which triggers Render + Vercel Production Auto-Deploy) (NOT executed).
