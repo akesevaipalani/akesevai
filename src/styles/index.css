@@ -494,36 +494,36 @@ main#main-content:focus {
   }
   .site-header .header-inner,
   .header-inner {
-    padding: 0 12px !important;
-    gap: 8px !important;
+    padding: 0 8px !important;
+    gap: 6px !important;
     width: 100% !important;
   }
   .brand {
-    gap: 8px !important;
+    gap: 7px !important;
     max-width: none !important;
   }
   .brand-logo-container {
-    padding: 3px 5px !important;
+    padding: 3px 4px !important;
   }
   .brand-logo-img {
-    height: 34px !important;
+    height: 33px !important;
   }
   .brand-name {
-    font-size: 16.5px !important;
+    font-size: 16px !important;
   }
   .brand-tagline {
-    font-size: 9px !important;
+    font-size: 8.5px !important;
   }
   .main-nav {
     flex: 1 1 auto !important;
     min-width: 0 !important;
-    margin: 0 6px !important;
-    gap: 2px !important;
+    margin: 0 3px !important;
+    gap: 1px !important;
     justify-content: center !important;
     overflow: hidden !important;
   }
   .main-nav .nav-links-container {
-    gap: 3px !important;
+    gap: 2px !important;
     min-width: 0 !important;
     max-width: 100% !important;
     overflow-x: auto !important;
@@ -532,29 +532,38 @@ main#main-content:focus {
   .main-nav .nav-links-container::-webkit-scrollbar {
     display: none !important;
   }
-  .main-nav .nav-link-btn,
-  :lang(ta) .main-nav .nav-link-btn,
-  html[lang="ta"] .main-nav .nav-link-btn {
+  .main-nav .nav-link-btn {
     padding: 4px 5px !important;
     font-size: 11px !important;
     letter-spacing: -0.015em !important;
     flex-shrink: 0 !important;
   }
+  :lang(ta) .main-nav .nav-links-container,
+  html[lang="ta"] .main-nav .nav-links-container {
+    gap: 1px !important;
+  }
+  :lang(ta) .main-nav .nav-link-btn,
+  html[lang="ta"] .main-nav .nav-link-btn {
+    padding: 4px 3px !important;
+    font-size: 10.25px !important;
+    letter-spacing: -0.02em !important;
+    flex-shrink: 0 !important;
+  }
   .header-actions-right {
-    gap: 5px !important;
+    gap: 4px !important;
     flex-shrink: 0 !important;
   }
   .header-actions-right .lang-switcher-btn,
   .desktop-header-lang-btn {
-    padding: 5px 8px !important;
+    padding: 4px 7px !important;
     margin-left: 0 !important;
-    font-size: 11px !important;
+    font-size: 10.5px !important;
     white-space: nowrap !important;
   }
   .nav-btn-customer,
   .nav-btn-admin {
-    padding: 5px 8px !important;
-    font-size: 11px !important;
+    padding: 5px 7px !important;
+    font-size: 10.5px !important;
     white-space: nowrap !important;
   }
 }
