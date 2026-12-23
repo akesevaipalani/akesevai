@@ -113,7 +113,7 @@ function createInMemoryModel(initialDocs = [], { uniqueFields = [], yieldOnRead 
   let idSeq = 1;
   let duplicateKeyArmed = Boolean(failFirstUpsertDuplicateKey);
   const rows = initialDocs.map((d) => ({ _id: d._id || `mock_${idSeq++}`, ...structuredClone(d) }));
-  const stats = { writes: 0, deletes: 0, reads: 0 };
+  const stats = { writes: 0, deletes: 0, reads: 0, deleteFilters: [], updateFilters: [] };
 
   const enforceUnique = (candidate, excludeId) => {
     for (const field of uniqueFields) {
@@ -231,6 +231,34 @@ function createInMemoryModel(initialDocs = [], { uniqueFields = [], yieldOnRead 
     return { deletedCount: idx >= 0 ? 1 : 0 };
   };
 
+  ModelCtor.deleteMany = async (filter = {}) => {
+    stats.deleteFilters.push(structuredClone(filter));
+    const before = rows.length;
+    for (let i = rows.length - 1; i >= 0; i -= 1) {
+      if (matchesMongoFilter(rows[i], filter)) rows.splice(i, 1);
+    }
+    const deletedCount = before - rows.length;
+    stats.deletes += deletedCount;
+    return { deletedCount };
+  };
+
+  ModelCtor.updateMany = async (filter = {}, update = {}) => {
+    stats.updateFilters.push(structuredClone(filter));
+    let modifiedCount = 0;
+    for (const row of rows) {
+      if (!matchesMongoFilter(row, filter)) continue;
+      if (update.$pull?.documents) {
+        const target = update.$pull.documents;
+        row.documents = (row.documents || []).filter((doc) => (
+          (target.id && doc.id !== target.id) || (target.url && doc.url !== target.url)
+        ));
+      }
+      modifiedCount += 1;
+    }
+    stats.writes += modifiedCount;
+    return { modifiedCount };
+  };
+
   ModelCtor.create = async (doc) => {
     const candidate = { _id: `mock_${idSeq++}`, ...structuredClone(doc) };
     enforceUnique(candidate, candidate._id);
@@ -242,6 +270,50 @@ function createInMemoryModel(initialDocs = [], { uniqueFields = [], yieldOnRead 
 
   return ModelCtor;
 }
+
+
+// =========================================================================
+// OWNER-SCOPED DOCUMENT DELETE REGRESSION
+// =========================================================================
+
+test('Customer document deletion is scoped to the authenticated owner even when document IDs collide', async () => {
+  const DocumentModelRef = createInMemoryModel([
+    { id: 'DOC-COLLISION-1', url: 'https://files.example/shared', customerPhone: '9000001111' },
+    { id: 'DOC-COLLISION-1', url: 'https://files.example/shared', customerPhone: '9000002222' }
+  ]);
+  const CustomerModel = createInMemoryModel([
+    { phone: '9000001111', documents: [{ id: 'DOC-COLLISION-1', url: 'https://files.example/shared' }] },
+    { phone: '9000002222', documents: [{ id: 'DOC-COLLISION-1', url: 'https://files.example/shared' }] }
+  ]);
+  const handlers = createVaultRouteHandlers({
+    CustomerModel,
+    DocumentModelRef,
+    AdminAuthModel: createInMemoryModel(),
+    adminTokensSet: new Set()
+  });
+  const customerToken = signCustomerToken('9000001111');
+  const response = createMockRes();
+
+  await handlers.deleteDocument({
+    params: { id: 'DOC-COLLISION-1' },
+    headers: { 'x-customer-token': customerToken }
+  }, response.res);
+
+  assert.equal(response.result.statusCode, 200);
+  assert.equal(DocumentModelRef._stats.deleteFilters.length, 1);
+  const documentDeleteFilter = DocumentModelRef._stats.deleteFilters[0];
+  assert.equal(matchesMongoFilter(DocumentModelRef._rows[0] || { customerPhone: '9000002222', id: 'DOC-COLLISION-1' }, documentDeleteFilter), false,
+    'A duplicate document belonging to another customer must not match the delete filter.');
+  assert.equal(matchesMongoFilter({ id: 'DOC-COLLISION-1', customerPhone: '9000001111' }, documentDeleteFilter), true,
+    'The authenticated owner document must match the delete filter.');
+  assert.ok(CustomerModel._stats.updateFilters.length >= 1);
+  for (const filter of CustomerModel._stats.updateFilters) {
+    assert.equal(matchesMongoFilter({ phone: '9000002222' }, filter), false,
+      'Embedded documents belonging to another customer must not be updated.');
+    assert.equal(matchesMongoFilter({ phone: '9000001111' }, filter), true,
+      'Only the authenticated owner customer record may be updated.');
+  }
+});
 
 // =========================================================================
 // 1. FAIL-1 — OTP FALSE SUCCESS & FRONTEND DELIVERY FAILURE HANDLING
