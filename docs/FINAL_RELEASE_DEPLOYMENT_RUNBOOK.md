@@ -30,7 +30,7 @@ npm run build
 node api/_prepare.mjs
 git diff --check
 ```
-All **175 / 175** tests (`145` non-isolated + `30` isolated) must pass with exit code `0`.
+All **176 / 176** tests (latest owner-reported local verification) must pass with exit code `0`. The latest local test report is owner-provided; CI independently confirms the `Notification Lifecycle Tests` workflow passed.
 
 ### Gate 2 — Verified Production MongoDB Backup (`mongodump 100.20.1` — COMPLETED & VERIFIED)
 Read-only Atlas inspection of Production **`Project 0` → `Cluster0`** (`MongoDB 8.0.40`, AWS Mumbai `ap-south-1`) confirmed:
@@ -56,7 +56,7 @@ Read-only Atlas inspection of Production **`Project 0` → `Cluster0`** (`MongoD
   - **Restore Proof:** **15 / 15 collections**, **385 / 385 documents**, **52 / 52 live Production indexes**, **`0` mismatches**.
   - **Migration Proof (`server/db/productionIndexMigration.js`):** Dry-run planned exact 7 actions (2 conflict remediations + 5 explicit non-unique indexes); live run succeeded with **`0` errors**, idempotent on 2nd run (`allSkipped: true`), and proved real MongoDB `8.0.40` constraint enforcement (`otpsessions` duplicate phone → `E11000`; `tokens` duplicate active UTR → `E11000`; multiple `REJECTED`/empty UTRs → allowed).
   - **Rollback Proof (`rollbackIndexMigration`):** Reverted cleanly back to the exact **52-index** pre-migration baseline with all document counts preserved (`otpsessions: 0`, `tokens: 1`, `notifications: 216`). Ephemeral scratch DB was immediately shut down and wiped (`scratchDbWiped: true`).
-- **Mandatory Off-Machine Encrypted Storage Gate (PENDING OWNER ACTION):** No external USB or cloud drive is mounted on this workstation. Before ANY Production DB index change, encrypt `akesevai_prod_20261223_081302Z.archive.gz` with a strong owner-held passphrase (AES-256-GCM) and copy it to encrypted off-machine storage (e.g., private encrypted cloud drive or BitLocker external media), then take one fresh cutover `mongodump` right before running the migration.
+- **Off-Machine Encrypted Storage Gate (OWNER-REPORTED PASS, 2026-12-23):** Owner supplied a verification report that the archive and manifest were encrypted using AES-256-GCM with scrypt-derived key material, uploaded to a private owner-only Google Drive folder, downloaded again, and SHA-256 compared byte-for-byte. No plaintext backup was uploaded. Encrypted archive SHA-256: `3289b5f3a72ed3946d8d7d0e6cff4e7905302b65194c91a8904ac35058c3799b`; encrypted manifest SHA-256: `9af73d8e19ff65fbdf8ed68e8a27ed54023272493f9c5984c6a6ac0dca8d5e1e`. Receipt SHA-256: `7da4641a3065f76b434aa92297d9a80aa65485a361421f09affa207c3c0a356a`. Private folder: `https://drive.google.com/drive/folders/1_3g3EFl8q8Bmk71sxcOl8bIsQW1VIl58`. This is an owner-reported PASS and has not been independently revalidated by this assistant. **Still mandatory:** take a fresh cutover `mongodump` immediately before live index migration, verify its SHA-256, and encrypt/store that fresh backup off-machine before any Production index write.
 
 #### Standard Official `mongodump` Commands (Validated Against `mongodump 100.20.1`)
 Supply the Production URI strictly via a temporary shell variable (`$env:PROD_MONGODB_URI`) — never echo, log, or commit the URI:
@@ -215,7 +215,7 @@ Read-only audit of Render Production (**`akesevai`**, `srv-da7d3tid0e5s73e6qsvg`
 - Vercel Preview (`akesevai-w9pv`): Live on `dpl_4YDPRRs2L142f8DYqVsru8CrKhHP` (`fbaa292`, Branch Alias `https://akesevai-w9pv-git-integration-s-2940d8-akesevaipalanis-projects.vercel.app/`, 0 app JS errors, 0 Production API calls, Tamil `+79.53px` & English `+215.8px` desktop header headroom at `1280×800`, 0 horizontal overflow at `375×812`).
 
 ### Stage B — Production Release (ONLY After Explicit Owner Authorization)
-1. Confirm Gates 1, 2, 3, 4 and Stage A are all **PASS** (take a final fresh backup if Production data changed since `2026-12-23T07:47:44Z`).
+1. Confirm Gates 1, 2, 3, 4 and Stage A are all **PASS**. Gate 2's historical backup and off-machine encryption are complete per owner report; a **new cutover backup remains mandatory immediately before migration**, regardless of whether Production data appears to have changed.
 2. Obtain explicit owner sign-off to execute Gate 3 index remediation (`otpsessions.phone_1` & `tokens.utr_1`) on `akesevai`, and verify indexes READY before deploying code.
 3. Obtain explicit owner sign-off to promote `integration/staging-reconciliation` → `main`.
 4. Review the full diff (`git diff origin/main...integration/staging-reconciliation`) and merge into `main`.
