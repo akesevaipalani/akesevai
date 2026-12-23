@@ -1,8 +1,8 @@
 # AK E-Sevai 2 Web Portal — Final Release Deployment, Backup & Rollback Runbook
 
-**Scope:** Controlled promotion of `integration/staging-reconciliation` (Staging Backend verified on `c6767cb`; Staging Frontend verified on `fbaa292`) to Production (`main`) ONLY after explicit owner authorization.
+**Scope:** Controlled promotion of `integration/staging-reconciliation` (Staging Backend verified on `c6767cb`; Staging Frontend verified on `fbaa292`) to Production (`main`) under the owner's standing project authorization, subject to all release gates below.
 **Last Updated:** 2026-12-23
-**Mandatory Policy:** Do **NOT** deploy to Production, drop/create Production indexes, modify Production data, or merge into `main` without completing every pre-flight gate below and receiving explicit final release authorization.
+**Mandatory Policy:** Do **NOT** deploy to Production or merge into `main` until every applicable pre-flight gate below is verified. The owner has granted standing authorization for routine merge/deployment decisions; this does not waive backup, health, CI, smoke-test, or rollback safeguards.
 
 ---
 
@@ -56,7 +56,15 @@ Read-only Atlas inspection of Production **`Project 0` → `Cluster0`** (`MongoD
   - **Restore Proof:** **15 / 15 collections**, **385 / 385 documents**, **52 / 52 live Production indexes**, **`0` mismatches**.
   - **Migration Proof (`server/db/productionIndexMigration.js`):** Dry-run planned exact 7 actions (2 conflict remediations + 5 explicit non-unique indexes); live run succeeded with **`0` errors**, idempotent on 2nd run (`allSkipped: true`), and proved real MongoDB `8.0.40` constraint enforcement (`otpsessions` duplicate phone → `E11000`; `tokens` duplicate active UTR → `E11000`; multiple `REJECTED`/empty UTRs → allowed).
   - **Rollback Proof (`rollbackIndexMigration`):** Reverted cleanly back to the exact **52-index** pre-migration baseline with all document counts preserved (`otpsessions: 0`, `tokens: 1`, `notifications: 216`). Ephemeral scratch DB was immediately shut down and wiped (`scratchDbWiped: true`).
-- **Off-Machine Encrypted Storage Gate (OWNER-REPORTED PASS, 2026-12-23):** Owner supplied a verification report that the archive and manifest were encrypted using AES-256-GCM with scrypt-derived key material, uploaded to a private owner-only Google Drive folder, downloaded again, and SHA-256 compared byte-for-byte. No plaintext backup was uploaded. Encrypted archive SHA-256: `3289b5f3a72ed3946d8d7d0e6cff4e7905302b65194c91a8904ac35058c3799b`; encrypted manifest SHA-256: `9af73d8e19ff65fbdf8ed68e8a27ed54023272493f9c5984c6a6ac0dca8d5e1e`. Receipt SHA-256: `7da4641a3065f76b434aa92297d9a80aa65485a361421f09affa207c3c0a356a`. Private folder: `https://drive.google.com/drive/folders/1_3g3EFl8q8Bmk71sxcOl8bIsQW1VIl58`. This is an owner-reported PASS and has not been independently revalidated by this assistant. **Still mandatory:** take a fresh cutover `mongodump` immediately before live index migration, verify its SHA-256, and encrypt/store that fresh backup off-machine before any Production index write.
+- **Historical Off-Machine Encrypted Storage Gate (OWNER-REPORTED PASS, 2026-12-23):** Owner supplied a verification report that the archive and manifest were encrypted using AES-256-GCM with scrypt-derived key material, uploaded to a private owner-only Google Drive folder, downloaded again, and SHA-256 compared byte-for-byte. No plaintext backup was uploaded. Encrypted archive SHA-256: `3289b5f3a72ed3946d8d7d0e6cff4e7905302b65194c91a8904ac35058c3799b`; encrypted manifest SHA-256: `9af73d8e19ff65fbdf8ed68e8a27ed54023272493f9c5984c6a6ac0dca8d5e1e`. Receipt SHA-256: `7da4641a3065f76b434aa92297d9a80aa65485a361421f09affa207c3c0a356a`. Private folder: `https://drive.google.com/drive/folders/1_3g3EFl8q8Bmk71sxcOl8bIsQW1VIl58`. This is an owner-reported PASS and has not been independently revalidated by this assistant.
+
+#### Final Cutover Backup & Encrypted Off-Machine Copy (OWNER-REPORTED PASS, 2026-12-23)
+- Plaintext archive (local secured storage only): `D:\\AK_ESEVAI_BACKUPS\\final_cutover\\akesevai_prod_final_cutover_20261223_122443Z.archive.gz`.
+- Plaintext archive SHA-256: `f064710eae1ad030ba54a9fe0e5681faaae32b46773d25559a684dedd53e4aa3` (2,805,494 bytes).
+- Encrypted AES-256-GCM archive: `akesevai_prod_final_cutover_20261223_122443Z.archive.gz.enc`; SHA-256 `c4f946fe91866d5cf5a40aefede51dd140426a935097d4dac878a7f1d3991087` (2,805,562 bytes).
+- Non-secret receipt `final_cutover_encrypted_checksums.sha256.json`; SHA-256 `249e0a89f29574b8e0909aee7d95c0bbcfb4c0ab05dab80a0734602f7ea6e62e`.
+- Owner reports AES-GCM decrypt roundtrip and byte-for-byte verification passed; only encrypted archive + non-secret receipt uploaded to private owner-only Drive, downloaded, and SHA-256/byte equality verified. No plaintext archive or passphrase uploaded. Passphrase remains in the owner's password manager; never put it in this runbook.
+- This fresh cutover archive was used as the migration backup. The migration report records the exact SHA-256 above and confirms the archive hash was rechecked before execution. This is an owner-provided execution report, not independently revalidated by this assistant.
 
 #### Standard Official `mongodump` Commands (Validated Against `mongodump 100.20.1`)
 Supply the Production URI strictly via a temporary shell variable (`$env:PROD_MONGODB_URI`) — never echo, log, or commit the URI:
@@ -76,7 +84,7 @@ New-Item -ItemType Directory -Force -Path $backupDir | Out-Null
 icacls "$backupDir" /inheritance:r /grant:r "$($env:USERNAME):(OI)(CI)F" "SYSTEM:(OI)(CI)F" "Administrators:(OI)(CI)F"
 ```
 
-### Gate 3 — Verified Production Index Audit & Legacy Conflict Remediation (DO NOT EXECUTE WITHOUT APPROVAL)
+### Gate 3 — Verified Production Index Audit & Legacy Conflict Remediation (COMPLETED & VERIFIED — DO NOT RERUN)
 An offline programmatic diff of all **15 Production collections** against all **15 Mongoose schemas** (`server.js` + `server/cleanup/expiredExamCleanupHelper.js`) verified:
 - **35 / 35** existing non-`_id_` indexes match identically.
 - **0** unmodeled Production collections; **0** Production-only orphan indexes.
@@ -177,26 +185,20 @@ node server/db/runProductionIndexMigration.mjs --expected-db=akesevai --rollback
   - `ENABLE_EXPIRED_EXAM_PURGE` (`server.js:1951`): **Fail-closed (dry-run)** unless `ENABLE_EXPIRED_EXAM_PURGE=true`.
   - `recoverStaleIngestionJobs()` (`server.js:6445`): Only resets stale `status: 'running'` jobs whose lease expired (can also be skipped via `DISABLE_STARTUP_JOB_RECOVERY=true`).
 
-### Gate 4 — Verified Production Environment & Deployment Configuration Audit (Read-Only Dashboard Audit Completed)
+### Gate 4 — Verified Production Environment & Deployment Configuration Audit (Read-Only Dashboard Audit Completed; Health Check Still Pending)
 Read-only audit of Render Production (**`akesevai`**, `srv-da7d3tid0e5s73e6qsvg`, `https://akesevai.onrender.com`, Free plan, Oregon, Branch `main`) and Vercel Production (**`akesevai-w9pv`**, Hobby plan, Node `24.x`, Branch `main`, Domains `www.akesevai.com`, `akesevai.com` 308→www, `akesevai-w9pv.vercel.app`) verified:
-- **CRITICAL — Render & Vercel Auto-Deploy on `main`:** Render Production has **`Auto-Deploy = On Commit`** on `main` and Vercel Production tracks `main`. Merging to `main` will immediately trigger BOTH Production deployments — therefore Gate 3 index migration and any Render env-var updates MUST be completed **BEFORE** merging `integration/staging-reconciliation` → `main`.
-- **Render Production Pre-Deploy Config Recommendations (Currently Missing / Masked):**
-  1. **Add `ALLOWED_ORIGINS=https://www.akesevai.com,https://akesevai.com`** (currently missing; when unset, Express falls back to permissive `cors()` instead of HTTP `403 CORS_ORIGIN_NOT_ALLOWED`).
-  2. **Add `APP_ENV=production`** (currently missing; safely deduced from `RENDER=true` + `RENDER_EXTERNAL_HOSTNAME=akesevai.onrender.com`, but explicit `APP_ENV=production` is recommended).
-  3. **Verify masked safety flags remain `false`:** `AUTO_PUBLISH_ENABLED=false`, `AUTO_PUBLISH_RESULTS=false`, `ENABLE_IN_PROCESS_SCHEDULER=false`, `ENABLE_PROD_CLEANUP_SCHEDULER=false`, `ENABLE_EXPIRED_EXAM_PURGE=false`.
-  4. **Remove or confirm `ALLOW_TEST_OTP=false`** (key is present on Render Production; code already hard-blocks test OTP whenever `NODE_ENV === 'production'` or `APP_ENV === 'production'`, but removing the key is cleaner).
-  5. **Set Health Check Path to `/api/health`** (currently empty on Render Production).
-  6. **`ADMIN_PASSWORD` missing is SAFE** (existing PBKDF2 admin doc already exists in `akesevai.adminauths`). **`MONGOOSE_AUTO_INDEX` missing is SAFE** (defaults fail-closed to `autoIndex: false` in Production).
+- **CRITICAL — Render & Vercel Auto-Deploy on `main`:** Render Production has **`Auto-Deploy = On Commit`** on `main` and Vercel Production tracks `main`. Merging to `main` will immediately trigger BOTH Production deployments. The Production index migration is already complete; do not repeat it.
+- **Render Production Environment Variables — configured and read back (no deployment triggered):** `ALLOWED_ORIGINS=https://www.akesevai.com,https://akesevai.com`, `APP_ENV=production`, `AUTO_PUBLISH_ENABLED=false`, `AUTO_PUBLISH_RESULTS=false`, `ENABLE_IN_PROCESS_SCHEDULER=false`, `ENABLE_PROD_CLEANUP_SCHEDULER=false`, `ENABLE_EXPIRED_EXAM_PURGE=false`, `ALLOW_TEST_OTP=false`. Existing variables were preserved; `MONGOOSE_AUTO_INDEX` remains unset and safely defaults to `false` in Production.
+- **Remaining Render configuration blocker:** Health Check Path is still empty. Set it to `/api/health` in the Render service Dashboard. The `/api/health` route exists in the current PR source, but no successful live GET or Render health-check probe has yet been verified.
 - **Vercel Production (`akesevai-w9pv`) Verified Clean:**
   - `vercel.json` overrides Build Command (`npm run build && node api/_prepare.mjs`), Output Directory (`dist`), security headers, SSR (`api/ssr-seo.js`), and `/api/*` rewrites for `www.akesevai.com` and `akesevai.com` → `https://akesevai.onrender.com/api/*`.
   - `VITE_API_URL` and `VITE_APP_ENV` are scoped strictly to `Preview` (absent in Production): on `www.akesevai.com` / `akesevai.com`, `mongoService.js` cleanly resolves to same-origin `/api` proxied via `vercel.json` (zero CORS issues), while `.vercel.app` aliases remain isolated.
-
 | Variable | Render Staging | Render Production | Notes |
 |---|---|---|---|
 | `NODE_ENV` | `production` | `production` (Present) | Standard Express runtime |
-| `APP_ENV` | `staging` | `production` *(Add explicitly)* | Verified by `databaseIsolation.js` |
+| `APP_ENV` | `staging` | `production` (configured/read back) | Verified by `databaseIsolation.js` |
 | `MONGODB_URI` | Staging URI (`.../akesevai_staging`) | Prod URI (`.../akesevai`, Present) | Fail-closed isolation check on boot |
-| `ALLOWED_ORIGINS` | Staging Vercel Preview URL | `https://www.akesevai.com,https://akesevai.com` *(Add explicitly)* | Enables strict HTTP `403` CORS enforcement |
+| `ALLOWED_ORIGINS` | Staging Vercel Preview URL | `https://www.akesevai.com,https://akesevai.com` (configured/read back) | Enables strict HTTP `403` CORS enforcement |
 | `CUSTOMER_AUTH_SECRET` | Strong 32+ byte secret | Present (Masked) | Required in prod |
 | `DOCUMENT_ENCRYPTION_SECRET` | Strong 32+ byte secret | Present (Masked) | AES-256-GCM vault key |
 | `MONGOOSE_AUTO_INDEX` | *(unset → `true`)* | *(unset → `false`, fail-closed)* | Prevents unexpected Production index builds on boot |
@@ -216,18 +218,18 @@ Read-only audit of Render Production (**`akesevai`**, `srv-da7d3tid0e5s73e6qsvg`
 - Render Staging (`akesevai-staging-api`, `srv-dbrbv3gae00c73f7elog`): Live on `dep-dcki7340916s73e0rbtg` (`c6767cb`, Auto-Deploy OFF, `akesevai_staging` isolated, **0 `[MongoDB Index Error]` lines**, 18/18 API/security probes verified).
 - Vercel Preview (`akesevai-w9pv`): Live on `dpl_4YDPRRs2L142f8DYqVsru8CrKhHP` (`fbaa292`, Branch Alias `https://akesevai-w9pv-git-integration-s-2940d8-akesevaipalanis-projects.vercel.app/`, 0 app JS errors, 0 Production API calls, Tamil `+79.53px` & English `+215.8px` desktop header headroom at `1280×800`, 0 horizontal overflow at `375×812`).
 
-### Stage B — Production Release (ONLY After Explicit Owner Authorization)
-1. Confirm Gates 1, 2, 3, 4 and Stage A are all **PASS**. Gate 2's historical backup and off-machine encryption are complete per owner report; a **new cutover backup remains mandatory immediately before migration**, regardless of whether Production data appears to have changed.
-2. Obtain explicit owner sign-off to execute Gate 3 index remediation (`otpsessions.phone_1` & `tokens.utr_1`) on `akesevai`, and verify indexes READY before deploying code.
-3. Obtain explicit owner sign-off to promote `integration/staging-reconciliation` → `main`.
-4. Review the full diff (`git diff origin/main...integration/staging-reconciliation`) and merge into `main`.
-5. Deploy Render Production (`akesevai.onrender.com`) and Vercel Production (`www.akesevai.com`).
-6. Immediately run read-only smoke checks against Production (`https://akesevai.onrender.com/api/health`, `/api/settings/live-queue`, `/api/notifications`, `https://www.akesevai.com/sitemap.xml`, desktop/mobile UI verification).
-7. Inspect Render startup logs for:
+### Stage B — Controlled Production Release (Standing Owner Authorization; All Gates Required)
+1. Gate 1: local test/build evidence is owner-reported (176/176 tests); the current PR-head Notification Lifecycle Tests push run #44 and PR run #45 both completed successfully. Vercel and Netlify deploy-preview status checks are also Success.
+2. Gate 2: the fresh cutover archive and encrypted off-machine copy are recorded above as owner-reported PASS. The archive SHA-256 was checked by the migration CLI immediately before execution.
+3. Gate 3: Production index migration is already complete per owner report: 7/7 target indexes READY; schema parity 42/42 across 15 collections; reported document counts unchanged at 384 total; protected indexes unchanged; follow-up dry-run idempotent. Do NOT rerun migration or rollback during normal release.
+4. Gate 4: Render environment variables are configured and read back. **Health Check Path `/api/health` remains the outstanding manual Dashboard setting**; successful live health GET and post-deployment read-only smoke tests are still required.
+5. Review current PR head, full diff, current CI/status checks, and rollback readiness immediately before promotion. PR #8 must remain Draft/unmerged while Health Check and live verification are incomplete.
+6. After all blockers are closed, promote `integration/staging-reconciliation` → `main` under the owner's standing authorization. Merge triggers Render and Vercel Production auto-deploy; do not separately trigger a duplicate deployment.
+7. Immediately run read-only smoke checks against Production (`https://akesevai.onrender.com/api/health`, `/api/settings/live-queue`, `/api/notifications`, `https://www.akesevai.com/sitemap.xml`, desktop/mobile UI verification).
+8. Inspect Render startup logs for:
    - `[Database Isolation Verified]: Target Database = akesevai`
    - Zero `[MongoDB Index Error]` lines.
    - Zero `Unhandled Server Error` spikes.
-
 ---
 
 ## 4. Exact Rollback & Restore Instructions
@@ -260,7 +262,7 @@ git push origin main
     ```
 
 ### 4. Full Database Restore Procedure (Disaster Recovery ONLY — Requires Explicit Owner Approval)
-**CRITICAL RULE:** Always test-restore into a scratch/recovery database (e.g. `akesevai_recovery_test`) FIRST and verify document counts (`385` total across `15` collections) BEFORE ever touching Production `akesevai`. Stop/pause Production Render traffic during any Production restore to avoid split-brain writes.
+**CRITICAL RULE:** Always test-restore into a scratch/recovery database (e.g. `akesevai_recovery_test`) FIRST and verify document counts against the specific backup's manifest before ever touching Production `akesevai`. The historical archive described above contains 385 documents; the later index-migration report recorded 384 documents at its checkpoint. Do not assume those counts are interchangeable. Stop/pause Production Render traffic during any Production restore to avoid split-brain writes.
 
 #### Method A — Official `mongorestore 100.20.1` (Validated Flags Against Installed Binary)
 All flags (`--uri`, `--gzip`, `--archive`, `--dir`, `--nsFrom`, `--nsTo`, `--nsInclude`, `--drop`, `--dryRun`) were validated directly against `C:\Program Files\MongoDB\Tools\100\bin\mongorestore.exe` (`100.20.1`):
@@ -278,7 +280,7 @@ $archive   = "$backupDir\akesevai_prod_20261223_081302Z.archive.gz"
 # Step 2: Dry-run restore validation into an isolated recovery DB FIRST (zero Production impact)
 & "$toolsBin\mongorestore.exe" --uri="$env:RECOVERY_MONGODB_URI" --gzip --archive="$archive" --nsFrom="akesevai.*" --nsTo="akesevai_recovery_test.*" --dryRun
 
-# Step 3: Real test-restore into isolated scratch DB and verify 15 collections / 385 docs
+# Step 3: Real test-restore into isolated scratch DB and verify 15 collections / 385 docs (historical archive manifest)
 & "$toolsBin\mongorestore.exe" --uri="$env:RECOVERY_MONGODB_URI" --gzip --archive="$archive" --nsFrom="akesevai.*" --nsTo="akesevai_recovery_test.*" --drop
 
 # Step 4 (ONLY IF Production restore is explicitly approved during a maintenance window with Render paused):
