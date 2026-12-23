@@ -429,6 +429,11 @@ export async function rollbackIndexMigration(
     );
   }
 
+  const pre = await runPreMigrationChecks(db, { expectedDbName });
+  if (!pre.ok) {
+    throw new Error(`ROLLBACK_BLOCKED: Preconditions failed: ${pre.blockers.join(', ')}`);
+  }
+
   const actions = [];
 
   for (const spec of CONFLICT_INDEX_MIGRATIONS) {
@@ -488,11 +493,47 @@ export async function rollbackIndexMigration(
   }
 
   const post = await runPreMigrationChecks(db, { expectedDbName });
+  const verificationErrors = [];
+
+  if (!post.ok) {
+    verificationErrors.push(...post.blockers.map((item) => `POST_ROLLBACK_BLOCKER:${item}`));
+  }
+
+  for (const spec of CONFLICT_INDEX_MIGRATIONS) {
+    const list = post.currentIndexes[spec.collection] || [];
+    const found = list.find((ix) => ix.name === spec.name);
+    if (!indexMatchesSpec(found, spec.key, spec.rollbackOptions)) {
+      verificationErrors.push(`POST_ROLLBACK_VERIFY_FAILED:${spec.collection}.${spec.name}`);
+    }
+    for (const protectedName of spec.protectedIndexes) {
+      if (!list.some((ix) => ix.name === protectedName)) {
+        verificationErrors.push(`PROTECTED_INDEX_MISSING:${spec.collection}.${protectedName}`);
+      }
+    }
+  }
+
+  if (removeNewIndexes) {
+    for (const spec of EXPLICIT_NON_UNIQUE_INDEXES) {
+      const list = post.currentIndexes[spec.collection] || [];
+      if (list.some((ix) => ix.name === spec.name)) {
+        verificationErrors.push(`ROLLBACK_NEW_INDEX_STILL_PRESENT:${spec.collection}.${spec.name}`);
+      }
+    }
+  }
+
+  for (const colName of ['otpsessions', 'tokens', 'notifications']) {
+    if (pre.counts[colName] !== post.counts[colName]) {
+      verificationErrors.push(`DOC_COUNT_CHANGED:${colName}:${pre.counts[colName]}->${post.counts[colName]}`);
+    }
+  }
+
   return {
-    ok: true,
+    ok: verificationErrors.length === 0,
     dryRun,
     database: db.databaseName,
     actions,
+    verificationErrors,
+    preCounts: pre.counts,
     postCounts: post.counts,
     postIndexes: post.currentIndexes
   };
