@@ -1,7 +1,7 @@
 # AK E-Sevai 2 Web Portal — Final Release Deployment, Backup & Rollback Runbook
 
-**Scope:** Controlled promotion of `integration/staging-reconciliation` to Staging and (after explicit owner authorization) to Production (`main`).  
-**Last Updated:** 2026-12-21  
+**Scope:** Controlled promotion of `integration/staging-reconciliation` to Staging (Verified on `c6767cb`) and (after explicit owner authorization) to Production (`main`).
+**Last Updated:** 2026-12-23
 **Mandatory Policy:** Do **NOT** deploy to Production or merge to `main` without completing every pre-flight gate below and receiving explicit final release authorization.
 
 ---
@@ -30,26 +30,43 @@ npm run build
 node api/_prepare.mjs
 git diff --check
 ```
-All **166 / 166** tests must pass with exit code `0`.
+All **173 / 173** tests must pass with exit code `0`.
 
-### Gate 2 — Verified MongoDB Atlas Backup (MANDATORY Before Any Production Change)
-Before running any index check/migration or Production deploy:
-1. Open MongoDB Atlas → **Production Project / Cluster** (`akesevai` database).
-2. Confirm automated snapshot or trigger an **On-Demand Backup Snapshot** (or run read-only `mongodump --db=akesevai --archive=akesevai_pre_release_YYYYMMDD.gz --gzip` to secure local encrypted storage).
-3. Record the Snapshot ID / backup timestamp and verify non-zero collection sizes (`customers`, `applications`, `documents`, `tokens`, `notifications`, `advertisements`, `centersettings`, `adminauths`).
-4. **Never** delete or drop customer, application, document, token, or payment collections.
+### Gate 2 — Verified Production MongoDB Backup Procedure (M0 Free Tier — MANDATORY)
+Read-only Atlas inspection of Production **`Project 0` → `Cluster0`** (`MongoDB 8.0.40`, AWS Mumbai `ap-south-1`) confirmed:
+- **Cluster Tier:** `M0 Free Tier` (`512 MB` quota; `akesevai` DB = `4.93 MB` data / `6.82 MB` storage across `15` collections).
+- **Atlas Cloud Backup Status:** **`BACKUP: INACTIVE`** (`0` Atlas snapshots; automated Cloud Backup and On-Demand Snapshots are unavailable on M0 Free Tier without upgrading or purchasing Atlas Daily Backups).
 
-### Gate 3 — Production `akesevai.otpsessions.phone_1` Index Prerequisite (MANDATORY)
-`server.js` defines `otpSchema.phone` with `{ unique: true, index: true }`. While Staging (`akesevai_staging`) already has `{ phone: 1 }, unique: true` verified (STEP 2.174D), **Production (`akesevai`) must be inspected read-only first**:
-1. In Atlas Data Explorer (`akesevai` → `otpsessions` → **Indexes** & **Documents**):
-   - Check `countDocuments()` and verify zero duplicate `phone` values exist.
-   - Inspect `phone_1`: confirm whether `unique: true` is already set.
-   - Inspect `expiresAt_1`: confirm TTL `expireAfterSeconds: 0`.
-2. If `phone_1` is currently non-unique:
-   - Wait until `otpsessions` has 0 duplicate active records (expired records auto-purge via TTL `expireAfterSeconds: 0`; never manually wipe active user data without approval).
-   - Drop ONLY non-unique `phone_1` and immediately recreate `{ phone: 1 }` with `unique: true`, name `phone_1` (TTL/Partial/Sparse/Wildcard unchecked).
-   - Verify all 3 indexes are READY: `_id_` (UNIQUE), `expiresAt_1` (TTL `expireAfterSeconds: 0`), `phone_1` (UNIQUE).
-3. Note: Startup `.on('index', ...)` listeners in `server.js` will loudly log any `IndexOptionsConflict` (85) or `DuplicateKey` (11000) if this prerequisite is skipped.
+**Verified Free-Tier Backup Procedure (Execute BEFORE Any Production Index Change or Deploy):**
+1. Install official MongoDB Database Tools (`mongodump` / `mongorestore`) on a trusted operator workstation (never commit credentials or backups into Git).
+2. Run a strictly read-only compressed archive dump of `akesevai` (supplying the Production URI via a temporary shell variable — never log or echo the URI):
+   ```powershell
+   $ts = Get-Date -Format "yyyyMMdd_HHmmss"
+   $backupDir = "D:\AK_ESEVAI_BACKUPS\prod_$ts"
+   New-Item -ItemType Directory -Force -Path $backupDir | Out-Null
+   mongodump --uri="$env:PROD_MONGODB_URI" --db=akesevai --archive="$backupDir\akesevai_prod_$ts.archive.gz" --gzip
+   ```
+3. Verify archive integrity immediately using a dry-run listing (`mongorestore --gzip --archive="$backupDir\akesevai_prod_$ts.archive.gz" --dryRun` or inspecting archive size > `1 MB`) and confirm all **15 collections** were captured:
+   `adminauths` (1), `advertisements` (1), `applications` (5), `centersettings` (1), `cleanup_schedule_state` (1), `customers` (15), `deletedcustomers` (2), `documents` (8), `ingestion_jobs` (79), `ingestion_locks` (1), `ingestion_run_logs` (34), `ingestion_source_health` (20), `notifications` (216), `otpsessions` (0), `tokens` (1).
+4. Store the archive in encrypted offline / private cloud backup storage (optionally also consider enabling Atlas Daily Backups or upgrading to M10+ for point-in-time recovery).
+5. **Never** delete or drop customer, application, document, token, or payment collections.
+
+### Gate 3 — Verified Production Index Prerequisites (`otpsessions.phone_1` & `tokens.utr_1` — MANDATORY)
+Read-only inspection of Production **`akesevai`** confirmed **TWO** legacy non-unique indexes that will trigger MongoDB **`IndexOptionsConflict` (code 85)** on startup unless reconciled with separate owner approval AFTER Gate 2 backup:
+
+1. **`akesevai.otpsessions.phone_1`** (Verified: `0` documents, `0` duplicates, `0` invalid phones):
+   - Current indexes: `_id_` (UNIQUE), `phone_1` (**NON-UNIQUE `unique: false`**), `expiresAt_1` (TTL `expireAfterSeconds: 0`).
+   - Required remediation (via Atlas Data Explorer UI during maintenance window, identical to Staging STEP 2.174D):
+     1) Refresh `akesevai.otpsessions` and reconfirm `0` documents (or `0` duplicate phones).
+     2) Drop ONLY non-unique `phone_1`.
+     3) Immediately create `{ phone: 1 }` with `unique: true`, name `phone_1` (TTL/Partial/Sparse/Wildcard unchecked).
+     4) Verify READY indexes: `_id_` (UNIQUE), `expiresAt_1` (TTL `expireAfterSeconds: 0`), `phone_1` (UNIQUE).
+2. **`akesevai.tokens.utr_1`** (Verified: `1` document):
+   - Current indexes: `_id_` (UNIQUE), `id_1` (UNIQUE), `utr_1` (**plain NON-UNIQUE, NON-SPARSE, NON-PARTIAL**).
+   - Required remediation (AFTER Gate 2 backup):
+     1) Drop ONLY legacy plain `utr_1` on `akesevai.tokens` (never touch `_id_`, `id_1`, or token documents).
+     2) On Production deploy startup, Mongoose (`autoIndex: true`) automatically builds `{ utr: 1 }` with `unique: true` and `partialFilterExpression: { utr: { $gt: '' }, paymentStatus: { $in: ['PENDING_VERIFICATION', 'VERIFIED'] } }`.
+     3) Confirm Render Production startup logs report **ZERO** `[MongoDB Index Error]` lines (same verification passed on Staging deploy `dep-dcki7340916s73e0rbtg`).
 
 ### Gate 4 — Environment Variable & Safety Flag Verification
 Confirm the following variables on Render & Vercel before deploying (never commit secrets to Git):

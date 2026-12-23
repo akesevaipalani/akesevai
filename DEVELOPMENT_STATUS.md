@@ -1,11 +1,11 @@
 # AK E-Sevai 2 Web Portal — Development & Final Release Status
 
-- **Last Updated:** 2026-12-21
+- **Last Updated:** 2026-12-23
 - **Target Integration Worktree:** `D:/AkeSevai-integration-staging`
 - **Integration Branch:** `integration/staging-reconciliation`
-- **Baseline Commit Before Final Release Pass:** `56bfc2c36d4c508414360cafdeb51fae04240c35` (reconciled cleanly atop all 40 prior Staging commits from `9474bc1..56bfc2c`)
+- **Deployed & Verified Staging Commit:** `c6767cbbe95b5efd540d34e4dd6a7e92e9d83438` (`c6767cb`)
 - **Production Branch (`origin/main`):** Untouched (`66ee774179e390c7689d816d1eced74421281a1c`)
-- **Release Readiness Status:** **READY FOR STAGING DEPLOYMENT & PRODUCTION PRE-FLIGHT** (Production release gated on explicit user authorization and Production `akesevai.otpsessions.phone_1` read-only inspection)
+- **Release Readiness Status:** **STAGING VERIFIED — READY FOR AUTHORIZED PRODUCTION PRE-FLIGHT** (Production release gated on verified M0 `mongodump` backup, authorized Production `otpsessions.phone_1` & `tokens.utr_1` index remediation, and explicit Production release authorization)
 
 ---
 
@@ -62,14 +62,27 @@
 | Check | Command | Result |
 |---|---|---|
 | Backend Syntax Check | `node --check server.js` | **PASS** (Exit 0) |
-| Non-Isolated Test Suites (14 files) | `node --test <14 suites>` | **PASS** — **142 / 142** passed (0 failed, 0 skipped) |
+| Non-Isolated Test Suites (14 files) | `node --test <14 suites>` | **PASS** — **143 / 143** passed (0 failed, 0 skipped) |
 | Isolated Ingestion Suite | `node --test --test-isolation=none server/ingestion/autoNotificationUpdate.test.mjs` | **PASS** — **30 / 30** passed (0 failed, 0 skipped) |
-| **Total Automated Tests** | **15 test files** | **PASS** — **172 / 172 passed (100%)** |
-| Production Frontend Build | `npm run build` | **PASS** (`dist/assets/index-*.js` = `411.19 kB`, built in `1.77s`) |
+| **Total Automated Tests** | **15 test files** | **PASS** — **173 / 173 passed (100%)** |
+| Production Frontend Build | `npm run build` | **PASS** (`dist/assets/index-*.js` = `411.19 kB` prod build) |
 | Vercel SSR Template Prep | `node api/_prepare.mjs` | **PASS** (`api/_template/index.html` + `templateFallback.js` generated) |
 | Sitemap & SEO Parity | `public/sitemap.xml` vs `seoRoutesConfig.js` | **PASS** (**78 / 78** canonical URLs, 0 missing, 0 extra) |
-| Secret & Payment String Scan | Regex scan across `src/`, `server/`, `api/`, `server.js`, `dist/` | **PASS** (0 UPI deep links, 0 real merchant UPI/phones, 0 hardcoded secrets; only non-payment Admin-verified Token Slip QR present) |
+| Secret & Payment String Scan | Regex scan across `src/`, `server/`, `api/`, `server.js`, `dist/` | **PASS** (0 UPI deep links, 0 real merchant UPI/phones, 0 hardcoded secrets) |
 | Git Whitespace / Diff Check | `git diff --check` | **PASS** (Exit 0) |
+
+### Phase C — Live Staging Deployment, Remediation & Smoke QA (`c6767cb`)
+- **Render Staging (`akesevai-staging-api` / `srv-dbrbv3gae00c73f7elog`):**
+  - Initial deploy `dep-dcke37gm7kps73d0g9n0` (`1c2c467`) surfaced two live runtime bugs via our new index error listener and smoke suite:
+    1. `Token.utr_1` MongoDB `code=67` (`cannot mix "partialFilterExpression" and "sparse" options`, plus unsupported `$ne` inside partial indexes). Fixed in `c6767cb` using `{ unique: true, partialFilterExpression: { utr: { $gt: '' }, paymentStatus: { $in: ['PENDING_VERIFICATION', 'VERIFIED'] } } }`.
+    2. `matchesAllowedCorsOrigin` off-by-one wildcard protocol bug (`e31ece9`) and missing project-scoped suffix matching. Fixed in `c6767cb` with unit tests (`finalReleaseQa.test.mjs` Test 8).
+  - Re-deploy `dep-dcki7340916s73e0rbtg` (`c6767cb`, Auto-Deploy confirmed **OFF**, duration `46.5s`): **Live**, `[Database Isolation Verified]: Target Database = akesevai_staging`, **0 `[MongoDB Index Error]` lines**.
+- **Vercel Preview (`akesevai-w9pv`):**
+  - Deployment `dpl_3ZnkhcQ2NC34ezqqedb2wcYaAxWR` (`c6767cb`): **Ready** (`9s`), Branch Alias `https://akesevai-w9pv-git-integration-s-2940d8-akesevaipalanis-projects.vercel.app/`.
+- **Live Staging Smoke QA Results (`c6767cb`):**
+  - **API Probes (18 checks):** `/api/health` (`200`, `commitSha: "c6767cb"`, `akesevai_staging` isolated), Branch Preview CORS (`200`), Disallowed Origin CORS (`403`), `/api/settings/live-queue` (`200`, Option A `paymentEnabled: false`, 0 UPI leakage), `/api/notifications` + NoSQL operator probe + `upcoming_applications` (`200`, 0 non-published leak), `pending_approval` (`403`), `/api/otp/send` & `/resend` (`503 SMS_GATEWAY_NOT_CONFIGURED`), `/api/tokens/webhook/payment-success` & `/request` (`503`), `/api/tokens/check-utr` (`401`), anon `POST /api/applications` (`401`), anon `POST /api/advertisements` (`403`), malformed JSON (`400`).
+  - **Frontend Desktop (1280×800) & Mobile (375×812) QA:** Home, EN↔TA language toggle, `/services` (98 services, clean English banners), `/notifications` (12 categories + 9 status pills incl. `Upcoming Applications`, 0 horizontal overflow at 375px), `/token-generator` (Staging warning + disabled submit, 0 UPI/QR), `/customer` & `/admin` (validation + 401 on invalid password), `/photo-tools` (32 tools), `/status-track`, `/sitemap.xml` (78 URLs), mobile drawer `aria-expanded` + `Escape` close — **ALL PASS**, 0 app JS errors, 0 Production API calls.
+  - *Optional Render Staging env improvement (not changed without approval):* Adding `ALLOWED_ORIGIN_SUFFIXES=-akesevaipalanis-projects.vercel.app` on Render Staging will also permit commit-specific Vercel Preview URLs alongside the already-working Branch Alias URL.
 
 ---
 
@@ -83,14 +96,18 @@
 
 ---
 
-## 4. Remaining Pre-Production Prerequisites (Blockers Before Production Go-Live)
+## 4. Verified Pre-Production Prerequisites (Read-Only Atlas Inspection Completed)
 
-1. **Production MongoDB `akesevai.otpsessions.phone_1` Index Inspection (MANDATORY):**
-   - `server.js` declares `otpSchema.phone` with `{ unique: true, index: true }`.
-   - Staging (`akesevai_staging`) was already inspected and remediated in STEP 2.174D.
-   - **Production (`akesevai`) has NOT yet been inspected** for an existing non-unique `phone_1` index (`IndexOptionsConflict`, code 85) or duplicate phone documents (`DuplicateKey`, code 11000).
-   - Must complete a separately authorized read-only Atlas inspection (and backup + controlled index remediation if non-unique) BEFORE deploying to Production.
-2. **Staging Deployment & Live Smoke Verification:**
-   - Push `integration/staging-reconciliation` and deploy Render Staging (`akesevai-staging-api-jqp2`) + Vercel Preview once authorized, then run live smoke QA.
-3. **Explicit Final Production Release Authorization:**
-   - Merge into `main`, take verified MongoDB Atlas backup snapshot, and deploy to Production ONLY after explicit owner approval (see [`docs/FINAL_RELEASE_DEPLOYMENT_RUNBOOK.md`](docs/FINAL_RELEASE_DEPLOYMENT_RUNBOOK.md)).
+Read-only inspection of Production MongoDB Atlas (`Project 0` → `Cluster0`, **M0 Free Tier**, MongoDB `8.0.40`, AWS Mumbai `ap-south-1`, `akesevai` DB: 15 collections, `4.93 MB` data / `6.82 MB` storage, ZERO writes/mutations) confirmed three mandatory gates before Production go-live:
+
+1. **Verified M0 Free-Tier Backup (MANDATORY):**
+   - `Cluster0` is on **Atlas Free Tier (M0)** with **`BACKUP: INACTIVE`** (`0` Atlas Cloud Backup snapshots).
+   - Before any Production index migration or deployment, run a read-only `mongodump --db=akesevai --archive=... --gzip` local encrypted backup (see `docs/FINAL_RELEASE_DEPLOYMENT_RUNBOOK.md`) or enable paid Atlas Daily Backups / M10+ snapshots.
+2. **Production `akesevai.otpsessions.phone_1` Index Migration (MongoDB Code 85 Blocker):**
+   - Verified: **0 documents** (`0` duplicates, `0` invalid phones), 3 indexes: `_id_` (UNIQUE), `phone_1` (**NON-UNIQUE `unique: false`**), `expiresAt_1` (TTL `expireAfterSeconds: 0`).
+   - Requires separately approved drop of legacy non-unique `phone_1` + creation of `{ phone: 1 }, unique: true` (identical to Staging STEP 2.174D) before Production deploy.
+3. **Production `akesevai.tokens.utr_1` Index Migration (MongoDB Code 85 Blocker):**
+   - Verified: **1 document**, 3 indexes: `_id_` (UNIQUE), `id_1` (UNIQUE), `utr_1` (**plain NON-UNIQUE, NON-SPARSE, NON-PARTIAL**).
+   - Deploying `c6767cb`'s unique partial `utr_1` index will trigger `IndexOptionsConflict` (code 85) unless the legacy plain `utr_1` index is dropped during the authorized pre-deploy migration window (after backup).
+4. **Explicit Final Production Release Authorization:**
+   - Merge `integration/staging-reconciliation` → `main` and deploy Production ONLY after Gates 1–3 complete and explicit owner approval is granted.
