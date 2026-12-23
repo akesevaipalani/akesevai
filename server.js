@@ -4593,9 +4593,22 @@ function createVaultRouteHandlers(deps = {}) {
           });
         }
 
-        await DocumentModelRef.deleteMany({ $or: [{ id: docId }, { url: docId }] });
-        await CustomerModel.updateMany({}, { $pull: { documents: { id: docId } } });
-        await CustomerModel.updateMany({}, { $pull: { documents: { url: docId } } });
+        // Customer deletes are owner-scoped at the database operation itself.
+        // Re-check ownership in the delete filter to avoid cross-customer ID/URL collisions.
+        const documentMatch = { $or: [{ id: docId }, { url: docId }] };
+        const deleteFilter = auth.isAdmin
+          ? documentMatch
+          : {
+              $and: [
+                documentMatch,
+                buildPhoneFilter(docOwnerPhone)
+              ]
+            };
+        await DocumentModelRef.deleteMany(deleteFilter);
+
+        const customerFilter = auth.isAdmin ? {} : buildPhoneFilter(docOwnerPhone);
+        await CustomerModel.updateMany(customerFilter, { $pull: { documents: { id: docId } } });
+        await CustomerModel.updateMany(customerFilter, { $pull: { documents: { url: docId } } });
 
         console.log(`📋 [AUDIT] Document permanently deleted: ${docId} (Owner: +91 ${maskPhoneForLog(docOwnerPhone)})`);
         return res.json({ success: true, message: `Document ${docId} permanently deleted.` });
@@ -6061,7 +6074,16 @@ app.delete('/api/tokens/:id', async (req, res) => {
         return res.status(403).json({ success: false, error: 'FORBIDDEN' });
       }
     }
-    await Token.deleteMany({ $or: [{ id: targetId }, { tokenNo: targetId }] });
+    const tokenMatch = { $or: [{ id: targetId }, { tokenNo: targetId }] };
+    const tokenDeleteFilter = auth.isAdmin
+      ? tokenMatch
+      : {
+          $and: [
+            tokenMatch,
+            buildPhoneFilter(tokenPhone)
+          ]
+        };
+    await Token.deleteMany(tokenDeleteFilter);
     res.json({ success: true });
   } catch (err) {
     res.status(500).json({ error: 'Failed to delete token.' });
