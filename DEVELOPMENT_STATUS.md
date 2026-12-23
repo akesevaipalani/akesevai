@@ -3,9 +3,9 @@
 - **Last Updated:** 2026-12-23
 - **Target Integration Worktree:** `D:/AkeSevai-integration-staging`
 - **Integration Branch:** `integration/staging-reconciliation`
-- **Deployed & Verified Staging Commit:** `c6767cbbe95b5efd540d34e4dd6a7e92e9d83438` (`c6767cb`)
+- **Deployed & Verified Staging Commits:** Backend `c6767cb` (`dep-dcki7340916s73e0rbtg`) • Frontend `fbaa292` (`dpl_4YDPRRs2L142f8DYqVsru8CrKhHP`)
 - **Production Branch (`origin/main`):** Untouched (`66ee774179e390c7689d816d1eced74421281a1c`)
-- **Release Readiness Status:** **STAGING VERIFIED — READY FOR AUTHORIZED PRODUCTION PRE-FLIGHT** (Production release gated on verified M0 `mongodump` backup, authorized Production `otpsessions.phone_1` & `tokens.utr_1` index remediation, and explicit Production release authorization)
+- **Release Readiness Status:** **PRE-FLIGHT COMPLETE — AWAITING EXPLICIT OWNER AUTHORIZATION** (Full 15-collection Production backup verified on disk; desktop header fix verified live in `fbaa292`; Production index remediation & `main` merge/deploy gated on explicit approval)
 
 ---
 
@@ -96,18 +96,22 @@
 
 ---
 
-## 4. Verified Pre-Production Prerequisites (Read-Only Atlas Inspection Completed)
+## 4. Production Pre-Flight Audit & Verified Backup (2026-12-23 — ZERO Production Mutations)
 
-Read-only inspection of Production MongoDB Atlas (`Project 0` → `Cluster0`, **M0 Free Tier**, MongoDB `8.0.40`, AWS Mumbai `ap-south-1`, `akesevai` DB: 15 collections, `4.93 MB` data / `6.82 MB` storage, ZERO writes/mutations) confirmed three mandatory gates before Production go-live:
+Read-only inspection and read-only backup of Production MongoDB Atlas (`Project 0` → `Cluster0`, **M0 Free Tier**, MongoDB `8.0.40`, AWS Mumbai `ap-south-1`, `akesevai` DB: 15 collections, `4.93 MB` data / `6.82 MB` storage, **ZERO writes/mutations**) completed all pre-flight checks:
 
-1. **Verified M0 Free-Tier Backup (MANDATORY):**
-   - `Cluster0` is on **Atlas Free Tier (M0)** with **`BACKUP: INACTIVE`** (`0` Atlas Cloud Backup snapshots).
-   - Before any Production index migration or deployment, run a read-only `mongodump --db=akesevai --archive=... --gzip` local encrypted backup (see `docs/FINAL_RELEASE_DEPLOYMENT_RUNBOOK.md`) or enable paid Atlas Daily Backups / M10+ snapshots.
-2. **Production `akesevai.otpsessions.phone_1` Index Migration (MongoDB Code 85 Blocker):**
-   - Verified: **0 documents** (`0` duplicates, `0` invalid phones), 3 indexes: `_id_` (UNIQUE), `phone_1` (**NON-UNIQUE `unique: false`**), `expiresAt_1` (TTL `expireAfterSeconds: 0`).
-   - Requires separately approved drop of legacy non-unique `phone_1` + creation of `{ phone: 1 }, unique: true` (identical to Staging STEP 2.174D) before Production deploy.
-3. **Production `akesevai.tokens.utr_1` Index Migration (MongoDB Code 85 Blocker):**
-   - Verified: **1 document**, 3 indexes: `_id_` (UNIQUE), `id_1` (UNIQUE), `utr_1` (**plain NON-UNIQUE, NON-SPARSE, NON-PARTIAL**).
-   - Deploying `c6767cb`'s unique partial `utr_1` index will trigger `IndexOptionsConflict` (code 85) unless the legacy plain `utr_1` index is dropped during the authorized pre-deploy migration window (after backup).
-4. **Explicit Final Production Release Authorization:**
-   - Merge `integration/staging-reconciliation` → `main` and deploy Production ONLY after Gates 1–3 complete and explicit owner approval is granted.
+1. **Verified Full 15-Collection Production Backup (COMPLETED):**
+   - Executed strictly read-only (`readPreference: secondaryPreferred`) into `D:\AK_ESEVAI_BACKUPS\prod_akesevai_20261223_074744Z` (`mongodump --gzip` compatible `.bson.gz` + `.metadata.json.gz` layout; `mongodump` binary was not installed locally, so official `mongodb@6.20.0` `BSON.serialize` generated identical gzipped BSON + metadata files).
+   - Offline integrity check verified **15 / 15 collections**, **385 / 385 BSON documents**, **`2,494,917` compressed bytes (`~2.38 MB`)**, manifest SHA-256 `a8d90443145078b0c9f347f8ba7fd3c23e2889612ab6d0a99e59c61cbe5113d6`, zero credentials/PII logged.
+2. **All-15-Collection Index Diff & Startup `autoIndex` Audit (COMPLETED):**
+   - **35** existing non-`_id_` indexes match identically; **0** orphan/unmodeled collections.
+   - **Exactly 2 legacy index conflicts (`code 85`):**
+     - `akesevai.otpsessions.phone_1` (`0` docs, `0` duplicates, `0` invalid phones; existing non-unique vs schema `unique: true`).
+     - `akesevai.tokens.utr_1` (`1` doc, `1` active non-empty UTR, `0` duplicates; existing plain vs schema `unique: true` + `partialFilterExpression`).
+   - **Startup Index Behavior (`server.js:6504`):** Zero `syncIndexes()`/`dropIndex()`/`collMod()` calls anywhere in the codebase. However, `server.js:6504` (inherited from `origin/main:server.js:5075`) currently passes `autoIndex: true`, which will automatically create **5 benign non-unique single-field indexes** on Production startup (`notifications`: `examLifecycleStatus_1`, `resultPending_1`, `lifecycleStatus_1`, `isArchived_1`; `otpsessions`: `verifiedTokenHash_1`). See `docs/FINAL_RELEASE_DEPLOYMENT_RUNBOOK.md` for both options (pre-create + optional `MONGOOSE_AUTO_INDEX` env guard vs accepting the 5 non-unique builds after resolving the 2 `code 85` conflicts).
+3. **Desktop Header Alignment Fix (COMPLETED & VERIFIED LIVE):**
+   - Resolved in commit `fbaa292` (`src/styles/index.css` `@media (min-width: 1025px) and (max-width: 1440px)`), deployed and visually verified on Vercel Preview `dpl_4YDPRRs2L142f8DYqVsru8CrKhHP` (`1280×800`: **+79.53px Tamil headroom**, **+215.8px English headroom**, 0 clipping/overlap; `375×812`: 0 horizontal overflow).
+4. **Remaining Actions Gated on Explicit Owner Approval:**
+   - Execute Gate 3 remediation for `akesevai.otpsessions.phone_1` and `akesevai.tokens.utr_1` (NOT executed).
+   - Optional 1-line `MONGOOSE_AUTO_INDEX` guard at `server.js:6504` (if owner wants strictly zero implicit startup index builds).
+   - Merge `integration/staging-reconciliation` → `main` and deploy Production Render + Vercel (NOT executed).
