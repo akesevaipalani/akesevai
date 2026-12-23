@@ -487,6 +487,46 @@ main#main-content:focus {
   box-shadow: 0 10px 25px rgba(21, 128, 61, 0.2);
 }
 
+/* Compact Desktop Header Fit (1025px - 1380px): prevents Customer Login / Admin button clipping at 1280px in EN & TA */
+@media (min-width: 1025px) and (max-width: 1380px) {
+  .header-inner {
+    padding: 0 12px !important;
+    gap: 6px !important;
+  }
+  .brand {
+    gap: 8px !important;
+  }
+  .brand-logo-img {
+    height: 36px !important;
+  }
+  .brand-name {
+    font-size: 17px !important;
+  }
+  .brand-tagline {
+    font-size: 9.5px !important;
+  }
+  .main-nav {
+    min-width: 0 !important;
+    gap: 2px !important;
+  }
+  .main-nav .nav-links-container {
+    gap: 2px !important;
+  }
+  .main-nav .nav-link-btn {
+    padding: 4px 5px !important;
+    font-size: 11.5px !important;
+  }
+  .header-actions-right {
+    gap: 5px !important;
+  }
+  .nav-btn-customer,
+  .nav-btn-admin {
+    padding: 5px 8px !important;
+    font-size: 11px !important;
+    white-space: nowrap !important;
+  }
+}
+
 /* Media Queries for Responsive Layouts */
 @media (max-width: 992px) {
   .quick-services-grid {
