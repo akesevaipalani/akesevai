@@ -21,7 +21,7 @@
 // ============================================================================
 
 import fs from 'node:fs';
-import { createHash, timingSafeEqual } from 'node:crypto';
+import { verifyBackupArchive } from './backupArchiveIntegrity.js';
 import { createRequire } from 'node:module';
 import {
   executeIndexMigration,
@@ -59,17 +59,9 @@ if (execute && expectedDbName === 'akesevai') {
   }
   let actualSha;
   try {
-    const stat = fs.statSync(backupFile);
-    if (!stat.isFile() || stat.size <= 0) throw new Error('Backup path must be a non-empty regular file.');
-    actualSha = createHash('sha256').update(fs.readFileSync(backupFile)).digest('hex');
+    actualSha = await verifyBackupArchive({ backupFile, expectedSha256: backupSha });
   } catch (error) {
     console.error(`ERROR: Cannot verify Production backup file: ${error.message}`);
-    process.exit(2);
-  }
-  const expected = Buffer.from(backupSha, 'hex');
-  const actual = Buffer.from(actualSha, 'hex');
-  if (expected.length !== actual.length || !timingSafeEqual(expected, actual)) {
-    console.error('ERROR: Production backup SHA-256 mismatch. Migration blocked; no database writes were attempted.');
     process.exit(2);
   }
   console.log(JSON.stringify({ productionBackupVerified: true, backupFile, sha256: actualSha }));
