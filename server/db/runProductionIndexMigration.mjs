@@ -6,7 +6,7 @@
 // Safe defaults:
 //   - Runs in --dry-run mode unless --execute is explicitly passed.
 //   - Requires explicit --expected-db=<dbName> matching connected db.databaseName.
-//   - Requires --backup-verified-sha256=<64-hex> when --execute is used against 'akesevai'.
+//   - Requires --backup-file=<fresh mongodump archive> AND --backup-verified-sha256=<64-hex> for Production --execute/--rollback.
 //   - Never prints MONGODB_URI, credentials, phone numbers, or customer PII.
 //
 // Usage examples:
@@ -14,10 +14,10 @@
 //   node server/db/runProductionIndexMigration.mjs --expected-db=akesevai --dry-run
 //
 //   # Live execution of ONLY the 2 legacy conflicts + 5 explicit non-unique indexes:
-//   node server/db/runProductionIndexMigration.mjs --expected-db=akesevai --execute --backup-verified-sha256=<sha256>
+//   node server/db/runProductionIndexMigration.mjs --expected-db=akesevai --execute --backup-file=<fresh.archive.gz> --backup-verified-sha256=<sha256>
 //
 //   # Live rollback (reverts 2 indexes to non-unique and drops 5 explicit new indexes):
-//   node server/db/runProductionIndexMigration.mjs --expected-db=akesevai --rollback --execute --backup-verified-sha256=<sha256>
+//   node server/db/runProductionIndexMigration.mjs --expected-db=akesevai --rollback --execute --backup-file=<verified.archive.gz> --backup-verified-sha256=<sha256>
 // ============================================================================
 
 import fs from 'node:fs';
