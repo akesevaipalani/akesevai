@@ -6068,11 +6068,10 @@ app.delete('/api/tokens/:id', async (req, res) => {
     }
     const targetId = req.params.id;
     const existing = await Token.findOne({ $or: [{ id: targetId }, { tokenNo: targetId }] }).lean();
-    if (existing) {
-      const tokenPhone = cleanPhoneDigits(existing.phone);
-      if (!auth.isAdmin && auth.customerPhone !== tokenPhone) {
-        return res.status(403).json({ success: false, error: 'FORBIDDEN' });
-      }
+    if (!existing) return res.json({ success: true });
+    const tokenPhone = cleanPhoneDigits(existing.phone);
+    if (!auth.isAdmin && auth.customerPhone !== tokenPhone) {
+      return res.status(403).json({ success: false, error: 'FORBIDDEN' });
     }
     const tokenMatch = { $or: [{ id: targetId }, { tokenNo: targetId }] };
     const tokenDeleteFilter = auth.isAdmin
