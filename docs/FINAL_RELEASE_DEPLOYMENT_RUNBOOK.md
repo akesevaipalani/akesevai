@@ -152,13 +152,15 @@ Implemented in `server/db/productionIndexMigration.js` and `server/db/runProduct
 ```powershell
 # 1. Pre-migration dry-run check against Production (ZERO writes; verifies 0 duplicates & exact plan):
 $env:MONGODB_URI = $env:PROD_MONGODB_URI
+**Backup integrity enforcement:** for Production `--execute` and `--rollback`, the CLI now requires both `--backup-file` and `--backup-verified-sha256`. It reads the specified non-empty archive, computes SHA-256 itself, and uses a constant-time comparison; missing files, unreadable files, or mismatches exit before opening the MongoDB connection. The encrypted off-machine copy remains a separate required gate.
+
 node server/db/runProductionIndexMigration.mjs --expected-db=akesevai --dry-run
 
 # 2. Live execution (ONLY AFTER encrypted off-machine backup + fresh cutover mongodump SHA-256 verified):
-node server/db/runProductionIndexMigration.mjs --expected-db=akesevai --execute --backup-verified-sha256="<FRESH_CUTOVER_ARCHIVE_SHA256>"
+node server/db/runProductionIndexMigration.mjs --expected-db=akesevai --execute --backup-file="D:\\AK_ESEVAI_BACKUPS\\<FRESH_ARCHIVE>.archive.gz" --backup-verified-sha256="<FRESH_CUTOVER_ARCHIVE_SHA256>"
 
 # 3. Reversible rollback (reverts phone_1 & utr_1 to non-unique and drops the 5 new non-unique indexes):
-node server/db/runProductionIndexMigration.mjs --expected-db=akesevai --rollback --execute --backup-verified-sha256="<FRESH_CUTOVER_ARCHIVE_SHA256>"
+node server/db/runProductionIndexMigration.mjs --expected-db=akesevai --rollback --execute --backup-file="D:\\AK_ESEVAI_BACKUPS\\<FRESH_ARCHIVE>.archive.gz" --backup-verified-sha256="<FRESH_CUTOVER_ARCHIVE_SHA256>"
 ```
 
 #### Startup `autoIndex` Protection (Hardened in `server.js` — OPTION 2 Fail-Closed in Production)
