@@ -1152,8 +1152,8 @@ function App() {
         ['home', lang === 'ta' ? 'முகப்பு' : 'Home'],
         ['services', lang === 'ta' ? 'சேவைகள்' : 'Services'],
         ['notifications', lang === 'ta' ? 'அறிவிப்புகள்' : 'Notifications'],
-        ['photo-tools', lang === 'ta' ? 'போட்டோ & PDF கருவிகள்' : 'Photo & PDF Tools'],
-        ['weblink', lang === 'ta' ? '🌐 முக்கிய இணைப்புகள்' : '🌐 Important Links'],
+        ['photo-tools', lang === 'ta' ? 'போட்டோ & PDF' : 'Photo & PDF'],
+        ['weblink', lang === 'ta' ? 'இணைப்புகள்' : 'Govt Links'],
         ['status-track', lang === 'ta' ? 'நிலை அறிதல்' : 'Track Status'],
         ['about', lang === 'ta' ? 'எங்களைப் பற்றி' : 'About Us'],
         ['contact', lang === 'ta' ? 'தொடர்பு' : 'Contact Us']

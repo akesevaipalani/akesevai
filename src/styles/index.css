@@ -487,37 +487,69 @@ main#main-content:focus {
   box-shadow: 0 10px 25px rgba(21, 128, 61, 0.2);
 }
 
-/* Compact Desktop Header Fit (1025px - 1380px): prevents Customer Login / Admin button clipping at 1280px in EN & TA */
-@media (min-width: 1025px) and (max-width: 1380px) {
+/* Compact Desktop Header Fit (1025px - 1440px): prevents nav overlap & button clipping at 1280px in EN & TA */
+@media (min-width: 1025px) and (max-width: 1440px) {
+  header.site-header {
+    padding: 0 !important;
+  }
+  .site-header .header-inner,
   .header-inner {
     padding: 0 12px !important;
-    gap: 6px !important;
+    gap: 8px !important;
+    width: 100% !important;
   }
   .brand {
     gap: 8px !important;
+    max-width: none !important;
+  }
+  .brand-logo-container {
+    padding: 3px 5px !important;
   }
   .brand-logo-img {
-    height: 36px !important;
+    height: 34px !important;
   }
   .brand-name {
-    font-size: 17px !important;
+    font-size: 16.5px !important;
   }
   .brand-tagline {
-    font-size: 9.5px !important;
+    font-size: 9px !important;
   }
   .main-nav {
+    flex: 1 1 auto !important;
     min-width: 0 !important;
+    margin: 0 6px !important;
     gap: 2px !important;
+    justify-content: center !important;
+    overflow: hidden !important;
   }
   .main-nav .nav-links-container {
-    gap: 2px !important;
+    gap: 3px !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
+    overflow-x: auto !important;
+    scrollbar-width: none !important;
   }
-  .main-nav .nav-link-btn {
+  .main-nav .nav-links-container::-webkit-scrollbar {
+    display: none !important;
+  }
+  .main-nav .nav-link-btn,
+  :lang(ta) .main-nav .nav-link-btn,
+  html[lang="ta"] .main-nav .nav-link-btn {
     padding: 4px 5px !important;
-    font-size: 11.5px !important;
+    font-size: 11px !important;
+    letter-spacing: -0.015em !important;
+    flex-shrink: 0 !important;
   }
   .header-actions-right {
     gap: 5px !important;
+    flex-shrink: 0 !important;
+  }
+  .header-actions-right .lang-switcher-btn,
+  .desktop-header-lang-btn {
+    padding: 5px 8px !important;
+    margin-left: 0 !important;
+    font-size: 11px !important;
+    white-space: nowrap !important;
   }
   .nav-btn-customer,
   .nav-btn-admin {
