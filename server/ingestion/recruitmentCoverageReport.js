@@ -10,6 +10,11 @@ const SCRAPER_WIRED_SOURCE_KEYS = new Set([
   'niacl_careers', 'bel_psu', 'bhel_psu'
 ]);
 
+function isScraperWiredSource(source) {
+  const key = String(source?.key || source?.sourceKey || '').trim();
+  return SCRAPER_WIRED_SOURCE_KEYS.has(key) || Boolean(source?.districtId) || key.startsWith('dist_') || key.startsWith('corp_');
+}
+
 export function buildRecruitmentCoverageReport() {
   const registered = [...OFFICIAL_EXAM_SOURCES, ...STATE_PSC_DIRECTORY_SOURCES, ...TN_38_DISTRICT_SOURCES, ...DISTRICT_OFFICIAL_SOURCES_REGISTRY];
   const byDepartment = DISTRICT_DEPARTMENT_TYPES.map((department) => {
@@ -26,7 +31,7 @@ export function buildRecruitmentCoverageReport() {
   const localBodySources = DISTRICT_OFFICIAL_SOURCES_REGISTRY.filter((source) => localBodyIds.has(source.departmentId));
   const enabledNational = OFFICIAL_EXAM_SOURCES.filter((source) => source.enabled === true);
   const allRegistered = [...OFFICIAL_EXAM_SOURCES, ...STATE_PSC_DIRECTORY_SOURCES, ...TN_38_DISTRICT_SOURCES];
-  const scraperWiredSources = allRegistered.filter((source) => SCRAPER_WIRED_SOURCE_KEYS.has(source.key));
+  const scraperWiredSources = allRegistered.filter(isScraperWiredSource);
   const enabledScraperSources = scraperWiredSources.filter((source) => source.enabled === true && source.requiresManualReview !== true);
   const enabledDistrict = TN_38_DISTRICT_SOURCES.filter((source) => source.enabled === true);
   return {
@@ -37,7 +42,7 @@ export function buildRecruitmentCoverageReport() {
       enabledNationalAndStateSources: enabledNational.length,
       scraperWiredSources: scraperWiredSources.length,
       enabledScraperSources: enabledScraperSources.length,
-      registeredWithoutScraper: allRegistered.filter((source) => !SCRAPER_WIRED_SOURCE_KEYS.has(source.key)).length,
+      registeredWithoutScraper: allRegistered.filter((source) => !isScraperWiredSource(source)).length,
       enabledWithoutScraper: allRegistered.filter((source) => source.enabled === true && !SCRAPER_WIRED_SOURCE_KEYS.has(source.key)).length,
       manualReviewSources: allRegistered.filter((source) => source.requiresManualReview === true || source.status === 'NEEDS_MANUAL_REVIEW').length,
       registeredStatePscSources: OFFICIAL_EXAM_SOURCES.filter((source) => source.category === 'tnpsc').length + STATE_PSC_DIRECTORY_SOURCES.length,
@@ -58,7 +63,7 @@ export function buildRecruitmentCoverageReport() {
       registeredSourceRecords: registered.length,
       enabledSourceRecords: registered.filter((source) => source.enabled === true).length,
       disabledSourceRecords: registered.filter((source) => source.enabled !== true).length,
-      scraperWiredRecords: registered.filter((source) => SCRAPER_WIRED_SOURCE_KEYS.has(source.key)).length,
+      scraperWiredRecords: registered.filter(isScraperWiredSource).length,
       manualReviewRecords: registered.filter((source) => source.requiresManualReview === true || source.status === 'NEEDS_MANUAL_REVIEW').length
     }
   };
