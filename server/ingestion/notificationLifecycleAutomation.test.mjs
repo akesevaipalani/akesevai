@@ -1598,6 +1598,11 @@ test('Step 2.142 — IST midnight boundary (23:59 IST vs 00:01 IST) and 7-catego
   );
 
   const directAudit = auditNotificationsLifecycle(auditDataset, fixedToday);
+  assert.equal(
+    directAudit.records.find((record) => record.id === 'audit-open')?.auditStatus,
+    RECRUITMENT_AUDIT_STATUS.APPLICATION_OPEN,
+    `audit-open aggregate record diagnostic: ${JSON.stringify({ record: directAudit.records.find((record) => record.id === 'audit-open'), counts: directAudit.counts, source: auditDataset[0] })}`
+  );
   assert.deepEqual(directAudit.counts, {
     APPLICATION_OPEN: 1,
     UPCOMING_EXAM: 1,
