@@ -4479,8 +4479,15 @@ function createVaultRouteHandlers(deps = {}) {
           const existingById = await DocumentModelRef.findOne({ id: requestedId }).lean();
           if (existingById) {
             const existingOwner = cleanPhoneDigits(existingById.customerPhone);
-            if (!auth.isAdmin && existingOwner && existingOwner !== docOwnerPhone) {
-              return res.status(403).json({ success: false, error: 'FORBIDDEN', message: 'Cannot overwrite another customer document.' });
+            // Fail closed for customer uploads when a canonical ID already exists but
+            // its owner is missing or cannot be proven to match the authenticated customer.
+            // Legacy records with unknown ownership must be reviewed by an Admin, not overwritten.
+            if (!auth.isAdmin && (!existingOwner || existingOwner !== docOwnerPhone)) {
+              return res.status(403).json({
+                success: false,
+                error: 'FORBIDDEN',
+                message: 'Cannot overwrite a document unless its ownership is verified.'
+              });
             }
           }
           docId = requestedId;

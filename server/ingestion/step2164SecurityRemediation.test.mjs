@@ -1982,3 +1982,12 @@ test('F-2167-8 & F-2167-9 (Low): isTestOtpAllowed blocks Staging/Prod/Unknown, m
   assert.equal(adminBannerSrc.includes('Live Queue & UPI Banner'), false);
   assert.ok(adminBannerSrc.includes('Live Queue & Center Status'));
 });
+
+test('Customer document upload fails closed when an existing canonical document has no verifiable owner', async () => {
+  const source = readRepoFile('server.js');
+  assert.match(
+    source,
+    /if \(!auth\.isAdmin && \(!existingOwner \|\| existingOwner !== docOwnerPhone\)\)/
+  );
+  assert.match(source, /Legacy records with unknown ownership must be reviewed by an Admin/);
+});
