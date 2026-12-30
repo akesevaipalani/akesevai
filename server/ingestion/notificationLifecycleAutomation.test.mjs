@@ -1518,7 +1518,7 @@ test('Step 2.142 — IST midnight boundary (23:59 IST vs 00:01 IST) and 7-catego
       service: 'Open App',
       openingDate: '01-12-2026',
       closingDate: '25-12-2026',
-      examDate: '20-02-2027',
+      examDate: 'To Be Announced',
       ingestionStatus: 'published',
       isVerified: true
     },
@@ -4038,7 +4038,7 @@ test('Step 2.148 M-2147-1 — Server-side public API blocks archived/CANCELLED/u
       category: 'tnpsc',
       sourceKey: 'tnpsc',
       openingDate: '01-12-2026',
-      closingDate: '29-12-2026',
+      closingDate: '31-12-2026',
       examDate: '25-02-2027',
       detailsLink: 'https://www.tnpsc.gov.in/Document/english/2148_open.pdf',
       applyLink: 'https://apply.tnpscexams.in/2148-open',
@@ -5229,7 +5229,7 @@ test('Step 2.148 L-2147-2 — executePublicNotificationsRefresh passes resolved 
 // TEST 31: Step 2.150 L-2149-1 — Raw isCancelled: true Preservation & Public Feed Isolation
 // ============================================================================
 test('Step 2.150 L-2149-1 — Raw isCancelled:true records without lifecycleStatus/status/examCancelled stay CANCELLED across enrichment, audit classification, and all public feeds while preserving non-cancelled records', async () => {
-  const fixedToday = getKolkataToday();
+  const fixedToday = getKolkataToday(new Date('2026-12-11T09:00:00Z'));
 
   const rawCancelledOpen = {
     id: 'raw-isCanc-open-2150',
