@@ -253,8 +253,8 @@ export const TN_38_DISTRICT_SOURCES = TAMIL_NADU_38_DISTRICTS.map((d) => ({
 // These entries are deliberately disabled until each portal's live recruitment page,
 // parser, domain policy and sample-notice extraction pass source-specific validation.
 export const STATE_PSC_DIRECTORY_SOURCES = [
-  ['appsc', 'Arunachal Pradesh Public Service Commission', 'https://appsc.gov.in/'],
-  ['appsc', 'Andhra Pradesh Public Service Commission', 'https://psc.ap.gov.in/'],
+  ['arunachal_psc', 'Arunachal Pradesh Public Service Commission', 'https://appsc.gov.in/'],
+  ['andhra_psc', 'Andhra Pradesh Public Service Commission', 'https://psc.ap.gov.in/'],
   ['apsc_assam', 'Assam Public Service Commission', 'https://apsc.nic.in/'],
   ['bpsc', 'Bihar Public Service Commission', 'https://bpsc.bihar.gov.in/'],
   ['cgpsc', 'Chhattisgarh Public Service Commission', 'https://psc.cg.gov.in/'],
