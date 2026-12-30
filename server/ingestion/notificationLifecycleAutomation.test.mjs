@@ -1591,6 +1591,11 @@ test('Step 2.142 — IST midnight boundary (23:59 IST vs 00:01 IST) and 7-catego
     true,
     `audit-open application date diagnostic: ${JSON.stringify({ appStatus: openAuditDiagnostic.appStatus, auditClassification: openAuditDiagnostic.auditClassification, today: fixedToday })}`
   );
+  assert.equal(
+    openAuditDiagnostic.auditClassification,
+    RECRUITMENT_AUDIT_STATUS.APPLICATION_OPEN,
+    `audit-open audit category diagnostic: ${JSON.stringify({ appStatus: openAuditDiagnostic.appStatus, auditClassification: openAuditDiagnostic.auditClassification, lifecycleStatus: openAuditDiagnostic.lifecycleStatus, today: fixedToday })}`
+  );
 
   const directAudit = auditNotificationsLifecycle(auditDataset, fixedToday);
   assert.deepEqual(directAudit.counts, {
