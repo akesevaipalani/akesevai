@@ -1,7 +1,7 @@
 // server/cleanup/expiredExamCleanupHelper.js
 // ============================================================================
-// AK E-SEVAI — 10-DAY AUTOMATIC EXPIRED EXAM NOTIFICATION CLEANUP SYSTEM
-// Schedule: Every 10 Days at 02:00:00 AM Asia/Kolkata (IST = UTC+05:30)
+// AK E-SEVAI — AUTOMATIC EXPIRED EXAM NOTIFICATION CLEANUP SYSTEM
+// Schedule: Daily at 02:00:00 AM Asia/Kolkata (IST = UTC+05:30)
 // Concurrency: Distributed Singleton Locking with Lease & Monotonic Fencing Token
 // Safety: Default DRY-RUN mode (ENABLE_EXPIRED_EXAM_PURGE !== 'true')
 // Multi-Stage & Review Guard: Strict protection for interviews, doc
@@ -34,7 +34,7 @@ export const APPLICATION_CLOSED_DELETE_GRACE_DAYS = 10;
 export const CLEANUP_TARGET_HOUR_IST = 2; // 02:00 AM Asia/Kolkata
 
 /**
- * Mongoose Schema for persistent singleton lock and 10-day schedule state.
+ * Mongoose Schema for persistent singleton lock and daily cleanup schedule state.
  * Collection: cleanup_schedule_state
  * Preserves monotonic fencingToken and records execution telemetry.
  */
@@ -203,16 +203,18 @@ export function getKolkataTargetTime(year, month, day, hour = 2, minute = 0, sec
 }
 
 /**
- * Calculates the next 10-day run date at 02:00:00 AM Asia/Kolkata.
+ * Calculates the next scheduled cleanup run at 02:00:00 AM Asia/Kolkata.
+ * The default scan cadence is daily; the 10-day value applies only to the
+ * post-application closing grace period before a record becomes eligible.
  * Given a reference instant (e.g. timestamp of completion or now),
- * takes the current IST calendar date, adds intervalDays (default: 10),
+ * takes the current IST calendar date, adds intervalDays (default: 1),
  * and targets 02:00:00 AM IST on that future calendar day.
  *
  * Handles month roll-overs, year boundaries, and leap years accurately.
  *
  * @param {Date|string|number} [referenceInstant=new Date()]
  * @param {Object} [options]
- * @param {number} [options.intervalDays=10]
+ * @param {number} [options.intervalDays=1]
  * @param {number} [options.targetHourIst=2]
  * @returns {Date}
  */

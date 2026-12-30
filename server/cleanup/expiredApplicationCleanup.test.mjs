@@ -5,6 +5,7 @@ import {
 } from '../../src/utils/notificationDateHelper.js';
 import {
   APPLICATION_CLOSED_DELETE_GRACE_DAYS,
+  calculateNextTenDayRunDate,
   hasPassedApplicationClosingGracePeriod,
   findExpiredExamCandidates
 } from './expiredExamCleanupHelper.js';
@@ -57,4 +58,11 @@ test('candidate discovery includes expired applications when examDate is missing
   assert.deepEqual(candidates.map((candidate) => candidate.id), ['missing-exam', 'empty-exam']);
   assert.equal(candidates[0].latestEpochDays, null);
   assert.equal(candidates[0].daysExpired, 0);
+});
+
+
+test('cleanup scheduler scans daily at 02:00 IST while the deletion grace remains 10 days', () => {
+  const nextRun = calculateNextTenDayRunDate(new Date('2026-12-16T06:00:00.000Z'));
+  assert.equal(nextRun.toISOString(), '2026-12-16T20:30:00.000Z'); // 17-12-2026 02:00 IST
+  assert.equal(APPLICATION_CLOSED_DELETE_GRACE_DAYS, 10);
 });
