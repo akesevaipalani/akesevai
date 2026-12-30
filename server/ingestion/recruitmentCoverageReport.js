@@ -25,7 +25,7 @@ export function buildRecruitmentCoverageReport() {
     india: {
       registeredNationalAndStateSources: OFFICIAL_EXAM_SOURCES.length + STATE_PSC_DIRECTORY_SOURCES.length,
       enabledNationalAndStateSources: enabledNational.length,
-      registeredStatePscSources: OFFICIAL_EXAM_SOURCES.filter((source) => /psc/i.test(source.key) || source.category === 'tnpsc').length + STATE_PSC_DIRECTORY_SOURCES.length,
+      registeredStatePscSources: OFFICIAL_EXAM_SOURCES.filter((source) => source.category === 'tnpsc').length + STATE_PSC_DIRECTORY_SOURCES.length,
       enabledStatePscSources: STATE_PSC_DIRECTORY_SOURCES.filter((source) => source.enabled === true).length,
       allStatePscCoverageVerified: false
     },
