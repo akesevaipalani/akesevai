@@ -1623,6 +1623,7 @@ test('Step 2.142 — IST midnight boundary (23:59 IST vs 00:01 IST) and 7-catego
     Notification,
     resolveAuthContext: (req) => ({ isAdmin: req.headers['x-admin-token'] === 'adm', actor: 'qa-admin' }),
     isDbReady: () => true,
+    getKolkataToday: () => fixedToday,
     env: { AUTO_PUBLISH_ENABLED: 'false', AUTO_PUBLISH_RESULTS: 'false' }
   });
 
