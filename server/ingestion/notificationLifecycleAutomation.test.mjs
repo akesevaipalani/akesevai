@@ -1585,6 +1585,13 @@ test('Step 2.142 — IST midnight boundary (23:59 IST vs 00:01 IST) and 7-catego
   ];
 
   const fixedToday = getKolkataToday(new Date('2026-12-11T09:00:00Z'));
+  const openAuditDiagnostic = enrichNotificationWithDateStatus(auditDataset[0], fixedToday);
+  assert.equal(
+    openAuditDiagnostic.appStatus.isOpen,
+    true,
+    `audit-open application date diagnostic: ${JSON.stringify({ appStatus: openAuditDiagnostic.appStatus, auditClassification: openAuditDiagnostic.auditClassification, today: fixedToday })}`
+  );
+
   const directAudit = auditNotificationsLifecycle(auditDataset, fixedToday);
   assert.deepEqual(directAudit.counts, {
     APPLICATION_OPEN: 1,
