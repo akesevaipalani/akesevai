@@ -4603,12 +4603,20 @@ function createVaultRouteHandlers(deps = {}) {
         // Customer deletes are owner-scoped at the database operation itself.
         // Re-check ownership in the delete filter to avoid cross-customer ID/URL collisions.
         const documentMatch = { $or: [{ id: docId }, { url: docId }] };
+        const documentOwnerFilter = {
+          $or: [
+            { customerPhone: docOwnerPhone },
+            { customerPhone: `+91${docOwnerPhone}` },
+            { customerPhone: `91${docOwnerPhone}` },
+            { customerPhone: `+91 ${docOwnerPhone}` }
+          ]
+        };
         const deleteFilter = auth.isAdmin
           ? documentMatch
           : {
               $and: [
                 documentMatch,
-                buildPhoneFilter(docOwnerPhone)
+                documentOwnerFilter
               ]
             };
         await DocumentModelRef.deleteMany(deleteFilter);
