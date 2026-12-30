@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildRecruitmentCoverageReport } from './recruitmentCoverageReport.js';
+import { buildRecruitmentCoverageReport, buildRuntimeSourceCoverageSummary } from './recruitmentCoverageReport.js';
 
 test('recruitment coverage report distinguishes registered sources from verified automation coverage', () => {
   const report = buildRecruitmentCoverageReport();
@@ -25,4 +25,24 @@ test('every TN department classification appears exactly once in coverage report
   assert.equal(report.tamilNadu.departments.length, 21);
   assert.equal(new Set(report.tamilNadu.departments.map((item) => item.departmentId)).size, 21);
   assert.ok(report.tamilNadu.departments.every((item) => item.registeredSources >= 0 && item.enabledSources <= item.registeredSources));
+});
+
+
+test('runtime coverage summary separates live verified, reachable-empty, failed, never-run and disabled sources', () => {
+  const summary = buildRuntimeSourceCoverageSummary([
+    { sourceKey: 'live', enabled: true, coverageStatus: 'live_verified', liveVerified: true, lastStatus: 'ok' },
+    { sourceKey: 'empty', enabled: true, coverageStatus: 'reachable_zero_items', liveVerified: false, lastStatus: 'ok' },
+    { sourceKey: 'failed', enabled: true, coverageStatus: 'failed_or_timeout', liveVerified: false, lastStatus: 'failed' },
+    { sourceKey: 'never', enabled: true, coverageStatus: 'configured_not_live_verified', liveVerified: false, lastStatus: 'never_run' },
+    { sourceKey: 'disabled', enabled: false, coverageStatus: 'disabled', liveVerified: false, lastStatus: 'never_run' }
+  ]);
+  assert.equal(summary.totalRegistered, 5);
+  assert.equal(summary.enabled, 4);
+  assert.equal(summary.disabled, 1);
+  assert.equal(summary.liveVerified, 1);
+  assert.equal(summary.reachableZeroItems, 1);
+  assert.equal(summary.failedOrTimeout, 1);
+  assert.equal(summary.neverRunOrUnverified, 1);
+  assert.deepEqual(summary.liveVerifiedSourceKeys, ['live']);
+  assert.deepEqual(summary.failedSourceKeys, ['failed']);
 });

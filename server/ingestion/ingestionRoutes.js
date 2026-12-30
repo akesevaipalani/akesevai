@@ -54,6 +54,7 @@ import {
   resolveAppEnvironment
 } from '../db/databaseIsolation.js';
 import { findExpiredExamCandidates } from '../cleanup/expiredExamCleanupHelper.js';
+import { buildRecruitmentCoverageReport, buildRuntimeSourceCoverageSummary } from './recruitmentCoverageReport.js';
 
 export const normalizeCategoryStr = (cat) => {
   if (!cat) return 'all';
@@ -5261,6 +5262,10 @@ export function registerNotificationAndIngestionRoutes(app, deps) {
           intervalMs,
           lastAutomaticUpdateAt,
           nextScheduledUpdateAt
+        },
+        recruitmentCoverage: {
+          inventory: buildRecruitmentCoverageReport(),
+          runtime: buildRuntimeSourceCoverageSummary(mergedSourceHealth)
         },
         dashboardSummary: {
           totalSourcesRegistered: mergedSourceHealth.length,

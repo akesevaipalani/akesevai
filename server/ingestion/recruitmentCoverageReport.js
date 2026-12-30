@@ -63,3 +63,28 @@ export function buildRecruitmentCoverageReport() {
     }
   };
 }
+
+/** Summarizes persisted source-health telemetry without treating registry entries as live coverage. */
+export function buildRuntimeSourceCoverageSummary(sourceHealthCards = []) {
+  const cards = Array.isArray(sourceHealthCards) ? sourceHealthCards : [];
+  const enabled = cards.filter((source) => source?.enabled === true);
+  const disabled = cards.filter((source) => source?.enabled !== true);
+  const liveVerified = enabled.filter((source) => source?.coverageStatus === 'live_verified' && source?.liveVerified === true);
+  const reachableZeroItems = enabled.filter((source) => source?.coverageStatus === 'reachable_zero_items');
+  const failedOrTimeout = enabled.filter((source) => source?.coverageStatus === 'failed_or_timeout');
+  const neverRun = enabled.filter((source) => source?.coverageStatus === 'configured_not_live_verified' || source?.lastStatus === 'never_run');
+  return {
+    measuredAt: new Date().toISOString(),
+    source: 'persisted_ingestion_source_health',
+    totalRegistered: cards.length,
+    enabled: enabled.length,
+    disabled: disabled.length,
+    liveVerified: liveVerified.length,
+    reachableZeroItems: reachableZeroItems.length,
+    failedOrTimeout: failedOrTimeout.length,
+    neverRunOrUnverified: neverRun.length,
+    liveVerifiedSourceKeys: liveVerified.map((source) => source.sourceKey),
+    failedSourceKeys: failedOrTimeout.map((source) => source.sourceKey),
+    unverifiedSourceKeys: neverRun.map((source) => source.sourceKey)
+  };
+}
