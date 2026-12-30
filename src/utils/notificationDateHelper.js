@@ -5295,15 +5295,7 @@ export function classifyRecruitmentAuditStatus(notif = {}, rawTodayObj = getKolk
 export function auditNotificationsLifecycle(list = [], rawTodayObj = getKolkataToday(), options = {}) {
   const todayObj = resolveTodayObject(rawTodayObj);
   const lang = normalizeLanguage(options.lang || 'en');
-  const counts = {
-    APPLICATION_OPEN: 0,
-    UPCOMING_EXAM: 0,
-    EXAM_COMPLETED_RESULT_AWAITED: 0,
-    RESULT_PUBLISHED: 0,
-    APPLICATION_CLOSED: 0,
-    EXPIRED: 0,
-    ARCHIVED: 0
-  };
+  const auditCategories = Object.values(RECRUITMENT_AUDIT_STATUS);
   const records = [];
   const dateAnomalies = [];
   const resultAwaitedTargets = [];
@@ -5312,9 +5304,7 @@ export function auditNotificationsLifecycle(list = [], rawTodayObj = getKolkataT
     if (!item) continue;
     const enriched = enrichNotificationWithDateStatus(item, todayObj, { lang });
     const auditStatus = enriched.auditClassification || classifyRecruitmentAuditStatus(item, todayObj, { lang });
-    if (Object.prototype.hasOwnProperty.call(counts, auditStatus)) {
-      counts[auditStatus] += 1;
-    }
+    // Counts are derived from the final record rows below so the report has one source of truth.
     const summaryRow = {
       id: item.id || '',
       service: item.service || '',
@@ -5350,6 +5340,13 @@ export function auditNotificationsLifecycle(list = [], rawTodayObj = getKolkataT
         officialUrl: item.officialNotificationUrl || item.detailsLink || item.sourceUrl || '',
         resultAwaitedStatus: 'RESULT_AWAITED'
       });
+    }
+  }
+
+  const counts = Object.fromEntries(auditCategories.map((category) => [category, 0]));
+  for (const record of records) {
+    if (Object.prototype.hasOwnProperty.call(counts, record.auditStatus)) {
+      counts[record.auditStatus] += 1;
     }
   }
 
