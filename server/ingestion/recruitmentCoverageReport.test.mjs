@@ -12,6 +12,7 @@ test('recruitment coverage report distinguishes registered sources from verified
   assert.ok(report.india.scraperWiredSources >= report.india.enabledScraperSources);
   assert.ok(report.india.manualReviewSources >= 28);
   assert.ok(report.india.registeredWithoutScraper > 0);
+  assert.equal(report.india.enabledWithoutScraper, 0, 'enabled district sources handled by the district scraper must not be flagged as unconnected');
   assert.equal(report.totals.scraperWiredRecords <= report.totals.registeredSourceRecords, true);
   assert.equal(report.totals.manualReviewRecords >= 28, true);
   assert.equal(report.india.registeredStatePscSources, 29, 'TNPSC plus 28 state/J&K PSC directory entries must be inventoried');

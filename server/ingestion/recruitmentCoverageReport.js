@@ -43,7 +43,7 @@ export function buildRecruitmentCoverageReport() {
       scraperWiredSources: scraperWiredSources.length,
       enabledScraperSources: enabledScraperSources.length,
       registeredWithoutScraper: allRegistered.filter((source) => !isScraperWiredSource(source)).length,
-      enabledWithoutScraper: allRegistered.filter((source) => source.enabled === true && !SCRAPER_WIRED_SOURCE_KEYS.has(source.key)).length,
+      enabledWithoutScraper: allRegistered.filter((source) => source.enabled === true && !isScraperWiredSource(source)).length,
       manualReviewSources: allRegistered.filter((source) => source.requiresManualReview === true || source.status === 'NEEDS_MANUAL_REVIEW').length,
       registeredStatePscSources: OFFICIAL_EXAM_SOURCES.filter((source) => source.category === 'tnpsc').length + STATE_PSC_DIRECTORY_SOURCES.length,
       enabledStatePscSources: STATE_PSC_DIRECTORY_SOURCES.filter((source) => source.enabled === true).length,
