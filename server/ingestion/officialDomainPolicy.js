@@ -4,7 +4,7 @@
 // NEVER trusts generic domain suffixes (.gov.in, .nic.in, .ac.in, .edu.in) automatically.
 
 import net from 'net';
-import { OFFICIAL_EXAM_SOURCES, findRegisteredSourceByKey } from './sourcesConfig.js';
+import { OFFICIAL_EXAM_SOURCES, STATE_PSC_DIRECTORY_SOURCES, findRegisteredSourceByKey } from './sourcesConfig.js';
 import { DISTRICT_OFFICIAL_SOURCES_REGISTRY, TAMIL_NADU_38_DISTRICTS } from './districtSourcesInventory.js';
 
 export const URL_SHORTENER_HOSTS = new Set([
@@ -178,7 +178,7 @@ export const EXPLICIT_SOURCE_DOMAIN_MAP = {
  */
 export function getRegisteredSourceConfig(sourceKey) {
   if (!sourceKey) return null;
-  return findRegisteredSourceByKey(sourceKey) || OFFICIAL_EXAM_SOURCES.find((s) => s.key === sourceKey) || null;
+  return findRegisteredSourceByKey(sourceKey) || OFFICIAL_EXAM_SOURCES.find((s) => s.key === sourceKey) || STATE_PSC_DIRECTORY_SOURCES.find((s) => s.key === sourceKey) || null;
 }
 
 /**
@@ -330,6 +330,26 @@ export function getAllowedHostsForSource(sourceKey) {
       applyHosts: new Set((policy.allowedApplyHosts || policy.allowedNoticeHosts || []).map((h) => h.toLowerCase())),
       reviewOnlyApplyHosts: new Set((policy.reviewOnlyApplyHosts || []).map((h) => h.toLowerCase()))
     };
+  }
+
+  // State PSC portals: allow only the exact HTTPS hostname explicitly registered for that PSC.
+  // Do not infer .gov.in/.nic.in trust or allow arbitrary subdomains/CDN hosts.
+  if (sourceKey && sourceKey.startsWith('state_psc_')) {
+    const statePscSource = STATE_PSC_DIRECTORY_SOURCES.find((source) => source.key === sourceKey);
+    let registeredHost = '';
+    try {
+      registeredHost = new URL(statePscSource?.url || '').hostname.toLowerCase();
+    } catch {
+      registeredHost = '';
+    }
+    if (registeredHost) {
+      return {
+        known: true,
+        noticeHosts: new Set([registeredHost]),
+        applyHosts: new Set([registeredHost]),
+        reviewOnlyApplyHosts: new Set()
+      };
+    }
   }
 
   // Phase B2-C: Support for District Official Sources Registry (Pilot Districts & Beyond)
