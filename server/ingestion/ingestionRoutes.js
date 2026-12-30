@@ -999,7 +999,8 @@ export function registerNotificationAndIngestionRoutes(app, deps) {
     VERIFIED_ALL_EXAM_NOTIFICATIONS = [],
     env = process.env,
     ingestionRunner = runAllIngestionJobs,
-    mergingClaimStaleMs
+    mergingClaimStaleMs,
+    getKolkataToday: getToday = getKolkataToday
   } = deps;
 
   const parsedMergingStaleMs = Number(mergingClaimStaleMs ?? env?.MERGING_CLAIM_STALE_MS);
@@ -1452,7 +1453,7 @@ export function registerNotificationAndIngestionRoutes(app, deps) {
           message: 'Database is currently unavailable for lifecycle audit.'
         });
       }
-      const today = getKolkataToday();
+      const today = getToday();
       const allDocs = await Notification.find({}).sort({ updatedAt: -1, _id: -1 }).maxTimeMS(4000).lean();
       const auditReport = auditNotificationsLifecycle(deduplicateNotificationsById(allDocs || []), today);
       return res.json({
