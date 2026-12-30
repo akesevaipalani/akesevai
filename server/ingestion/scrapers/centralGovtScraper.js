@@ -368,7 +368,7 @@ export async function scrapeRrbNotifications(sourceConfig, options = {}) {
 
       // Extract date if present (e.g. "(21-10-2026)")
       const dateMatch = rawText.match(/\((\d{2}-\d{2}-\d{4})\)/);
-      const notifDate = dateMatch ? dateMatch[1] : '';
+      const sourcePublishedAt = dateMatch ? dateMatch[1] : '';
 
       const absLink = resolveUrlSafe(href, 'https://rrbchennai.gov.in/');
       if (!absLink) return;
@@ -380,8 +380,9 @@ export async function scrapeRrbNotifications(sourceConfig, options = {}) {
         service: `Indian Railways ${cenNo ? cenNo + ' ' : ''}Recruitment Notification: ${rawText}`,
         postName: `${cenNo ? cenNo + ' - ' : ''}Railway Recruitment (NTPC / ALP / Technician / Group D)`,
         notificationNo: cenNo,
-        openingDate: notifDate,
+        openingDate: '',
         closingDate: '',
+        sourcePublishedAt,
         examDate: 'To Be Announced',
         qualification: 'Refer Official Notification',
         ageLimit: 'Refer Official Notification',
