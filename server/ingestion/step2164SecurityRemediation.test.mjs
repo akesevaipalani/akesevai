@@ -1991,3 +1991,27 @@ test('Customer document upload fails closed when an existing canonical document 
   );
   assert.match(source, /Legacy records with unknown ownership must be reviewed by an Admin/);
 });
+
+test('Customer token deletion remains owner-scoped when token identifiers collide', () => {
+  const source = readRepoFile('server.js');
+  const routeStart = source.indexOf("app.delete('/api/tokens/:id'");
+  const routeEnd = source.indexOf("// --- DELETED CUSTOMERS API", routeStart);
+  assert.ok(routeStart >= 0 && routeEnd > routeStart, 'Token deletion route must exist.');
+  const route = source.slice(routeStart, routeEnd);
+  assert.match(route, /if \(!auth\.isAdmin && auth\.customerPhone !== tokenPhone\)/);
+  assert.match(route, /\$and:\s*\[\s*tokenMatch,\s*buildPhoneFilter\(tokenPhone\)/);
+  assert.match(route, /const tokenDeleteFilter = auth\.isAdmin\s*\? tokenMatch/);
+});
+
+test('Public application tracking never returns administrator-supplied status text', () => {
+  const source = readRepoFile('server.js');
+  const routeStart = source.indexOf("app.get('/api/public/track/application/:id'");
+  const routeEnd = source.indexOf("// 2. Verified Mobile Tracking", routeStart);
+  assert.ok(routeStart >= 0 && routeEnd > routeStart, 'Public application tracking route must exist.');
+  const route = source.slice(routeStart, routeEnd);
+  assert.match(route, /const stageInfo = getTrackingStageInfo\(stageNum\)/);
+  assert.match(route, /statusLabel: stageInfo\.statusLabel/);
+  assert.match(route, /statusColor: stageInfo\.statusColor/);
+  assert.match(route, /remarks: stageInfo\.remarks/);
+  assert.doesNotMatch(route, /statusLabel: foundApp\.statusLabel|statusColor: foundApp\.statusColor|remarks: foundApp\.remarks/);
+});
