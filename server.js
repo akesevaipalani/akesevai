@@ -5019,16 +5019,29 @@ app.delete('/api/applications/:id', async (req, res) => {
 
     const authoritativePhone = appPhoneFromRecord || (existingOwnerCustomer ? cleanPhoneDigits(existingOwnerCustomer.phone) : '');
 
-    // 3. Strict Ownership Authorization Check
+    // 3. Strict Ownership Authorization Check — fail closed when ownership cannot be established.
     if (!auth.isAdmin) {
-      if (authoritativePhone && auth.customerPhone !== authoritativePhone) {
+      if (!authoritativePhone) {
+        return res.status(404).json({ success: false, error: 'NOT_FOUND', message: 'Application not found.' });
+      }
+      if (auth.customerPhone !== authoritativePhone) {
         console.warn(`🚨 [SECURITY] Customer +91 ${maskPhoneForLog(auth.customerPhone)} attempted unauthorized deletion of application ${targetId} owned by +91 ${maskPhoneForLog(authoritativePhone)}`);
         return res.status(403).json({ success: false, error: 'FORBIDDEN', message: 'Access denied: You do not own this application.' });
       }
     }
 
-    // 4. Authoritative deletion from Application collection
-    await Application.deleteMany({ $or: [{ id: targetId }, { ackNo: targetId }] });
+    // 4. Delete only the verified record for customers. When its stored phone is absent,
+    //    use the exact _id discovered above; never fan out by a colliding public application ID.
+    const applicationIdentityFilter = { $or: [{ id: targetId }, { ackNo: targetId }] };
+    if (auth.isAdmin) {
+      await Application.deleteMany(applicationIdentityFilter);
+    } else if (existingApp && appPhoneFromRecord) {
+      await Application.deleteMany({
+        $and: [applicationIdentityFilter, buildPhoneFilter(authoritativePhone)]
+      });
+    } else if (existingApp?._id) {
+      await Application.deleteMany({ _id: existingApp._id });
+    }
 
     // 5. Authoritative deletion from Customer collection (scoped for Customer, global for Admin)
     if (auth.isAdmin) {
