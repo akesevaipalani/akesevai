@@ -1,6 +1,6 @@
 // Read-only coverage report for AK E-Sevai recruitment source registry.
 // Counts registered sources separately from enabled/verified ingestion coverage.
-import { OFFICIAL_EXAM_SOURCES, TN_38_DISTRICT_SOURCES } from './sourcesConfig.js';
+import { OFFICIAL_EXAM_SOURCES, STATE_PSC_DIRECTORY_SOURCES, TN_38_DISTRICT_SOURCES } from './sourcesConfig.js';
 import { DISTRICT_DEPARTMENT_TYPES, TAMIL_NADU_38_DISTRICTS, DISTRICT_OFFICIAL_SOURCES_REGISTRY } from './districtSourcesInventory.js';
 
 export function buildRecruitmentCoverageReport() {
@@ -25,7 +25,8 @@ export function buildRecruitmentCoverageReport() {
     india: {
       registeredNationalAndStateSources: OFFICIAL_EXAM_SOURCES.length,
       enabledNationalAndStateSources: enabledNational.length,
-      registeredStatePscSources: OFFICIAL_EXAM_SOURCES.filter((source) => /psc/i.test(source.key) || source.category === 'tnpsc').length,
+      registeredStatePscSources: OFFICIAL_EXAM_SOURCES.filter((source) => /psc/i.test(source.key) || source.category === 'tnpsc').length + STATE_PSC_DIRECTORY_SOURCES.length,
+      enabledStatePscSources: STATE_PSC_DIRECTORY_SOURCES.filter((source) => source.enabled === true).length,
       allStatePscCoverageVerified: false
     },
     tamilNadu: {

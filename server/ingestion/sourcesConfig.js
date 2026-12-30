@@ -248,11 +248,58 @@ export const TN_38_DISTRICT_SOURCES = TAMIL_NADU_38_DISTRICTS.map((d) => ({
   expectedFields: ['service', 'openingDate', 'closingDate', 'detailsLink']
 }));
 
+
+// State PSC directory cross-checked against the official UPSC State PSC directory.
+// These entries are deliberately disabled until each portal's live recruitment page,
+// parser, domain policy and sample-notice extraction pass source-specific validation.
+export const STATE_PSC_DIRECTORY_SOURCES = [
+  ['appsc', 'Arunachal Pradesh Public Service Commission', 'https://appsc.gov.in/'],
+  ['appsc', 'Andhra Pradesh Public Service Commission', 'https://psc.ap.gov.in/'],
+  ['apsc_assam', 'Assam Public Service Commission', 'https://apsc.nic.in/'],
+  ['bpsc', 'Bihar Public Service Commission', 'https://bpsc.bihar.gov.in/'],
+  ['cgpsc', 'Chhattisgarh Public Service Commission', 'https://psc.cg.gov.in/'],
+  ['gpsc_goa', 'Goa Public Service Commission', 'https://gpsc.goa.gov.in/'],
+  ['gpsc_gujarat', 'Gujarat Public Service Commission', 'https://gpsc.gujarat.gov.in/'],
+  ['hpsc', 'Haryana Public Service Commission', 'https://hpsc.gov.in/'],
+  ['hppsc', 'Himachal Pradesh Public Service Commission', 'https://hppsc.hp.gov.in/'],
+  ['jkpsc', 'Jammu and Kashmir Public Service Commission', 'https://jkpsc.nic.in/'],
+  ['jpsc', 'Jharkhand Public Service Commission', 'https://www.jpsc.gov.in/'],
+  ['kpsc', 'Karnataka Public Service Commission', 'https://kpsc.kar.nic.in/'],
+  ['kerala_psc', 'Kerala Public Service Commission', 'https://www.keralapsc.gov.in/'],
+  ['mppsc', 'Madhya Pradesh Public Service Commission', 'https://mppsc.mp.gov.in/'],
+  ['mpsc', 'Maharashtra Public Service Commission', 'https://mpsc.gov.in/'],
+  ['mpsc_manipur', 'Manipur Public Service Commission', 'https://mpscmanipur.gov.in/'],
+  ['mpsc_meghalaya', 'Meghalaya Public Service Commission', 'https://mpsc.meghalaya.gov.in/'],
+  ['mpsc_mizoram', 'Mizoram Public Service Commission', 'https://mpsc.mizoram.gov.in/'],
+  ['npsc', 'Nagaland Public Service Commission', 'https://npsc.nagaland.gov.in/'],
+  ['opsc', 'Odisha Public Service Commission', 'https://www.opsc.gov.in/'],
+  ['ppsc', 'Punjab Public Service Commission', 'https://www.ppsc.gov.in/'],
+  ['rpsc', 'Rajasthan Public Service Commission', 'https://rpsc.rajasthan.gov.in/'],
+  ['spsc_sikkim', 'Sikkim Public Service Commission', 'https://spsc.sikkim.gov.in/'],
+  ['tgpsc', 'Telangana Public Service Commission', 'https://www.tgpsc.gov.in/'],
+  ['tpsc_tripura', 'Tripura Public Service Commission', 'https://tpsc.tripura.gov.in/'],
+  ['uppsc', 'Uttar Pradesh Public Service Commission', 'https://uppsc.up.nic.in/'],
+  ['ukpsc', 'Uttarakhand Public Service Commission', 'https://psc.uk.gov.in/'],
+  ['wbpsc', 'West Bengal Public Service Commission', 'https://psc.wb.gov.in/']
+].map(([key, name, url]) => ({
+  key: `state_psc_${key}`,
+  category: 'state_psc',
+  name,
+  url,
+  homepage: url,
+  enabled: false,
+  requiresManualReview: true,
+  status: 'NEEDS_MANUAL_REVIEW',
+  parserType: 'html_links',
+  expectedFields: ['service', 'detailsLink']
+}));
+
 export const ALL_INGESTION_SOURCES = [
   ...OFFICIAL_EXAM_SOURCES.map((s) => ({
     ...s,
     coverageTier: s.coverageTier || 'national_state'
   })),
+  ...STATE_PSC_DIRECTORY_SOURCES,
   ...TN_38_DISTRICT_SOURCES
 ];
 
