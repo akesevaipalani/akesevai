@@ -63,7 +63,7 @@ export function parseIcmrRecruitmentHtml(html, sourceConfig = {}) {
   const seen = new Set();
   $('table').each((_, table) => {
     const headerCells = $(table).find('tr').first().find('th,td');
-    const headers = headerCells.map((__, cell) => $(cell).text().replace(/\\s+/g, ' ').trim().toLowerCase()).get();
+    const headers = headerCells.map((__, cell) => $(cell).text().replace(/\s+/g, ' ').trim().toLowerCase()).get();
     const findCol = (patterns, fallback) => {
       const index = headers.findIndex((header) => patterns.some((pattern) => header.includes(pattern)));
       return index >= 0 ? index : fallback;
@@ -75,9 +75,9 @@ export function parseIcmrRecruitmentHtml(html, sourceConfig = {}) {
     $(table).find('tr').slice(1).each((__, row) => {
       const cells = $(row).find('td');
       if (cells.length <= Math.max(titleIndex, deadlineIndex)) return;
-      const title = $(cells[titleIndex]).text().replace(/\\s+/g, ' ').trim();
-      if (!title || title.length < 5 || isNonRecruitmentNotice(title) || /\\b(result|shortlist|selected candidates|admit card|answer key|corrigendum|cancellation)\\b/i.test(title) || seen.has(title.toLowerCase())) return;
-      const deadlineRaw = $(cells[deadlineIndex]).text().replace(/\\s+/g, ' ').trim();
+      const title = $(cells[titleIndex]).text().replace(/\s+/g, ' ').trim();
+      if (!title || title.length < 5 || isNonRecruitmentNotice(title) || /\b(result|shortlist|selected candidates|admit card|answer key|corrigendum|cancellation)\b/i.test(title) || seen.has(title.toLowerCase())) return;
+      const deadlineRaw = $(cells[deadlineIndex]).text().replace(/\s+/g, ' ').trim();
       const noticeAnchor = $(cells[noticeIndex]).find('a[href]').first();
       const applyAnchor = $(cells[applyIndex]).find('a[href]').first();
       const sourceUrl = sourceConfig.url || 'https://recruitment.icmr.org.in/';
