@@ -79,6 +79,49 @@ export const OFFICIAL_EXAM_SOURCES = [
     expectedFields: ['service', 'openingDate', 'detailsLink']
   },
 
+  {
+    key: 'canara_bank_careers', category: 'banking', name: 'Canara Bank Recruitment',
+    url: 'https://www.canarabank.bank.in/pages/Recruitment', homepage: 'https://www.canarabank.bank.in/pages/Recruitment', enabled: false,
+    requiresManualReview: true, status: 'NEEDS_MANUAL_REVIEW',
+    parserType: 'html_links', expectedFields: ['service', 'detailsLink']
+  },
+  {
+    key: 'union_bank_careers', category: 'banking', name: 'Union Bank of India Recruitment',
+    url: 'https://www.unionbankofindia.bank.in/en/common/recruitment', homepage: 'https://www.unionbankofindia.bank.in/en/common/recruitment', enabled: false,
+    requiresManualReview: true, status: 'NEEDS_MANUAL_REVIEW',
+    parserType: 'html_links', expectedFields: ['service', 'detailsLink']
+  },
+  {
+    key: 'indian_bank_careers', category: 'banking', name: 'Indian Bank Careers',
+    url: 'https://indianbank.bank.in/en/career', homepage: 'https://indianbank.bank.in/en/career', enabled: false,
+    requiresManualReview: true, status: 'NEEDS_MANUAL_REVIEW',
+    parserType: 'html_links', expectedFields: ['service', 'detailsLink']
+  },
+  {
+    key: 'central_bank_careers', category: 'banking', name: 'Central Bank of India Recruitment',
+    url: 'https://www.centralbankofindia.co.in/en/recruitments', homepage: 'https://www.centralbankofindia.co.in/en/recruitments', enabled: false,
+    requiresManualReview: true, status: 'NEEDS_MANUAL_REVIEW',
+    parserType: 'html_links', expectedFields: ['service', 'detailsLink']
+  },
+  {
+    key: 'bank_of_india_careers', category: 'banking', name: 'Bank of India Careers',
+    url: 'https://bankofindia.bank.in/career/recruitment-notice', homepage: 'https://bankofindia.bank.in/career/recruitment-notice', enabled: false,
+    requiresManualReview: true, status: 'NEEDS_MANUAL_REVIEW',
+    parserType: 'html_links', expectedFields: ['service', 'detailsLink']
+  },
+  {
+    key: 'iob_careers', category: 'banking', name: 'Indian Overseas Bank Careers',
+    url: 'https://www.iob.in/Careers', homepage: 'https://www.iob.in/Careers', enabled: false,
+    requiresManualReview: true, status: 'NEEDS_MANUAL_REVIEW',
+    parserType: 'html_links', expectedFields: ['service', 'detailsLink']
+  },
+  {
+    key: 'exim_bank_careers', category: 'banking', name: 'Export-Import Bank of India Careers',
+    url: 'https://www.eximbankindia.in/careers', homepage: 'https://www.eximbankindia.in/careers', enabled: false,
+    requiresManualReview: true, status: 'NEEDS_MANUAL_REVIEW',
+    parserType: 'html_links', expectedFields: ['service', 'detailsLink']
+  },
+
   // --- 3. RAILWAY RECRUITMENT ---
   {
     key: 'rrb_chennai',
@@ -316,49 +359,6 @@ export const TN_38_DISTRICT_SOURCES = TAMIL_NADU_38_DISTRICTS.map((d) => ({
 // State PSC directory cross-checked against the official UPSC State PSC directory.
 // These entries are deliberately disabled until each portal's live recruitment page,
 // parser, domain policy and sample-notice extraction pass source-specific validation.
-  {
-    key: 'canara_bank_careers', category: 'banking', name: 'Canara Bank Recruitment',
-    url: 'https://www.canarabank.bank.in/pages/Recruitment', homepage: 'https://www.canarabank.bank.in/pages/Recruitment', enabled: false,
-    requiresManualReview: true, status: 'NEEDS_MANUAL_REVIEW',
-    parserType: 'html_links', expectedFields: ['service', 'detailsLink']
-  },
-  {
-    key: 'union_bank_careers', category: 'banking', name: 'Union Bank of India Recruitment',
-    url: 'https://www.unionbankofindia.bank.in/en/common/recruitment', homepage: 'https://www.unionbankofindia.bank.in/en/common/recruitment', enabled: false,
-    requiresManualReview: true, status: 'NEEDS_MANUAL_REVIEW',
-    parserType: 'html_links', expectedFields: ['service', 'detailsLink']
-  },
-  {
-    key: 'indian_bank_careers', category: 'banking', name: 'Indian Bank Careers',
-    url: 'https://indianbank.bank.in/en/career', homepage: 'https://indianbank.bank.in/en/career', enabled: false,
-    requiresManualReview: true, status: 'NEEDS_MANUAL_REVIEW',
-    parserType: 'html_links', expectedFields: ['service', 'detailsLink']
-  },
-  {
-    key: 'central_bank_careers', category: 'banking', name: 'Central Bank of India Recruitment',
-    url: 'https://www.centralbankofindia.co.in/en/recruitments', homepage: 'https://www.centralbankofindia.co.in/en/recruitments', enabled: false,
-    requiresManualReview: true, status: 'NEEDS_MANUAL_REVIEW',
-    parserType: 'html_links', expectedFields: ['service', 'detailsLink']
-  },
-  {
-    key: 'bank_of_india_careers', category: 'banking', name: 'Bank of India Careers',
-    url: 'https://bankofindia.bank.in/career/recruitment-notice', homepage: 'https://bankofindia.bank.in/career/recruitment-notice', enabled: false,
-    requiresManualReview: true, status: 'NEEDS_MANUAL_REVIEW',
-    parserType: 'html_links', expectedFields: ['service', 'detailsLink']
-  },
-  {
-    key: 'iob_careers', category: 'banking', name: 'Indian Overseas Bank Careers',
-    url: 'https://www.iob.in/Careers', homepage: 'https://www.iob.in/Careers', enabled: false,
-    requiresManualReview: true, status: 'NEEDS_MANUAL_REVIEW',
-    parserType: 'html_links', expectedFields: ['service', 'detailsLink']
-  },
-  {
-    key: 'exim_bank_careers', category: 'banking', name: 'Export-Import Bank of India Careers',
-    url: 'https://www.eximbankindia.in/careers', homepage: 'https://www.eximbankindia.in/careers', enabled: false,
-    requiresManualReview: true, status: 'NEEDS_MANUAL_REVIEW',
-    parserType: 'html_links', expectedFields: ['service', 'detailsLink']
-  },
-
 export const STATE_PSC_DIRECTORY_SOURCES = [
   ['arunachal_psc', 'Arunachal Pradesh Public Service Commission', 'https://appsc.gov.in/'],
   ['andhra_psc', 'Andhra Pradesh Public Service Commission', 'https://psc.ap.gov.in/'],
