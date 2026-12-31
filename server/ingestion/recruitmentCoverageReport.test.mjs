@@ -10,6 +10,7 @@ test('recruitment coverage report distinguishes registered sources from verified
   assert.ok(report.tamilNadu.enabledCollectorateScraperSources <= 38);
   assert.equal(report.india.allStatePscCoverageVerified, false);
   assert.ok(report.india.scraperWiredSources >= report.india.enabledScraperSources);
+  assert.ok(report.india.scraperWiredSources >= 24, 'central agencies, insurance, PSU and seven additional bank parsers must be counted as wired');
   assert.ok(report.india.manualReviewSources >= 28);
   assert.ok(report.india.registeredWithoutScraper > 0);
   assert.equal(report.india.enabledWithoutScraper, 0, 'enabled district sources handled by the district scraper must not be flagged as unconnected');

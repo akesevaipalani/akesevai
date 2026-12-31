@@ -7,7 +7,7 @@ const SCRAPER_WIRED_SOURCE_KEYS = new Set([
   'tnpsc', 'tnusrb', 'trb_tn', 'mrb_tn', 'ibps', 'sbi_careers', 'rbi_vacancies',
   'upsc_active', 'ssc_notices', 'rrb_chennai', 'india_post_gds', 'indian_army',
   'indian_navy', 'indian_airforce', 'ctet_cbse', 'kvs_delhi', 'lic_careers',
-  'niacl_careers', 'bel_psu', 'bhel_psu'
+  'niacl_careers', 'bel_psu', 'bhel_psu', 'isro_careers', 'drdo_careers', 'ncs_govt_jobs', 'nabard_careers', 'gic_careers', 'canara_bank_careers', 'union_bank_careers', 'indian_bank_careers', 'central_bank_careers', 'bank_of_india_careers', 'iob_careers', 'exim_bank_careers'
 ]);
 
 function isScraperWiredSource(source) {
