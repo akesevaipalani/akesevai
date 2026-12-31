@@ -6,6 +6,16 @@ import { getAllowedHostsForSource } from './officialDomainPolicy.js';
 
 const allSources = [...OFFICIAL_EXAM_SOURCES, ...STATE_PSC_DIRECTORY_SOURCES, ...TN_38_DISTRICT_SOURCES];
 
+
+test('all 38 district collectorates and all catalogued district departments/local bodies resolve to the district scraper', () => {
+  for (const source of TN_38_DISTRICT_SOURCES) {
+    assert.equal(typeof getScraperForSource(source.key), 'function', source.key + ' must route to district scraper');
+  }
+  for (const source of DISTRICT_OFFICIAL_SOURCES_REGISTRY) {
+    assert.equal(typeof getScraperForSource(source.sourceKey), 'function', source.sourceKey + ' must route to district scraper');
+  }
+});
+
 test('every enabled official recruitment source has a scraper and an explicit notice-domain policy', () => {
   const enabled = allSources.filter((source) => source.enabled === true);
   assert.ok(enabled.length > 0);

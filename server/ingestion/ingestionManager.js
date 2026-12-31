@@ -63,6 +63,7 @@ import {
   scrapeBelNotifications,
   scrapeBhelNotifications
 } from './scrapers/insurancePsuScraper.js';
+import { DISTRICT_OFFICIAL_SOURCES_REGISTRY } from './districtSourcesInventory.js';
 import { scrapePilotDistrictSource } from './scrapers/districtRecruitmentScraper.js';
 
 // Handler map from source key to scraper function
@@ -99,6 +100,8 @@ const SCRAPER_MAP = {
   aiims_exams: scrapeCentralRecruitmentLinks,
   central_univ_cutn: scrapeCentralRecruitmentLinks,
   ...Object.fromEntries(STATE_PSC_DIRECTORY_SOURCES.map((source) => [source.key, scrapeCentralRecruitmentLinks])),
+  ...Object.fromEntries(TN_38_DISTRICT_SOURCES.map((source) => [source.key, scrapePilotDistrictSource])),
+  ...Object.fromEntries(DISTRICT_OFFICIAL_SOURCES_REGISTRY.map((source) => [source.sourceKey, scrapePilotDistrictSource])),
   indian_army: scrapeIndianArmyNotifications,
   indian_navy: scrapeIndianNavyNotifications,
   indian_airforce: scrapeIndianAirforceNotifications,
