@@ -2,6 +2,7 @@
 import * as cheerio from 'cheerio';
 import { safeFetchHtml } from '../fetchHelper.js';
 import { EXPLICIT_SOURCE_DOMAIN_MAP, validateExplicitSourceUrl } from '../officialDomainPolicy.js';
+import { findRegisteredSourceByKey } from '../sourcesConfig.js';
 import { toKolkataIsoDate } from '../../../src/utils/notificationDateHelper.js';
 import { isNonRecruitmentNotice } from '../trustScoringEngine.js';
 
@@ -9,7 +10,7 @@ function withSourceKey(sourceConfig, options = {}, fallbackKey = '') {
   const canonicalFallback = String(fallbackKey || '').trim();
   const configKey = String(sourceConfig?.key || '').trim();
   const callerKey = String(options?.sourceKey || '').trim();
-  const isRegistered = (key) => Boolean(key && Object.prototype.hasOwnProperty.call(EXPLICIT_SOURCE_DOMAIN_MAP, key));
+  const isRegistered = (key) => Boolean(key && (Object.prototype.hasOwnProperty.call(EXPLICIT_SOURCE_DOMAIN_MAP, key) || (key.startsWith('state_psc_') && findRegisteredSourceByKey(key))));
 
   let resolvedKey = '';
   if (isRegistered(canonicalFallback)) {
@@ -61,7 +62,8 @@ const CENTRAL_EXCLUDE_KEYWORDS = /\b(result|shortlist|selected candidates|admit 
 
 export function parseCentralRecruitmentLinks(html, sourceConfig = {}) {
   const sourceKey = String(sourceConfig.key || '');
-  if (!['isro_careers', 'drdo_careers', 'bhel_psu', 'ncs_govt_jobs', 'nabard_careers', 'gic_careers', 'canara_bank_careers', 'union_bank_careers', 'indian_bank_careers', 'central_bank_careers', 'bank_of_india_careers', 'iob_careers', 'exim_bank_careers', 'indian_coast_guard', 'capf_crpf', 'csir_careers', 'icar_asrb', 'aiims_exams', 'central_univ_cutn'].includes(sourceKey)) return [];
+  const isStatePsc = sourceKey.startsWith('state_psc_') && Boolean(findRegisteredSourceByKey(sourceKey));
+  if (!isStatePsc && !['isro_careers', 'drdo_careers', 'bhel_psu', 'ncs_govt_jobs', 'nabard_careers', 'gic_careers', 'canara_bank_careers', 'union_bank_careers', 'indian_bank_careers', 'central_bank_careers', 'bank_of_india_careers', 'iob_careers', 'exim_bank_careers', 'indian_coast_guard', 'capf_crpf', 'csir_careers', 'icar_asrb', 'aiims_exams', 'central_univ_cutn'].includes(sourceKey)) return [];
   const baseUrl = sourceConfig.url || '';
   const sourceMeta = {
     isro_careers: ['Indian Space Research Organisation (ISRO)', 'central_scientific'],
@@ -84,8 +86,10 @@ export function parseCentralRecruitmentLinks(html, sourceConfig = {}) {
     aiims_exams: ['All India Institute of Medical Sciences (AIIMS)', 'medical'],
     central_univ_cutn: ['Central University of Tamil Nadu', 'education']
   }[sourceKey];
-  if (!baseUrl || !sourceMeta) return [];
-  const [organization, category] = sourceMeta;
+  const registeredPsc = isStatePsc ? findRegisteredSourceByKey(sourceKey) : null;
+  const resolvedMeta = sourceMeta || (registeredPsc ? [registeredPsc.name, 'state_psc'] : null);
+  if (!baseUrl || !resolvedMeta) return [];
+  const [organization, category] = resolvedMeta;
   const $ = cheerio.load(String(html || ''));
   const seen = new Set();
   const items = [];
@@ -112,7 +116,7 @@ export function parseCentralRecruitmentLinks(html, sourceConfig = {}) {
 
 export async function scrapeCentralRecruitmentLinks(sourceConfig, options = {}) {
   const sourceKey = sourceConfig.key;
-  if (!['isro_careers', 'drdo_careers', 'bhel_psu', 'ncs_govt_jobs', 'nabard_careers', 'gic_careers', 'canara_bank_careers', 'union_bank_careers', 'indian_bank_careers', 'central_bank_careers', 'bank_of_india_careers', 'iob_careers', 'exim_bank_careers', 'indian_coast_guard', 'capf_crpf', 'csir_careers', 'icar_asrb', 'aiims_exams', 'central_univ_cutn'].includes(sourceKey)) return { success: false, source: sourceKey, items: [], error: 'Unsupported central recruitment source' };
+  if (!(sourceKey.startsWith('state_psc_') && findRegisteredSourceByKey(sourceKey)) && !['isro_careers', 'drdo_careers', 'bhel_psu', 'ncs_govt_jobs', 'nabard_careers', 'gic_careers', 'canara_bank_careers', 'union_bank_careers', 'indian_bank_careers', 'central_bank_careers', 'bank_of_india_careers', 'iob_careers', 'exim_bank_careers', 'indian_coast_guard', 'capf_crpf', 'csir_careers', 'icar_asrb', 'aiims_exams', 'central_univ_cutn'].includes(sourceKey)) return { success: false, source: sourceKey, items: [], error: 'Unsupported central recruitment source' };
   const url = sourceConfig.url;
   const res = await safeFetchHtml(url, withSourceKey(sourceConfig, options, sourceKey));
   if (!res.ok) return { success: false, source: sourceKey, status: res.status, failureCode: res.failureCode, error: res.error, items: [] };

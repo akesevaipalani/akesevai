@@ -58,3 +58,10 @@ test('new central recruitment portals are registered with exact HTTPS domains bu
     assert.equal(validateExplicitSourceUrl('https://fake.' + host + '/jobs', key, 'notice').valid, false);
   }
 });
+test('all 28 state PSC sources are registered in the generic scraper map and coverage inventory', async () => {
+  const fs = await import('node:fs/promises');
+  const manager = await fs.readFile(new URL('./ingestionManager.js', import.meta.url), 'utf8');
+  const report = await fs.readFile(new URL('./recruitmentCoverageReport.js', import.meta.url), 'utf8');
+  assert.match(manager, /\.\.\.Object\.fromEntries\(STATE_PSC_DIRECTORY_SOURCES\.map\(\(source\) => \[source\.key, scrapeCentralRecruitmentLinks\]\)\)/);
+  assert.match(report, /STATE_PSC_DIRECTORY_SOURCES\.map\(\(source\) => source\.key\)/);
+});

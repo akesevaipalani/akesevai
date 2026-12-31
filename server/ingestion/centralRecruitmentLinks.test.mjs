@@ -68,3 +68,17 @@ test('six additional central sources are parser-routed with manual review safegu
   assert.equal(items[0].ingestionStatus,'pending_review');
  }
 });
+test('all 28 state PSC sources route through exact-host parser in manual-review mode', () => {
+  for (const source of STATE_PSC_DIRECTORY_SOURCES) {
+    const html = '<a href="/recruitment-notification">Recruitment Notification for eligible candidates</a><a href="https://evil.example/recruitment">Recruitment Vacancy</a>';
+    const items = parseCentralRecruitmentLinks(html, source);
+    assert.equal(items.length, 1, source.key);
+    assert.equal(items[0].sourceKey, source.key);
+    assert.equal(items[0].organization, source.name);
+    assert.equal(items[0].category, 'state_psc');
+    assert.equal(items[0].detailsLink, new URL('/recruitment-notification', source.url).toString());
+    assert.equal(items[0].applyLink, '');
+    assert.equal(items[0].requiresManualReview, true);
+    assert.equal(items[0].ingestionStatus, 'pending_review');
+  }
+});

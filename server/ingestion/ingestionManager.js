@@ -3,6 +3,7 @@
 
 import {
   OFFICIAL_EXAM_SOURCES,
+  STATE_PSC_DIRECTORY_SOURCES,
   ALL_INGESTION_SOURCES,
   INGESTION_CONFIG,
   findRegisteredSourceByKey,
@@ -97,6 +98,7 @@ const SCRAPER_MAP = {
   icar_asrb: scrapeCentralRecruitmentLinks,
   aiims_exams: scrapeCentralRecruitmentLinks,
   central_univ_cutn: scrapeCentralRecruitmentLinks,
+  ...Object.fromEntries(STATE_PSC_DIRECTORY_SOURCES.map((source) => [source.key, scrapeCentralRecruitmentLinks])),
   indian_army: scrapeIndianArmyNotifications,
   indian_navy: scrapeIndianNavyNotifications,
   indian_airforce: scrapeIndianAirforceNotifications,
