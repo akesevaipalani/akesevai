@@ -25,7 +25,7 @@ test('district department taxonomy and generated registry cover every district',
   for (const district of TAMIL_NADU_38_DISTRICTS) {
     const rows = districtSources.filter((s) => s.districtId === district.id);
     assert.ok(rows.some((s) => s.sourceKey === 'dist_' + district.id + '_collectorate'));
-    assert.ok(rows.some((s) => s.sourceKey === 'dist_' + district.id + '_health'));
+    assert.ok(rows.some((s) => s.sourceKey === 'dist_' + district.id + '_health_society'));
     assert.ok(rows.some((s) => s.sourceKey === 'dist_' + district.id + '_drda'));
     assert.ok(rows.some((s) => s.sourceKey === 'dist_' + district.id + '_ecourts'));
     assert.ok(rows.every((s) => s.enabled === false && s.requiresManualReview === true), district.id);
