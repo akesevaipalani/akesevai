@@ -83,3 +83,28 @@ test('all 28 state PSC sources route through exact-host parser in manual-review 
     assert.equal(items[0].ingestionStatus, 'pending_review');
   }
 });
+
+test('armed forces, national education, insurance and BEL sources are accepted by the central parser', () => {
+ const sources = [
+  ['indian_army','https://joinindianarmy.nic.in/','Indian Army','central_defence'],
+  ['indian_navy','https://www.joinindiannavy.gov.in/','Indian Navy','central_defence'],
+  ['indian_airforce','https://careerairforce.gov.in/','Indian Air Force','central_defence'],
+  ['ctet_cbse','https://ctet.nic.in/','Central Teacher Eligibility Test (CTET)','education'],
+  ['kvs_delhi','https://kvs.gov.in/','Kendriya Vidyalaya Sangathan (KVS)','education'],
+  ['lic_careers','https://licindia.in/','Life Insurance Corporation of India (LIC)','insurance'],
+  ['niacl_careers','https://www.newindia.co.in/','The New India Assurance Company Limited (NIACL)','insurance'],
+  ['bel_psu','https://bel-india.in/','Bharat Electronics Limited (BEL)','psu']
+ ];
+ for (const [key,url,organization,category] of sources) {
+  const html='<a href="/recruitment-notification">Recruitment Notification for eligible candidates</a><a href="https://evil.example/recruitment">Recruitment Vacancy</a>';
+  const items=parseCentralRecruitmentLinks(html,{key,url});
+  assert.equal(items.length,1,key);
+  assert.equal(items[0].sourceKey,key);
+  assert.equal(items[0].organization,organization);
+  assert.equal(items[0].category,category);
+  assert.equal(items[0].detailsLink,new URL('/recruitment-notification',url).toString());
+  assert.equal(items[0].applyLink,'');
+  assert.equal(items[0].requiresManualReview,true);
+  assert.equal(items[0].ingestionStatus,'pending_review');
+ }
+});

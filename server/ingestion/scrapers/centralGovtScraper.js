@@ -63,7 +63,7 @@ const CENTRAL_EXCLUDE_KEYWORDS = /\b(result|shortlist|selected candidates|admit 
 export function parseCentralRecruitmentLinks(html, sourceConfig = {}) {
   const sourceKey = String(sourceConfig.key || '');
   const isStatePsc = sourceKey.startsWith('state_psc_') && Boolean(findRegisteredSourceByKey(sourceKey));
-  if (!isStatePsc && !['isro_careers', 'drdo_careers', 'bhel_psu', 'ncs_govt_jobs', 'nabard_careers', 'gic_careers', 'canara_bank_careers', 'union_bank_careers', 'indian_bank_careers', 'central_bank_careers', 'bank_of_india_careers', 'iob_careers', 'exim_bank_careers', 'indian_coast_guard', 'capf_crpf', 'csir_careers', 'icar_asrb', 'aiims_exams', 'central_univ_cutn'].includes(sourceKey)) return [];
+  if (!isStatePsc && !['isro_careers', 'drdo_careers', 'bhel_psu', 'ncs_govt_jobs', 'nabard_careers', 'gic_careers', 'canara_bank_careers', 'union_bank_careers', 'indian_bank_careers', 'central_bank_careers', 'bank_of_india_careers', 'iob_careers', 'exim_bank_careers', 'indian_army', 'indian_navy', 'indian_airforce', 'ctet_cbse', 'kvs_delhi', 'lic_careers', 'niacl_careers', 'bel_psu', 'indian_coast_guard', 'capf_crpf', 'csir_careers', 'icar_asrb', 'aiims_exams', 'central_univ_cutn'].includes(sourceKey)) return [];
   const baseUrl = sourceConfig.url || '';
   const sourceMeta = {
     isro_careers: ['Indian Space Research Organisation (ISRO)', 'central_scientific'],
@@ -79,6 +79,14 @@ export function parseCentralRecruitmentLinks(html, sourceConfig = {}) {
     bank_of_india_careers: ['Bank of India', 'banking'],
     iob_careers: ['Indian Overseas Bank', 'banking'],
     exim_bank_careers: ['Export-Import Bank of India', 'banking'],
+    indian_army: ['Indian Army', 'central_defence'],
+    indian_navy: ['Indian Navy', 'central_defence'],
+    indian_airforce: ['Indian Air Force', 'central_defence'],
+    ctet_cbse: ['Central Teacher Eligibility Test (CTET)', 'education'],
+    kvs_delhi: ['Kendriya Vidyalaya Sangathan (KVS)', 'education'],
+    lic_careers: ['Life Insurance Corporation of India (LIC)', 'insurance'],
+    niacl_careers: ['The New India Assurance Company Limited (NIACL)', 'insurance'],
+    bel_psu: ['Bharat Electronics Limited (BEL)', 'psu'],
     indian_coast_guard: ['Indian Coast Guard', 'central_defence'],
     capf_crpf: ['Central Reserve Police Force (CRPF)', 'central_defence'],
     csir_careers: ['Council of Scientific and Industrial Research (CSIR)', 'central_scientific'],
@@ -116,7 +124,7 @@ export function parseCentralRecruitmentLinks(html, sourceConfig = {}) {
 
 export async function scrapeCentralRecruitmentLinks(sourceConfig, options = {}) {
   const sourceKey = sourceConfig.key;
-  if (!(sourceKey.startsWith('state_psc_') && findRegisteredSourceByKey(sourceKey)) && !['isro_careers', 'drdo_careers', 'bhel_psu', 'ncs_govt_jobs', 'nabard_careers', 'gic_careers', 'canara_bank_careers', 'union_bank_careers', 'indian_bank_careers', 'central_bank_careers', 'bank_of_india_careers', 'iob_careers', 'exim_bank_careers', 'indian_coast_guard', 'capf_crpf', 'csir_careers', 'icar_asrb', 'aiims_exams', 'central_univ_cutn'].includes(sourceKey)) return { success: false, source: sourceKey, items: [], error: 'Unsupported central recruitment source' };
+  if (!(sourceKey.startsWith('state_psc_') && findRegisteredSourceByKey(sourceKey)) && !['isro_careers', 'drdo_careers', 'bhel_psu', 'ncs_govt_jobs', 'nabard_careers', 'gic_careers', 'canara_bank_careers', 'union_bank_careers', 'indian_bank_careers', 'central_bank_careers', 'bank_of_india_careers', 'iob_careers', 'exim_bank_careers', 'indian_army', 'indian_navy', 'indian_airforce', 'ctet_cbse', 'kvs_delhi', 'lic_careers', 'niacl_careers', 'bel_psu', 'indian_coast_guard', 'capf_crpf', 'csir_careers', 'icar_asrb', 'aiims_exams', 'central_univ_cutn'].includes(sourceKey)) return { success: false, source: sourceKey, items: [], error: 'Unsupported central recruitment source' };
   const url = sourceConfig.url;
   const res = await safeFetchHtml(url, withSourceKey(sourceConfig, options, sourceKey));
   if (!res.ok) return { success: false, source: sourceKey, status: res.status, failureCode: res.failureCode, error: res.error, items: [] };
