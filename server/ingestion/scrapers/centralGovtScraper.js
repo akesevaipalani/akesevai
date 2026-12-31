@@ -56,6 +56,48 @@ export function resolveUrlSafe(href, baseUrl) {
   return parsed.toString();
 }
 
+const CENTRAL_RECRUITMENT_KEYWORDS = /\\b(recruitment|career|careers|vacanc(?:y|ies)|advertisement|notification|scientist|engineer|technical officer|apprentice|fellowship|project staff)\\b/i;
+const CENTRAL_EXCLUDE_KEYWORDS = /\\b(result|shortlist|selected candidates|admit card|answer key|corrigendum|cancellation|tender|procurement)\\b/i;
+
+export function parseCentralRecruitmentLinks(html, sourceConfig = {}) {
+  const sourceKey = String(sourceConfig.key || '');
+  if (!['isro_careers', 'drdo_careers'].includes(sourceKey)) return [];
+  const baseUrl = sourceConfig.url || (sourceKey === 'isro_careers' ? 'https://www.isro.gov.in/CareerOpportunities.html' : 'https://drdo.gov.in/drdo/en/how-can-i-join-drdo');
+  const organization = sourceKey === 'isro_careers' ? 'Indian Space Research Organisation (ISRO)' : 'Defence Research and Development Organisation (DRDO)';
+  const category = sourceKey === 'isro_careers' ? 'central_scientific' : 'central_defence_research';
+  const $ = cheerio.load(String(html || ''));
+  const seen = new Set();
+  const items = [];
+  $('a[href]').each((_, node) => {
+    const title = $(node).text().replace(/\\s+/g, ' ').trim();
+    if (!title || title.length < 8 || !CENTRAL_RECRUITMENT_KEYWORDS.test(title) || CENTRAL_EXCLUDE_KEYWORDS.test(title)) return;
+    const resolved = resolveUrlSafe($(node).attr('href'), baseUrl);
+    if (!resolved) return;
+    const validation = validateExplicitSourceUrl(resolved, sourceKey, 'notice');
+    if (!validation.valid) return;
+    const key = title.toLowerCase() + '|' + resolved;
+    if (seen.has(key)) return;
+    seen.add(key);
+    items.push({
+      sourceKey, category, organization, service: title, postName: title,
+      notificationNo: '', openingDate: '', closingDate: '', examDate: 'To Be Announced',
+      qualification: 'Refer Official Notification', ageLimit: 'Refer Official Notification',
+      applicationFee: 'Refer Official Notification', vacancies: 'Not Specified',
+      detailsLink: resolved, applyLink: baseUrl, source: 'Official Recruitment Website', sourceUrl: baseUrl
+    });
+  });
+  return items.slice(0, 30);
+}
+
+export async function scrapeCentralRecruitmentLinks(sourceConfig, options = {}) {
+  const sourceKey = sourceConfig.key;
+  if (!['isro_careers', 'drdo_careers'].includes(sourceKey)) return { success: false, source: sourceKey, items: [], error: 'Unsupported central recruitment source' };
+  const url = sourceConfig.url;
+  const res = await safeFetchHtml(url, withSourceKey(sourceConfig, options, sourceKey));
+  if (!res.ok) return { success: false, source: sourceKey, status: res.status, failureCode: res.failureCode, error: res.error, items: [] };
+  return { success: true, source: sourceKey, items: parseCentralRecruitmentLinks(res.html, { ...sourceConfig, url }) };
+}
+
 /** Parse the current ICMR recruitment portal table into normalized notices. */
 export function parseIcmrRecruitmentHtml(html, sourceConfig = {}) {
   const $ = cheerio.load(String(html || ''));

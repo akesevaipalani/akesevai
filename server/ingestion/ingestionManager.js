@@ -48,7 +48,7 @@ import {
 
 import { scrapeTnpscNotifications, scrapeTnusrbNotifications, scrapeTrbNotifications, scrapeMrbNotifications } from './scrapers/tnStateScraper.js';
 import { scrapeIbpsNotifications, scrapeSbiNotifications, scrapeRbiNotifications } from './scrapers/bankingScraper.js';
-import { scrapeUpscNotifications, scrapeSscNotifications, scrapeRrbNotifications, scrapeIndiaPostNotifications, scrapeIcmrRecruitmentNotifications } from './scrapers/centralGovtScraper.js';
+import { scrapeUpscNotifications, scrapeSscNotifications, scrapeRrbNotifications, scrapeIndiaPostNotifications, scrapeIcmrRecruitmentNotifications, scrapeCentralRecruitmentLinks } from './scrapers/centralGovtScraper.js';
 import {
   scrapeIndianArmyNotifications,
   scrapeIndianNavyNotifications,
@@ -78,6 +78,8 @@ const SCRAPER_MAP = {
   rrb_chennai: scrapeRrbNotifications,
   india_post_gds: scrapeIndiaPostNotifications,
   icmr_recruitment: scrapeIcmrRecruitmentNotifications,
+  isro_careers: scrapeCentralRecruitmentLinks,
+  drdo_careers: scrapeCentralRecruitmentLinks,
   indian_army: scrapeIndianArmyNotifications,
   indian_navy: scrapeIndianNavyNotifications,
   indian_airforce: scrapeIndianAirforceNotifications,
