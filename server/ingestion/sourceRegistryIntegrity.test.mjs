@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { OFFICIAL_EXAM_SOURCES, STATE_PSC_DIRECTORY_SOURCES, TN_38_DISTRICT_SOURCES } from './sourcesConfig.js';
 import { getScraperForSource } from './ingestionManager.js';
 import { getAllowedHostsForSource } from './officialDomainPolicy.js';
+import { DISTRICT_OFFICIAL_SOURCES_REGISTRY } from './districtSourcesInventory.js';
 
 const allSources = [...OFFICIAL_EXAM_SOURCES, ...STATE_PSC_DIRECTORY_SOURCES, ...TN_38_DISTRICT_SOURCES];
 
