@@ -327,7 +327,7 @@ export const OFFICIAL_EXAM_SOURCES = [
     enabled: true,
     parserType: 'html_links',
     expectedFields: ['service', 'detailsLink']
-  }
+  },
   { key: 'indian_coast_guard', category: 'central_government', name: 'Indian Coast Guard Recruitment', url: 'https://joinindiancoastguard.cdac.in/', homepage: 'https://joinindiancoastguard.cdac.in/', enabled: false, requiresManualReview: true, status: 'NEEDS_MANUAL_REVIEW', parserType: 'html_links', expectedFields: ['service', 'detailsLink'] },
   { key: 'capf_crpf', category: 'central_government', name: 'Central Reserve Police Force Recruitment', url: 'https://rect.crpf.gov.in/', homepage: 'https://rect.crpf.gov.in/', enabled: false, requiresManualReview: true, status: 'NEEDS_MANUAL_REVIEW', parserType: 'html_links', expectedFields: ['service', 'detailsLink'] },
   { key: 'csir_careers', category: 'central_government', name: 'Council of Scientific and Industrial Research Careers', url: 'https://www.csir.res.in/', homepage: 'https://www.csir.res.in/', enabled: false, requiresManualReview: true, status: 'NEEDS_MANUAL_REVIEW', parserType: 'html_links', expectedFields: ['service', 'detailsLink'] },
