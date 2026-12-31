@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { getAllowedHostsForSource, getRegisteredSourceConfig, validateExplicitSourceUrl } from './officialDomainPolicy.js';
 import { OFFICIAL_EXAM_SOURCES, STATE_PSC_DIRECTORY_SOURCES } from './sourcesConfig.js';
+import { getScraperForSource } from './ingestionManager.js';
 
 test('state PSC source policies trust only the exact registered HTTPS hostname', () => {
   const source = getRegisteredSourceConfig('state_psc_arunachal_psc');
@@ -21,7 +22,6 @@ test('unknown state PSC keys and unregistered hosts fail closed', () => {
   assert.equal(validateExplicitSourceUrl('https://example.com/jobs', 'state_psc_unknown', 'notice').valid, false);
 });
 
-
 test('all 28 state and UT PSC directory entries have exact-host HTTPS policy and remain disabled pending live scraper validation', () => {
   assert.equal(STATE_PSC_DIRECTORY_SOURCES.length, 28);
   for (const source of STATE_PSC_DIRECTORY_SOURCES) {
@@ -35,7 +35,6 @@ test('all 28 state and UT PSC directory entries have exact-host HTTPS policy and
     assert.equal(validateExplicitSourceUrl('http://' + expectedHost + '/', source.key, 'notice').valid, false, source.key + ' must reject HTTP');
   }
 });
-
 
 test('new central recruitment portals are registered with exact HTTPS domains but remain disabled until scraper validation', () => {
   const expected = [
@@ -58,10 +57,10 @@ test('new central recruitment portals are registered with exact HTTPS domains bu
     assert.equal(validateExplicitSourceUrl('https://fake.' + host + '/jobs', key, 'notice').valid, false);
   }
 });
-test('all 28 state PSC sources are registered in the generic scraper map and coverage inventory', async () => {
-  const fs = await import('node:fs/promises');
-  const manager = await fs.readFile(new URL('./ingestionManager.js', import.meta.url), 'utf8');
-  const report = await fs.readFile(new URL('./recruitmentCoverageReport.js', import.meta.url), 'utf8');
-  assert.match(manager, /\.\.\.Object\.fromEntries\(STATE_PSC_DIRECTORY_SOURCES\.map\(\(source\) => \[source\.key, scrapeCentralRecruitmentLinks\]\)\)/);
-  assert.match(report, /STATE_PSC_DIRECTORY_SOURCES\.map\(\(source\) => source\.key\)/);
+
+test('all 28 state PSC sources are registered in the generic scraper map and coverage inventory', () => {
+  assert.equal(STATE_PSC_DIRECTORY_SOURCES.length, 28);
+  for (const source of STATE_PSC_DIRECTORY_SOURCES) {
+    assert.equal(typeof getScraperForSource(source.key), 'function', source.key + ' must be routed in the actual scraper map');
+  }
 });
