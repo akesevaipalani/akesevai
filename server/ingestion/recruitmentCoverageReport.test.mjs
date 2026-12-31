@@ -22,6 +22,14 @@ test('recruitment coverage report distinguishes registered sources from verified
   assert.equal(report.totals.registeredSourceRecords, report.india.registeredNationalAndStateSources + report.tamilNadu.districtsInMasterList + report.tamilNadu.departmentSourceRecords);
 });
 
+test('coverage scraper-wired counts are derived from the actual ingestion scraper map', () => {
+  const report = buildRecruitmentCoverageReport();
+  assert.equal(report.india.registeredWithoutScraper + report.india.scraperWiredSources,
+    report.india.registeredNationalAndStateSources + 38);
+  assert.equal(report.india.enabledWithoutScraper, 0);
+  assert.ok(report.totals.scraperWiredRecords <= report.totals.registeredSourceRecords);
+});
+
 test('every TN department classification appears exactly once in coverage report', () => {
   const report = buildRecruitmentCoverageReport();
   assert.equal(report.tamilNadu.departments.length, 21);

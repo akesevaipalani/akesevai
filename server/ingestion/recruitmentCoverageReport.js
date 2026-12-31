@@ -2,18 +2,11 @@
 // Counts registered sources separately from enabled/verified ingestion coverage.
 import { OFFICIAL_EXAM_SOURCES, STATE_PSC_DIRECTORY_SOURCES, TN_38_DISTRICT_SOURCES } from './sourcesConfig.js';
 import { DISTRICT_DEPARTMENT_TYPES, TAMIL_NADU_38_DISTRICTS, DISTRICT_OFFICIAL_SOURCES_REGISTRY } from './districtSourcesInventory.js';
-
-const SCRAPER_WIRED_SOURCE_KEYS = new Set([
-  'tnpsc', 'tnusrb', 'trb_tn', 'mrb_tn', 'tnrd_recruitment', 'ibps', 'sbi_careers', 'rbi_vacancies',
-  'upsc_active', 'ssc_notices', 'rrb_chennai', 'india_post_gds', 'indian_army',
-  'indian_navy', 'indian_airforce', 'ctet_cbse', 'kvs_delhi', 'lic_careers',
-  'niacl_careers', 'bel_psu', 'bhel_psu', 'isro_careers', 'drdo_careers', 'ncs_govt_jobs', 'nabard_careers', 'gic_careers', 'canara_bank_careers', 'union_bank_careers', 'indian_bank_careers', 'central_bank_careers', 'bank_of_india_careers', 'iob_careers', 'exim_bank_careers', 'indian_coast_guard', 'capf_crpf', 'csir_careers', 'icar_asrb', 'aiims_exams', 'central_univ_cutn',
-  ...STATE_PSC_DIRECTORY_SOURCES.map((source) => source.key)
-]);
+import { getScraperForSource } from './ingestionManager.js';
 
 function isScraperWiredSource(source) {
   const key = String(source?.key || source?.sourceKey || '').trim();
-  return SCRAPER_WIRED_SOURCE_KEYS.has(key) || Boolean(source?.districtId) || key.startsWith('dist_') || key.startsWith('corp_');
+  return Boolean(key && getScraperForSource(key));
 }
 
 export function buildRecruitmentCoverageReport() {
