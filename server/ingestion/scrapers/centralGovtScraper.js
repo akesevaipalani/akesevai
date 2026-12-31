@@ -56,6 +56,63 @@ export function resolveUrlSafe(href, baseUrl) {
   return parsed.toString();
 }
 
+/** Parse the current ICMR recruitment portal table into normalized notices. */
+export function parseIcmrRecruitmentHtml(html, sourceConfig = {}) {
+  const $ = cheerio.load(String(html || ''));
+  const items = [];
+  const seen = new Set();
+  $('table').each((_, table) => {
+    const headerCells = $(table).find('tr').first().find('th,td');
+    const headers = headerCells.map((__, cell) => $(cell).text().replace(/\\s+/g, ' ').trim().toLowerCase()).get();
+    const findCol = (patterns, fallback) => {
+      const index = headers.findIndex((header) => patterns.some((pattern) => header.includes(pattern)));
+      return index >= 0 ? index : fallback;
+    };
+    const titleIndex = findCol(['post name', 'vacancy', 'name of post'], 1);
+    const deadlineIndex = findCol(['last date', 'closing date'], 4);
+    const noticeIndex = findCol(['notice', 'advertisement', 'document'], 5);
+    const applyIndex = findCol(['action', 'apply'], 6);
+    $(table).find('tr').slice(1).each((__, row) => {
+      const cells = $(row).find('td');
+      if (cells.length <= Math.max(titleIndex, deadlineIndex)) return;
+      const title = $(cells[titleIndex]).text().replace(/\\s+/g, ' ').trim();
+      if (!title || title.length < 5 || isNonRecruitmentNotice(title) || seen.has(title.toLowerCase())) return;
+      const deadlineRaw = $(cells[deadlineIndex]).text().replace(/\\s+/g, ' ').trim();
+      const noticeAnchor = $(cells[noticeIndex]).find('a[href]').first();
+      const applyAnchor = $(cells[applyIndex]).find('a[href]').first();
+      const sourceUrl = sourceConfig.url || 'https://recruitment.icmr.org.in/';
+      const safeLink = (href, kind) => {
+        const resolved = resolveUrlSafe(href || '', sourceUrl);
+        if (!resolved) return '';
+        const check = validateExplicitSourceUrl(resolved, 'icmr_recruitment', kind);
+        return check.valid ? resolved : '';
+      };
+      const detailsLink = safeLink(noticeAnchor.attr('href'), 'notice') || sourceUrl;
+      const applyLink = safeLink(applyAnchor.attr('href'), 'apply') || sourceUrl;
+      seen.add(title.toLowerCase());
+      items.push({
+        sourceKey: 'icmr_recruitment', category: 'medical_research',
+        organization: 'Indian Council of Medical Research (ICMR)',
+        service: title, postName: title, notificationNo: '', openingDate: '',
+        closingDate: deadlineRaw ? (toKolkataIsoDate(deadlineRaw) || deadlineRaw) : '',
+        examDate: 'To Be Announced', qualification: 'Refer Official Notification',
+        ageLimit: 'Refer Official Notification', applicationFee: 'Refer Official Notification',
+        vacancies: 'Not Specified', detailsLink, applyLink,
+        source: 'Official ICMR Recruitment Portal', sourceUrl
+      });
+    });
+  });
+  return items.slice(0, 20);
+}
+
+export async function scrapeIcmrRecruitmentNotifications(sourceConfig, options = {}) {
+  const url = sourceConfig.url || 'https://recruitment.icmr.org.in/';
+  const res = await safeFetchHtml(url, withSourceKey(sourceConfig, options, 'icmr_recruitment'));
+  if (!res.ok) return { success: false, source: sourceConfig.key, status: res.status, failureCode: res.failureCode, error: res.error, items: [] };
+  const items = parseIcmrRecruitmentHtml(res.html, { ...sourceConfig, url });
+  return { success: true, source: sourceConfig.key, items };
+}
+
 /**
  * Scrapes UPSC Active Examinations & Notices
  * Supports both structured table layout and Drupal .views-row layout.

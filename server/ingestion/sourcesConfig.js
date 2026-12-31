@@ -219,7 +219,7 @@ export const OFFICIAL_EXAM_SOURCES = [
     homepage: 'https://www.icmr.gov.in/employment-opportunities',
     enabled: false,
     requiresManualReview: true,
-    status: 'NEEDS_MANUAL_REVIEW',
+    status: 'PARSER_TESTED_PENDING_LIVE_RUN',
     parserType: 'html_table',
     expectedFields: ['service', 'detailsLink', 'closingDate']
   },
