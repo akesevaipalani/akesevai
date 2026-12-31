@@ -56,8 +56,8 @@ export function resolveUrlSafe(href, baseUrl) {
   return parsed.toString();
 }
 
-const CENTRAL_RECRUITMENT_KEYWORDS = /\\b(recruitment|career|careers|vacanc(?:y|ies)|advertisement|notification|scientist|engineer|technical officer|apprentice|fellowship|project staff)\\b/i;
-const CENTRAL_EXCLUDE_KEYWORDS = /\\b(result|shortlist|selected candidates|admit card|answer key|corrigendum|cancellation|tender|procurement)\\b/i;
+const CENTRAL_RECRUITMENT_KEYWORDS = /\b(recruitment|career|careers|vacanc(?:y|ies)|advertisement|notification|scientist|engineer|technical officer|apprentice|fellowship|project staff)\b/i;
+const CENTRAL_EXCLUDE_KEYWORDS = /\b(result|shortlist|selected candidates|admit card|answer key|corrigendum|cancellation|tender|procurement)\b/i;
 
 export function parseCentralRecruitmentLinks(html, sourceConfig = {}) {
   const sourceKey = String(sourceConfig.key || '');
@@ -69,7 +69,7 @@ export function parseCentralRecruitmentLinks(html, sourceConfig = {}) {
   const seen = new Set();
   const items = [];
   $('a[href]').each((_, node) => {
-    const title = $(node).text().replace(/\\s+/g, ' ').trim();
+    const title = $(node).text().replace(/\s+/g, ' ').trim();
     if (!title || title.length < 8 || !CENTRAL_RECRUITMENT_KEYWORDS.test(title) || CENTRAL_EXCLUDE_KEYWORDS.test(title)) return;
     const resolved = resolveUrlSafe($(node).attr('href'), baseUrl);
     if (!resolved) return;
