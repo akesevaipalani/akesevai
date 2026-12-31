@@ -17,3 +17,16 @@ test('NCS directory parser accepts only registered NCS links', () => {
   assert.equal(items[0].organization, 'National Career Service Government Jobs Directory');
   assert.equal(items[0].detailsLink, 'https://www.ncs.gov.in/pages/job-details.aspx?id=123');
 });
+
+test('Coast Guard and CSIR sources use verified official recruitment hosts', async () => {
+  const { OFFICIAL_EXAM_SOURCES } = await import('./sourcesConfig.js');
+  const { EXPLICIT_SOURCE_DOMAIN_MAP } = await import('./officialDomainPolicy.js');
+  const coast = OFFICIAL_EXAM_SOURCES.find((source) => source.key === 'indian_coast_guard');
+  const csir = OFFICIAL_EXAM_SOURCES.find((source) => source.key === 'csir_careers');
+  assert.equal(new URL(coast.url).hostname, 'indiancoastguard.gov.in');
+  assert.equal(new URL(csir.url).hostname, 'recruitment.csir.res.in');
+  assert.ok(EXPLICIT_SOURCE_DOMAIN_MAP.indian_coast_guard.allowedNoticeHosts.includes('indiancoastguard.gov.in'));
+  assert.ok(EXPLICIT_SOURCE_DOMAIN_MAP.csir_careers.allowedNoticeHosts.includes('recruitment.csir.res.in'));
+  assert.equal(coast.enabled, false);
+  assert.equal(csir.enabled, false);
+});

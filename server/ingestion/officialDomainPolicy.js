@@ -167,7 +167,7 @@ export const EXPLICIT_SOURCE_DOMAIN_MAP = {
     allowedApplyHosts: ['gicre.in', 'www.gicre.in', 'ibpsonline.ibps.in', 'ibpsreg.ibps.in']
   },
   indian_coast_guard: {
-    allowedNoticeHosts: ['joinindiancoastguard.cdac.in', 'www.joinindiancoastguard.cdac.in'],
+    allowedNoticeHosts: ['indiancoastguard.gov.in', 'www.indiancoastguard.gov.in', 'joinindiancoastguard.cdac.in', 'www.joinindiancoastguard.cdac.in'],
     allowedApplyHosts: ['joinindiancoastguard.cdac.in', 'www.joinindiancoastguard.cdac.in']
   },
   capf_crpf: {
@@ -191,7 +191,8 @@ export const EXPLICIT_SOURCE_DOMAIN_MAP = {
     allowedApplyHosts: ['isro.gov.in', 'www.isro.gov.in']
   },
   csir_careers: {
-    allowedNoticeHosts: ['csir.res.in', 'www.csir.res.in'],
+    allowedNoticeHosts: ['csir.res.in', 'www.csir.res.in', 'recruitment.csir.res.in'],
+    allowedApplyHosts: ['csir.res.in', 'www.csir.res.in', 'recruitment.csir.res.in'],
     allowedApplyHosts: ['csir.res.in', 'www.csir.res.in']
   },
   icar_asrb: {
