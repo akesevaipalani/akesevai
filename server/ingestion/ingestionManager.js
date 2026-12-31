@@ -110,6 +110,10 @@ const SCRAPER_MAP = {
   bhel_psu: scrapeBhelNotifications
 };
 
+export function getScraperForSource(sourceKey) {
+  return SCRAPER_MAP[String(sourceKey || '')] || null;
+}
+
 // Fallback in-memory diagnostics cache (supplemented by persistent MongoDB models when available)
 let lastIngestionState = {
   lastRunAt: null,
