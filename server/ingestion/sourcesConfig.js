@@ -212,6 +212,54 @@ export const OFFICIAL_EXAM_SOURCES = [
     expectedFields: ['service', 'detailsLink']
   },
   {
+    key: 'icmr_recruitment',
+    category: 'medical_research',
+    name: 'Indian Council of Medical Research (ICMR) Recruitment',
+    url: 'https://www.icmr.gov.in/recruitment-portal',
+    homepage: 'https://www.icmr.gov.in/',
+    enabled: false,
+    requiresManualReview: true,
+    status: 'NEEDS_MANUAL_REVIEW',
+    parserType: 'html_table',
+    expectedFields: ['service', 'detailsLink', 'closingDate']
+  },
+  {
+    key: 'isro_careers',
+    category: 'central_scientific',
+    name: 'Indian Space Research Organisation (ISRO) Careers',
+    url: 'https://www.isro.gov.in/CareerOpportunities.html',
+    homepage: 'https://www.isro.gov.in/ISRO_EN/Careers.html',
+    enabled: false,
+    requiresManualReview: true,
+    status: 'NEEDS_MANUAL_REVIEW',
+    parserType: 'html_links',
+    expectedFields: ['service', 'detailsLink']
+  },
+  {
+    key: 'drdo_careers',
+    category: 'central_defence_research',
+    name: 'Defence Research and Development Organisation (DRDO) Careers',
+    url: 'https://drdo.gov.in/drdo/en/how-can-i-join-drdo',
+    homepage: 'https://drdo.gov.in/drdo/en',
+    enabled: false,
+    requiresManualReview: true,
+    status: 'NEEDS_MANUAL_REVIEW',
+    parserType: 'html_links',
+    expectedFields: ['service', 'detailsLink']
+  },
+  {
+    key: 'ncs_govt_jobs',
+    category: 'central_employment_portal',
+    name: 'National Career Service - Government Job Vacancies Directory',
+    url: 'https://www.ncs.gov.in/pages/govt-job-vacancies.aspx',
+    homepage: 'https://www.ncs.gov.in/',
+    enabled: false,
+    requiresManualReview: true,
+    status: 'NEEDS_MANUAL_REVIEW',
+    parserType: 'html_table',
+    expectedFields: ['service', 'detailsLink']
+  },
+  {
     key: 'bhel_psu',
     category: 'psu',
     name: 'Bharat Heavy Electricals Limited (BHEL Current Openings)',

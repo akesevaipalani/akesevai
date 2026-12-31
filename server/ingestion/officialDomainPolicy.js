@@ -146,6 +146,14 @@ export const EXPLICIT_SOURCE_DOMAIN_MAP = {
     allowedNoticeHosts: ['rect.crpf.gov.in', 'www.rect.crpf.gov.in', 'crpf.gov.in'],
     allowedApplyHosts: ['rect.crpf.gov.in', 'www.rect.crpf.gov.in']
   },
+  icmr_recruitment: {
+    allowedNoticeHosts: ['icmr.gov.in', 'www.icmr.gov.in'],
+    allowedApplyHosts: ['icmr.gov.in', 'www.icmr.gov.in', 'recruitment.icmr.org.in']
+  },
+  ncs_govt_jobs: {
+    allowedNoticeHosts: ['ncs.gov.in', 'www.ncs.gov.in'],
+    allowedApplyHosts: ['ncs.gov.in', 'www.ncs.gov.in']
+  },
   drdo_careers: {
     allowedNoticeHosts: ['drdo.gov.in', 'www.drdo.gov.in', 'rac.gov.in'],
     allowedApplyHosts: ['rac.gov.in', 'drdo.gov.in']

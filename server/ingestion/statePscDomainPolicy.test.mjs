@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { getAllowedHostsForSource, getRegisteredSourceConfig, validateExplicitSourceUrl } from './officialDomainPolicy.js';
-import { STATE_PSC_DIRECTORY_SOURCES } from './sourcesConfig.js';
+import { OFFICIAL_EXAM_SOURCES, STATE_PSC_DIRECTORY_SOURCES } from './sourcesConfig.js';
 
 test('state PSC source policies trust only the exact registered HTTPS hostname', () => {
   const source = getRegisteredSourceConfig('state_psc_arunachal_psc');
@@ -33,5 +33,28 @@ test('all 28 state and UT PSC directory entries have exact-host HTTPS policy and
     assert.equal(validateExplicitSourceUrl(source.url, source.key, 'notice').valid, true, source.key + ' official HTTPS homepage should validate');
     assert.equal(validateExplicitSourceUrl('https://untrusted.' + expectedHost + '/recruitment', source.key, 'notice').valid, false, source.key + ' must reject unregistered subdomains');
     assert.equal(validateExplicitSourceUrl('http://' + expectedHost + '/', source.key, 'notice').valid, false, source.key + ' must reject HTTP');
+  }
+});
+
+
+test('new central recruitment portals are registered with exact HTTPS domains but remain disabled until scraper validation', () => {
+  const expected = [
+    ['icmr_recruitment', 'https://www.icmr.gov.in/recruitment-portal'],
+    ['isro_careers', 'https://www.isro.gov.in/CareerOpportunities.html'],
+    ['drdo_careers', 'https://drdo.gov.in/drdo/en/how-can-i-join-drdo'],
+    ['ncs_govt_jobs', 'https://www.ncs.gov.in/pages/govt-job-vacancies.aspx']
+  ];
+  for (const [key, url] of expected) {
+    const source = OFFICIAL_EXAM_SOURCES.find((item) => item.key === key);
+    assert.ok(source, key + ' must be registered');
+    assert.equal(source.url, url);
+    assert.equal(source.enabled, false, key + ' must not be scheduled before parser/live validation');
+    assert.equal(source.requiresManualReview, true);
+    const host = new URL(url).hostname;
+    const policy = getAllowedHostsForSource(key);
+    assert.equal(policy.known, true);
+    assert.ok(policy.noticeHosts.has(host), key + ' must allow its official hostname');
+    assert.equal(validateExplicitSourceUrl(url, key, 'notice').valid, true);
+    assert.equal(validateExplicitSourceUrl('https://fake.' + host + '/jobs', key, 'notice').valid, false);
   }
 });
