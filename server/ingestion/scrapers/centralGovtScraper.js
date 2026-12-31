@@ -61,7 +61,7 @@ const CENTRAL_EXCLUDE_KEYWORDS = /\b(result|shortlist|selected candidates|admit 
 
 export function parseCentralRecruitmentLinks(html, sourceConfig = {}) {
   const sourceKey = String(sourceConfig.key || '');
-  if (!['isro_careers', 'drdo_careers', 'bhel_psu', 'ncs_govt_jobs', 'nabard_careers', 'gic_careers'].includes(sourceKey)) return [];
+  if (!['isro_careers', 'drdo_careers', 'bhel_psu', 'ncs_govt_jobs', 'nabard_careers', 'gic_careers', 'canara_bank_careers', 'union_bank_careers', 'indian_bank_careers', 'central_bank_careers', 'bank_of_india_careers', 'iob_careers', 'exim_bank_careers'].includes(sourceKey)) return [];
   const baseUrl = sourceConfig.url || '';
   const sourceMeta = {
     isro_careers: ['Indian Space Research Organisation (ISRO)', 'central_scientific'],
@@ -69,7 +69,14 @@ export function parseCentralRecruitmentLinks(html, sourceConfig = {}) {
     bhel_psu: ['Bharat Heavy Electricals Limited (BHEL)', 'psu'],
     ncs_govt_jobs: ['National Career Service Government Jobs Directory', 'central_employment_portal'],
     nabard_careers: ['National Bank for Agriculture and Rural Development (NABARD)', 'banking'],
-    gic_careers: ['General Insurance Corporation of India (GIC Re)', 'insurance']
+    gic_careers: ['General Insurance Corporation of India (GIC Re)', 'insurance'],
+    canara_bank_careers: ['Canara Bank', 'banking'],
+    union_bank_careers: ['Union Bank of India', 'banking'],
+    indian_bank_careers: ['Indian Bank', 'banking'],
+    central_bank_careers: ['Central Bank of India', 'banking'],
+    bank_of_india_careers: ['Bank of India', 'banking'],
+    iob_careers: ['Indian Overseas Bank', 'banking'],
+    exim_bank_careers: ['Export-Import Bank of India', 'banking']
   }[sourceKey];
   if (!baseUrl || !sourceMeta) return [];
   const [organization, category] = sourceMeta;
@@ -99,7 +106,7 @@ export function parseCentralRecruitmentLinks(html, sourceConfig = {}) {
 
 export async function scrapeCentralRecruitmentLinks(sourceConfig, options = {}) {
   const sourceKey = sourceConfig.key;
-  if (!['isro_careers', 'drdo_careers', 'bhel_psu', 'ncs_govt_jobs'].includes(sourceKey)) return { success: false, source: sourceKey, items: [], error: 'Unsupported central recruitment source' };
+  if (!['isro_careers', 'drdo_careers', 'bhel_psu', 'ncs_govt_jobs', 'nabard_careers', 'gic_careers', 'canara_bank_careers', 'union_bank_careers', 'indian_bank_careers', 'central_bank_careers', 'bank_of_india_careers', 'iob_careers', 'exim_bank_careers'].includes(sourceKey)) return { success: false, source: sourceKey, items: [], error: 'Unsupported central recruitment source' };
   const url = sourceConfig.url;
   const res = await safeFetchHtml(url, withSourceKey(sourceConfig, options, sourceKey));
   if (!res.ok) return { success: false, source: sourceKey, status: res.status, failureCode: res.failureCode, error: res.error, items: [] };

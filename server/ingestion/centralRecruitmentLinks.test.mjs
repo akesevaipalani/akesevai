@@ -21,3 +21,25 @@ test('DRDO parser extracts allowed RAC recruitment notices and rejects external 
 test('central recruitment parser rejects unknown source keys', () => {
   assert.deepEqual(parseCentralRecruitmentLinks('<a href="/jobs">Recruitment vacancy notification</a>', { key: 'unknown', url: 'https://example.gov.in' }), []);
 });
+
+test('seven additional public-sector bank parsers extract only official recruitment links', () => {
+  const sources = [
+    ['canara_bank_careers', 'https://www.canarabank.bank.in/pages/Recruitment', 'Canara Bank'],
+    ['union_bank_careers', 'https://www.unionbankofindia.bank.in/en/common/recruitment', 'Union Bank of India'],
+    ['indian_bank_careers', 'https://indianbank.bank.in/en/career', 'Indian Bank'],
+    ['central_bank_careers', 'https://www.centralbankofindia.co.in/en/recruitments', 'Central Bank of India'],
+    ['bank_of_india_careers', 'https://bankofindia.bank.in/career/recruitment-notice', 'Bank of India'],
+    ['iob_careers', 'https://www.iob.in/Careers', 'Indian Overseas Bank'],
+    ['exim_bank_careers', 'https://www.eximbankindia.in/careers', 'Export-Import Bank of India']
+  ];
+  for (const [key, url, organization] of sources) {
+    const host = new URL(url).hostname;
+    const html = '<a href="/recruitment-notice-2027">Recruitment Notification for Officers and Clerks</a><a href="https://evil.example/recruitment">Recruitment Vacancy</a><a href="/results">Recruitment Result</a>';
+    const items = parseCentralRecruitmentLinks(html, { key, url });
+    assert.equal(items.length, 1, key + ' should accept one official notice only');
+    assert.equal(items[0].organization, organization);
+    assert.equal(items[0].category, 'banking');
+    assert.equal(items[0].detailsLink, new URL('/recruitment-notice-2027', url).toString());
+    assert.equal(items[0].sourceKey, key);
+  }
+});
