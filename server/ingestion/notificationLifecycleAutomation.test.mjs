@@ -1303,7 +1303,7 @@ test('Step 2.143 — Source telemetry distinguishes liveVerified vs configured/z
   assert.equal(byKey.get('ibps').liveVerified, false);
   assert.equal(byKey.get('ibps').coverageStatus, 'failed_or_timeout');
   assert.equal(byKey.get('dist_chennai_collectorate').liveVerified, false, 'Never-run district source must NOT claim liveVerified');
-  assert.equal(byKey.get('dist_chennai_collectorate').coverageStatus, 'configured_not_live_verified');
+  assert.equal(byKey.get('dist_chennai_collectorate').coverageStatus, 'disabled');
   assert.equal(statusResp.body.dashboardSummary.liveVerifiedSources, 1);
 
   // 2. Verify all 7 Admin filter counts on ingestion-status & GET /api/notifications queries

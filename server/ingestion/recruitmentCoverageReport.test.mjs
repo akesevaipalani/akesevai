@@ -18,7 +18,7 @@ test('recruitment coverage report distinguishes registered sources from verified
   assert.equal(report.india.registeredStatePscSources, 29, 'TNPSC plus 28 state/J&K PSC directory entries must be inventoried');
   assert.equal(report.india.enabledStatePscSources, 0, 'PSC sources remain disabled until individual scraper validation');
   assert.equal(report.tamilNadu.enabledLocalBodySources, 0, 'local body sources must not be reported active before scraper validation');
-  assert.equal(report.totals.registeredSourceRecords, report.india.registeredNationalAndStateSources + report.tamilNadu.enabledCollectorateScraperSources + report.tamilNadu.departmentSourceRecords);
+  assert.equal(report.totals.registeredSourceRecords, report.india.registeredNationalAndStateSources + report.tamilNadu.districtsInMasterList + report.tamilNadu.departmentSourceRecords);
 });
 
 test('every TN department classification appears exactly once in coverage report', () => {

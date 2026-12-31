@@ -12,7 +12,7 @@ test('38 district collectorate sources remain disabled pending per-district live
 });
 
 test('district department inventory is registered but not falsely marked operational', () => {
-  assert.equal(DISTRICT_OFFICIAL_SOURCES_REGISTRY.length, 38 * 4 + 12);
+  assert.equal(DISTRICT_OFFICIAL_SOURCES_REGISTRY.length, 38 * 4 + 21);
   assert.ok(DISTRICT_OFFICIAL_SOURCES_REGISTRY.every((s) => s.enabled === false && s.requiresManualReview === true));
   const report = buildRecruitmentCoverageReport();
   assert.equal(report.tamilNadu.districtsInMasterList, 38);
