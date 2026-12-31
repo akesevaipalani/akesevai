@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { parseCentralRecruitmentLinks } from './scrapers/centralGovtScraper.js';
+import { STATE_PSC_DIRECTORY_SOURCES } from './sourcesConfig.js';
 
 test('ISRO parser extracts only official recruitment links', () => {
   const html = '<a href="/careers/ScientistEngineerSC2026">Recruitment of Scientist/Engineer SC</a><a href="https://evil.example/jobs">Recruitment Engineer vacancy</a><a href="/results/2026">Result of Recruitment</a>';
