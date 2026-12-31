@@ -61,13 +61,15 @@ const CENTRAL_EXCLUDE_KEYWORDS = /\b(result|shortlist|selected candidates|admit 
 
 export function parseCentralRecruitmentLinks(html, sourceConfig = {}) {
   const sourceKey = String(sourceConfig.key || '');
-  if (!['isro_careers', 'drdo_careers', 'bhel_psu', 'ncs_govt_jobs'].includes(sourceKey)) return [];
+  if (!['isro_careers', 'drdo_careers', 'bhel_psu', 'ncs_govt_jobs', 'nabard_careers', 'gic_careers'].includes(sourceKey)) return [];
   const baseUrl = sourceConfig.url || '';
   const sourceMeta = {
     isro_careers: ['Indian Space Research Organisation (ISRO)', 'central_scientific'],
     drdo_careers: ['Defence Research and Development Organisation (DRDO)', 'central_defence_research'],
     bhel_psu: ['Bharat Heavy Electricals Limited (BHEL)', 'psu'],
-    ncs_govt_jobs: ['National Career Service Government Jobs Directory', 'central_employment_portal']
+    ncs_govt_jobs: ['National Career Service Government Jobs Directory', 'central_employment_portal'],
+    nabard_careers: ['National Bank for Agriculture and Rural Development (NABARD)', 'banking'],
+    gic_careers: ['General Insurance Corporation of India (GIC Re)', 'insurance']
   }[sourceKey];
   if (!baseUrl || !sourceMeta) return [];
   const [organization, category] = sourceMeta;

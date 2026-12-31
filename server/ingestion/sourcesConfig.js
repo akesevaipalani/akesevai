@@ -178,7 +178,23 @@ export const OFFICIAL_EXAM_SOURCES = [
     expectedFields: ['service', 'openingDate', 'detailsLink']
   },
 
-  // --- 7. INSURANCE CORPORATIONS ---
+  // --- 7. NATIONAL FINANCIAL & DEVELOPMENT INSTITUTIONS ---
+  {
+    key: 'nabard_careers', category: 'banking',
+    name: 'National Bank for Agriculture and Rural Development (NABARD)',
+    url: 'https://www.nabard.org/careers-notices1.aspx', homepage: 'https://www.nabard.org/',
+    enabled: false, requiresManualReview: true, status: 'PARSER_TESTED_PENDING_LIVE_RUN',
+    parserType: 'html_links', expectedFields: ['service', 'detailsLink']
+  },
+  {
+    key: 'gic_careers', category: 'banking',
+    name: 'General Insurance Corporation of India (GIC Re)',
+    url: 'https://www.gicre.in/en/career-en', homepage: 'https://www.gicre.in/',
+    enabled: false, requiresManualReview: true, status: 'PARSER_TESTED_PENDING_LIVE_RUN',
+    parserType: 'html_links', expectedFields: ['service', 'detailsLink']
+  },
+
+  // --- 8. INSURANCE CORPORATIONS ---
   {
     key: 'lic_careers',
     category: 'banking',
