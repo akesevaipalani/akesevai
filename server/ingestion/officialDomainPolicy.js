@@ -130,6 +130,34 @@ export const EXPLICIT_SOURCE_DOMAIN_MAP = {
     allowedNoticeHosts: ['rrcmas.in', 'www.rrcmas.in'],
     allowedApplyHosts: ['rrcmas.in', 'www.rrcmas.in']
   },
+  canara_bank_careers: {
+    allowedNoticeHosts: ['www.canarabank.bank.in'],
+    allowedApplyHosts: ['www.canarabank.bank.in']
+  },
+  union_bank_careers: {
+    allowedNoticeHosts: ['www.unionbankofindia.bank.in'],
+    allowedApplyHosts: ['www.unionbankofindia.bank.in']
+  },
+  indian_bank_careers: {
+    allowedNoticeHosts: ['indianbank.bank.in'],
+    allowedApplyHosts: ['indianbank.bank.in']
+  },
+  central_bank_careers: {
+    allowedNoticeHosts: ['www.centralbankofindia.co.in'],
+    allowedApplyHosts: ['www.centralbankofindia.co.in']
+  },
+  bank_of_india_careers: {
+    allowedNoticeHosts: ['bankofindia.bank.in'],
+    allowedApplyHosts: ['bankofindia.bank.in']
+  },
+  iob_careers: {
+    allowedNoticeHosts: ['www.iob.in'],
+    allowedApplyHosts: ['www.iob.in']
+  },
+  exim_bank_careers: {
+    allowedNoticeHosts: ['www.eximbankindia.in'],
+    allowedApplyHosts: ['www.eximbankindia.in']
+  },
   nabard_careers: {
     allowedNoticeHosts: ['nabard.org', 'www.nabard.org'],
     allowedApplyHosts: ['nabard.org', 'www.nabard.org', 'ibpsonline.ibps.in', 'ibpsreg.ibps.in']
