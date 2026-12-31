@@ -61,10 +61,16 @@ const CENTRAL_EXCLUDE_KEYWORDS = /\b(result|shortlist|selected candidates|admit 
 
 export function parseCentralRecruitmentLinks(html, sourceConfig = {}) {
   const sourceKey = String(sourceConfig.key || '');
-  if (!['isro_careers', 'drdo_careers'].includes(sourceKey)) return [];
-  const baseUrl = sourceConfig.url || (sourceKey === 'isro_careers' ? 'https://www.isro.gov.in/CareerOpportunities.html' : 'https://drdo.gov.in/drdo/en/how-can-i-join-drdo');
-  const organization = sourceKey === 'isro_careers' ? 'Indian Space Research Organisation (ISRO)' : 'Defence Research and Development Organisation (DRDO)';
-  const category = sourceKey === 'isro_careers' ? 'central_scientific' : 'central_defence_research';
+  if (!['isro_careers', 'drdo_careers', 'bhel_psu', 'ncs_govt_jobs'].includes(sourceKey)) return [];
+  const baseUrl = sourceConfig.url || '';
+  const sourceMeta = {
+    isro_careers: ['Indian Space Research Organisation (ISRO)', 'central_scientific'],
+    drdo_careers: ['Defence Research and Development Organisation (DRDO)', 'central_defence_research'],
+    bhel_psu: ['Bharat Heavy Electricals Limited (BHEL)', 'psu'],
+    ncs_govt_jobs: ['National Career Service Government Jobs Directory', 'central_employment_portal']
+  }[sourceKey];
+  if (!baseUrl || !sourceMeta) return [];
+  const [organization, category] = sourceMeta;
   const $ = cheerio.load(String(html || ''));
   const seen = new Set();
   const items = [];
@@ -91,7 +97,7 @@ export function parseCentralRecruitmentLinks(html, sourceConfig = {}) {
 
 export async function scrapeCentralRecruitmentLinks(sourceConfig, options = {}) {
   const sourceKey = sourceConfig.key;
-  if (!['isro_careers', 'drdo_careers'].includes(sourceKey)) return { success: false, source: sourceKey, items: [], error: 'Unsupported central recruitment source' };
+  if (!['isro_careers', 'drdo_careers', 'bhel_psu', 'ncs_govt_jobs'].includes(sourceKey)) return { success: false, source: sourceKey, items: [], error: 'Unsupported central recruitment source' };
   const url = sourceConfig.url;
   const res = await safeFetchHtml(url, withSourceKey(sourceConfig, options, sourceKey));
   if (!res.ok) return { success: false, source: sourceKey, status: res.status, failureCode: res.failureCode, error: res.error, items: [] };

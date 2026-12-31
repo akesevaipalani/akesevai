@@ -80,6 +80,8 @@ const SCRAPER_MAP = {
   icmr_recruitment: scrapeIcmrRecruitmentNotifications,
   isro_careers: scrapeCentralRecruitmentLinks,
   drdo_careers: scrapeCentralRecruitmentLinks,
+  bhel_psu: scrapeCentralRecruitmentLinks,
+  ncs_govt_jobs: scrapeCentralRecruitmentLinks,
   indian_army: scrapeIndianArmyNotifications,
   indian_navy: scrapeIndianNavyNotifications,
   indian_airforce: scrapeIndianAirforceNotifications,
