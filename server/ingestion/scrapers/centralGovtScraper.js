@@ -98,7 +98,7 @@ export function parseCentralRecruitmentLinks(html, sourceConfig = {}) {
       notificationNo: '', openingDate: '', closingDate: '', examDate: 'To Be Announced',
       qualification: 'Refer Official Notification', ageLimit: 'Refer Official Notification',
       applicationFee: 'Refer Official Notification', vacancies: 'Not Specified',
-      detailsLink: resolved, applyLink: baseUrl, source: 'Official Recruitment Website', sourceUrl: baseUrl
+      detailsLink: resolved, applyLink: '', extractionLevel: 'LINK_ONLY', requiresManualReview: true, ingestionStatus: 'pending_review', source: 'Official Recruitment Website', sourceUrl: baseUrl
     });
   });
   return items.slice(0, 30);

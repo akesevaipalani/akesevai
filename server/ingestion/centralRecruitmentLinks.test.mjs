@@ -41,5 +41,9 @@ test('seven additional public-sector bank parsers extract only official recruitm
     assert.equal(items[0].category, 'banking');
     assert.equal(items[0].detailsLink, new URL('/recruitment-notice-2027', url).toString());
     assert.equal(items[0].sourceKey, key);
+    assert.equal(items[0].applyLink, '', key + ' must not mislabel the careers listing as an application link');
+    assert.equal(items[0].extractionLevel, 'LINK_ONLY');
+    assert.equal(items[0].requiresManualReview, true);
+    assert.equal(items[0].ingestionStatus, 'pending_review');
   }
 });
