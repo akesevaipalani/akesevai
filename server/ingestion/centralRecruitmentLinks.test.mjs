@@ -108,3 +108,20 @@ test('armed forces, national education, insurance and BEL sources are accepted b
   assert.equal(items[0].ingestionStatus,'pending_review');
  }
 });
+
+test('TNRD state-level recruitment source is registered and emits only manual-review notice links', () => {
+  const source = {
+    key: 'tnrd_recruitment',
+    name: 'Tamil Nadu Rural Development and Panchayat Raj Department (TNRD)',
+    url: 'https://tnrd.tn.gov.in/'
+  };
+  const html = '<a href="/announcements/recruitment">Recruitment Notification for Village Panchayat Secretary</a><a href="https://evil.example/recruitment">Recruitment Vacancy</a>';
+  const items = parseCentralRecruitmentLinks(html, source);
+  assert.equal(items.length, 1);
+  assert.equal(items[0].sourceKey, source.key);
+  assert.equal(items[0].category, 'rural_development_panchayat_raj');
+  assert.equal(items[0].detailsLink, 'https://tnrd.tn.gov.in/announcements/recruitment');
+  assert.equal(items[0].applyLink, '');
+  assert.equal(items[0].requiresManualReview, true);
+  assert.equal(items[0].ingestionStatus, 'pending_review');
+});

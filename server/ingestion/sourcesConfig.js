@@ -47,6 +47,20 @@ export const OFFICIAL_EXAM_SOURCES = [
     expectedFields: ['notificationNo', 'service', 'detailsLink']
   },
 
+  // --- TAMIL NADU RURAL DEVELOPMENT & PANCHAYAT RAJ ---
+  {
+    key: 'tnrd_recruitment',
+    category: 'rural_development_panchayat_raj',
+    name: 'Tamil Nadu Rural Development and Panchayat Raj Department (TNRD)',
+    url: 'https://tnrd.tn.gov.in/',
+    homepage: 'https://tnrd.tn.gov.in/',
+    enabled: false,
+    requiresManualReview: true,
+    status: 'NEEDS_LIVE_VALIDATION',
+    parserType: 'html_links',
+    expectedFields: ['service', 'detailsLink']
+  },
+
   // --- 2. BANKING & FINANCIAL INSTITUTIONS ---
   {
     key: 'ibps',

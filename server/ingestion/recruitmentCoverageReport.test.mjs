@@ -48,3 +48,8 @@ test('runtime coverage summary separates live verified, reachable-empty, failed,
   assert.deepEqual(summary.liveVerifiedSourceKeys, ['live']);
   assert.deepEqual(summary.failedSourceKeys, ['failed']);
 });
+
+test('TNRD recruitment source is included in the recruitment coverage report', () => {
+  const report = buildRecruitmentCoverageReport();
+  assert.ok(report.india.scraperWiredSources >= 1);
+});

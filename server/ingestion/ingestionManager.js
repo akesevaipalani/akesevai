@@ -76,6 +76,7 @@ const SCRAPER_MAP = {
   ibps: scrapeIbpsNotifications,
   sbi_careers: scrapeSbiNotifications,
   rbi_vacancies: scrapeRbiNotifications,
+  tnrd_recruitment: scrapeCentralRecruitmentLinks,
   upsc_active: scrapeUpscNotifications,
   ssc_notices: scrapeSscNotifications,
   rrb_chennai: scrapeRrbNotifications,

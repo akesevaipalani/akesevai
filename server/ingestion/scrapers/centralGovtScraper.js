@@ -63,7 +63,7 @@ const CENTRAL_EXCLUDE_KEYWORDS = /\b(result|shortlist|selected candidates|admit 
 export function parseCentralRecruitmentLinks(html, sourceConfig = {}) {
   const sourceKey = String(sourceConfig.key || '');
   const isStatePsc = sourceKey.startsWith('state_psc_') && Boolean(findRegisteredSourceByKey(sourceKey));
-  if (!isStatePsc && !['isro_careers', 'drdo_careers', 'bhel_psu', 'ncs_govt_jobs', 'nabard_careers', 'gic_careers', 'canara_bank_careers', 'union_bank_careers', 'indian_bank_careers', 'central_bank_careers', 'bank_of_india_careers', 'iob_careers', 'exim_bank_careers', 'indian_army', 'indian_navy', 'indian_airforce', 'ctet_cbse', 'kvs_delhi', 'lic_careers', 'niacl_careers', 'bel_psu', 'indian_coast_guard', 'capf_crpf', 'csir_careers', 'icar_asrb', 'aiims_exams', 'central_univ_cutn'].includes(sourceKey)) return [];
+  if (!isStatePsc && !['isro_careers', 'drdo_careers', 'bhel_psu', 'ncs_govt_jobs', 'nabard_careers', 'gic_careers', 'canara_bank_careers', 'union_bank_careers', 'indian_bank_careers', 'central_bank_careers', 'bank_of_india_careers', 'iob_careers', 'exim_bank_careers', 'indian_army', 'indian_navy', 'indian_airforce', 'ctet_cbse', 'kvs_delhi', 'lic_careers', 'niacl_careers', 'bel_psu', 'indian_coast_guard', 'capf_crpf', 'csir_careers', 'icar_asrb', 'aiims_exams', 'central_univ_cutn', 'tnrd_recruitment'].includes(sourceKey)) return [];
   const baseUrl = sourceConfig.url || '';
   const sourceMeta = {
     isro_careers: ['Indian Space Research Organisation (ISRO)', 'central_scientific'],
@@ -92,7 +92,8 @@ export function parseCentralRecruitmentLinks(html, sourceConfig = {}) {
     csir_careers: ['Council of Scientific and Industrial Research (CSIR)', 'central_scientific'],
     icar_asrb: ['Agricultural Scientists Recruitment Board (ASRB)', 'central_scientific'],
     aiims_exams: ['All India Institute of Medical Sciences (AIIMS)', 'medical'],
-    central_univ_cutn: ['Central University of Tamil Nadu', 'education']
+    central_univ_cutn: ['Central University of Tamil Nadu', 'education'],
+    tnrd_recruitment: ['Tamil Nadu Rural Development and Panchayat Raj Department (TNRD)', 'rural_development_panchayat_raj']
   }[sourceKey];
   const registeredPsc = isStatePsc ? findRegisteredSourceByKey(sourceKey) : null;
   const resolvedMeta = sourceMeta || (registeredPsc ? [registeredPsc.name, 'state_psc'] : null);
@@ -124,7 +125,7 @@ export function parseCentralRecruitmentLinks(html, sourceConfig = {}) {
 
 export async function scrapeCentralRecruitmentLinks(sourceConfig, options = {}) {
   const sourceKey = sourceConfig.key;
-  if (!(sourceKey.startsWith('state_psc_') && findRegisteredSourceByKey(sourceKey)) && !['isro_careers', 'drdo_careers', 'bhel_psu', 'ncs_govt_jobs', 'nabard_careers', 'gic_careers', 'canara_bank_careers', 'union_bank_careers', 'indian_bank_careers', 'central_bank_careers', 'bank_of_india_careers', 'iob_careers', 'exim_bank_careers', 'indian_army', 'indian_navy', 'indian_airforce', 'ctet_cbse', 'kvs_delhi', 'lic_careers', 'niacl_careers', 'bel_psu', 'indian_coast_guard', 'capf_crpf', 'csir_careers', 'icar_asrb', 'aiims_exams', 'central_univ_cutn'].includes(sourceKey)) return { success: false, source: sourceKey, items: [], error: 'Unsupported central recruitment source' };
+  if (!(sourceKey.startsWith('state_psc_') && findRegisteredSourceByKey(sourceKey)) && !['isro_careers', 'drdo_careers', 'bhel_psu', 'ncs_govt_jobs', 'nabard_careers', 'gic_careers', 'canara_bank_careers', 'union_bank_careers', 'indian_bank_careers', 'central_bank_careers', 'bank_of_india_careers', 'iob_careers', 'exim_bank_careers', 'indian_army', 'indian_navy', 'indian_airforce', 'ctet_cbse', 'kvs_delhi', 'lic_careers', 'niacl_careers', 'bel_psu', 'indian_coast_guard', 'capf_crpf', 'csir_careers', 'icar_asrb', 'aiims_exams', 'central_univ_cutn', 'tnrd_recruitment'].includes(sourceKey)) return { success: false, source: sourceKey, items: [], error: 'Unsupported central recruitment source' };
   const url = sourceConfig.url;
   const res = await safeFetchHtml(url, withSourceKey(sourceConfig, options, sourceKey));
   if (!res.ok) return { success: false, source: sourceKey, status: res.status, failureCode: res.failureCode, error: res.error, items: [] };

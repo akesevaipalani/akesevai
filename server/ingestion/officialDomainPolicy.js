@@ -31,6 +31,10 @@ export const URL_SHORTENER_HOSTS = new Set([
  * Every auto-publishable link or redirect hop MUST match this explicit map.
  */
 export const EXPLICIT_SOURCE_DOMAIN_MAP = {
+  tnrd_recruitment: {
+    allowedNoticeHosts: ['tnrd.tn.gov.in', 'www.tnrd.tn.gov.in'],
+    allowedApplyHosts: ['tnrd.tn.gov.in', 'www.tnrd.tn.gov.in']
+  },
   tnpsc: {
     allowedNoticeHosts: ['www.tnpsc.gov.in', 'tnpsc.gov.in', 'cdnbbsr.s3waas.gov.in'],
     allowedApplyHosts: ['apply.tnpscexams.in', 'www.tnpscexams.in', 'www.tnpsc.gov.in', 'tnpsc.gov.in']

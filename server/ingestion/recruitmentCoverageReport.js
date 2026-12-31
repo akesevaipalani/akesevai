@@ -4,7 +4,7 @@ import { OFFICIAL_EXAM_SOURCES, STATE_PSC_DIRECTORY_SOURCES, TN_38_DISTRICT_SOUR
 import { DISTRICT_DEPARTMENT_TYPES, TAMIL_NADU_38_DISTRICTS, DISTRICT_OFFICIAL_SOURCES_REGISTRY } from './districtSourcesInventory.js';
 
 const SCRAPER_WIRED_SOURCE_KEYS = new Set([
-  'tnpsc', 'tnusrb', 'trb_tn', 'mrb_tn', 'ibps', 'sbi_careers', 'rbi_vacancies',
+  'tnpsc', 'tnusrb', 'trb_tn', 'mrb_tn', 'tnrd_recruitment', 'ibps', 'sbi_careers', 'rbi_vacancies',
   'upsc_active', 'ssc_notices', 'rrb_chennai', 'india_post_gds', 'indian_army',
   'indian_navy', 'indian_airforce', 'ctet_cbse', 'kvs_delhi', 'lic_careers',
   'niacl_careers', 'bel_psu', 'bhel_psu', 'isro_careers', 'drdo_careers', 'ncs_govt_jobs', 'nabard_careers', 'gic_careers', 'canara_bank_careers', 'union_bank_careers', 'indian_bank_careers', 'central_bank_careers', 'bank_of_india_careers', 'iob_careers', 'exim_bank_careers', 'indian_coast_guard', 'capf_crpf', 'csir_careers', 'icar_asrb', 'aiims_exams', 'central_univ_cutn',
