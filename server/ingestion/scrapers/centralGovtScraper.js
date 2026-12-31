@@ -61,7 +61,7 @@ const CENTRAL_EXCLUDE_KEYWORDS = /\b(result|shortlist|selected candidates|admit 
 
 export function parseCentralRecruitmentLinks(html, sourceConfig = {}) {
   const sourceKey = String(sourceConfig.key || '');
-  if (!['isro_careers', 'drdo_careers', 'bhel_psu', 'ncs_govt_jobs', 'nabard_careers', 'gic_careers', 'canara_bank_careers', 'union_bank_careers', 'indian_bank_careers', 'central_bank_careers', 'bank_of_india_careers', 'iob_careers', 'exim_bank_careers'].includes(sourceKey)) return [];
+  if (!['isro_careers', 'drdo_careers', 'bhel_psu', 'ncs_govt_jobs', 'nabard_careers', 'gic_careers', 'canara_bank_careers', 'union_bank_careers', 'indian_bank_careers', 'central_bank_careers', 'bank_of_india_careers', 'iob_careers', 'exim_bank_careers', 'indian_coast_guard', 'capf_crpf', 'csir_careers', 'icar_asrb', 'aiims_exams', 'central_univ_cutn'].includes(sourceKey)) return [];
   const baseUrl = sourceConfig.url || '';
   const sourceMeta = {
     isro_careers: ['Indian Space Research Organisation (ISRO)', 'central_scientific'],
@@ -76,7 +76,13 @@ export function parseCentralRecruitmentLinks(html, sourceConfig = {}) {
     central_bank_careers: ['Central Bank of India', 'banking'],
     bank_of_india_careers: ['Bank of India', 'banking'],
     iob_careers: ['Indian Overseas Bank', 'banking'],
-    exim_bank_careers: ['Export-Import Bank of India', 'banking']
+    exim_bank_careers: ['Export-Import Bank of India', 'banking'],
+    indian_coast_guard: ['Indian Coast Guard', 'central_defence'],
+    capf_crpf: ['Central Reserve Police Force (CRPF)', 'central_defence'],
+    csir_careers: ['Council of Scientific and Industrial Research (CSIR)', 'central_scientific'],
+    icar_asrb: ['Agricultural Scientists Recruitment Board (ASRB)', 'central_scientific'],
+    aiims_exams: ['All India Institute of Medical Sciences (AIIMS)', 'medical'],
+    central_univ_cutn: ['Central University of Tamil Nadu', 'education']
   }[sourceKey];
   if (!baseUrl || !sourceMeta) return [];
   const [organization, category] = sourceMeta;
@@ -106,7 +112,7 @@ export function parseCentralRecruitmentLinks(html, sourceConfig = {}) {
 
 export async function scrapeCentralRecruitmentLinks(sourceConfig, options = {}) {
   const sourceKey = sourceConfig.key;
-  if (!['isro_careers', 'drdo_careers', 'bhel_psu', 'ncs_govt_jobs', 'nabard_careers', 'gic_careers', 'canara_bank_careers', 'union_bank_careers', 'indian_bank_careers', 'central_bank_careers', 'bank_of_india_careers', 'iob_careers', 'exim_bank_careers'].includes(sourceKey)) return { success: false, source: sourceKey, items: [], error: 'Unsupported central recruitment source' };
+  if (!['isro_careers', 'drdo_careers', 'bhel_psu', 'ncs_govt_jobs', 'nabard_careers', 'gic_careers', 'canara_bank_careers', 'union_bank_careers', 'indian_bank_careers', 'central_bank_careers', 'bank_of_india_careers', 'iob_careers', 'exim_bank_careers', 'indian_coast_guard', 'capf_crpf', 'csir_careers', 'icar_asrb', 'aiims_exams', 'central_univ_cutn'].includes(sourceKey)) return { success: false, source: sourceKey, items: [], error: 'Unsupported central recruitment source' };
   const url = sourceConfig.url;
   const res = await safeFetchHtml(url, withSourceKey(sourceConfig, options, sourceKey));
   if (!res.ok) return { success: false, source: sourceKey, status: res.status, failureCode: res.failureCode, error: res.error, items: [] };

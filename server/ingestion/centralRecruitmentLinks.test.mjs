@@ -47,3 +47,24 @@ test('seven additional public-sector bank parsers extract only official recruitm
     assert.equal(items[0].ingestionStatus, 'pending_review');
   }
 });
+test('six additional central sources are parser-routed with manual review safeguards', () => {
+ const sources = [
+  ['indian_coast_guard', 'https://joinindiancoastguard.cdac.in/', 'Indian Coast Guard', 'central_defence'],
+  ['capf_crpf', 'https://rect.crpf.gov.in/', 'Central Reserve Police Force (CRPF)', 'central_defence'],
+  ['csir_careers', 'https://www.csir.res.in/', 'Council of Scientific and Industrial Research (CSIR)', 'central_scientific'],
+  ['icar_asrb', 'https://www.asrb.org.in/', 'Agricultural Scientists Recruitment Board (ASRB)', 'central_scientific'],
+  ['aiims_exams', 'https://www.aiimsexams.ac.in/', 'All India Institute of Medical Sciences (AIIMS)', 'medical'],
+  ['central_univ_cutn', 'https://www.cutn.ac.in/', 'Central University of Tamil Nadu', 'education'],
+ ];
+ for (const [key,url,organization,category] of sources) {
+  const html = '<a href="/recruitment-notification">Recruitment Notification for eligible candidates</a><a href="https://evil.example/recruitment">Recruitment Vacancy</a><a href="/results">Recruitment Result</a>';
+  const items = parseCentralRecruitmentLinks(html,{key,url});
+  assert.equal(items.length,1,key);
+  assert.equal(items[0].organization,organization);
+  assert.equal(items[0].category,category);
+  assert.equal(items[0].detailsLink,new URL('/recruitment-notification',url).toString());
+  assert.equal(items[0].applyLink,'');
+  assert.equal(items[0].requiresManualReview,true);
+  assert.equal(items[0].ingestionStatus,'pending_review');
+ }
+});
