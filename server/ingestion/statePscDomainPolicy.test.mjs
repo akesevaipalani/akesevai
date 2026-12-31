@@ -39,7 +39,7 @@ test('all 28 state and UT PSC directory entries have exact-host HTTPS policy and
 
 test('new central recruitment portals are registered with exact HTTPS domains but remain disabled until scraper validation', () => {
   const expected = [
-    ['icmr_recruitment', 'https://www.icmr.gov.in/recruitment-portal'],
+    ['icmr_recruitment', 'https://recruitment.icmr.org.in/'],
     ['isro_careers', 'https://www.isro.gov.in/CareerOpportunities.html'],
     ['drdo_careers', 'https://drdo.gov.in/drdo/en/how-can-i-join-drdo'],
     ['ncs_govt_jobs', 'https://www.ncs.gov.in/pages/govt-job-vacancies.aspx']
