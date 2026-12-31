@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildRecruitmentCoverageReport, buildRuntimeSourceCoverageSummary } from './recruitmentCoverageReport.js';
+import { OFFICIAL_EXAM_SOURCES, STATE_PSC_DIRECTORY_SOURCES, TN_38_DISTRICT_SOURCES } from './sourcesConfig.js';
+import { DISTRICT_OFFICIAL_SOURCES_REGISTRY } from './districtSourcesInventory.js';
+import { getScraperForSource } from './ingestionManager.js';
 
 test('recruitment coverage report distinguishes registered sources from verified automation coverage', () => {
   const report = buildRecruitmentCoverageReport();
@@ -22,12 +25,69 @@ test('recruitment coverage report distinguishes registered sources from verified
   assert.equal(report.totals.registeredSourceRecords, report.india.registeredNationalAndStateSources + report.tamilNadu.districtsInMasterList + report.tamilNadu.departmentSourceRecords);
 });
 
-test('coverage scraper-wired counts are derived from the actual ingestion scraper map', () => {
+test('coverage scraper-wired counts exactly match the real ingestion scraper map', () => {
   const report = buildRecruitmentCoverageReport();
-  assert.equal(report.india.registeredWithoutScraper + report.india.scraperWiredSources,
-    report.india.registeredNationalAndStateSources + 38);
+  const allRegistered = [
+    ...OFFICIAL_EXAM_SOURCES,
+    ...STATE_PSC_DIRECTORY_SOURCES,
+    ...TN_38_DISTRICT_SOURCES,
+    ...DISTRICT_OFFICIAL_SOURCES_REGISTRY
+  ];
+  const indiaRegistered = [
+    ...OFFICIAL_EXAM_SOURCES,
+    ...STATE_PSC_DIRECTORY_SOURCES,
+    ...TN_38_DISTRICT_SOURCES
+  ];
+
+  assert.equal(report.totals.registeredSourceRecords, allRegistered.length);
+  assert.equal(
+    report.totals.scraperWiredRecords,
+    allRegistered.filter((source) => getScraperForSource(source.key || source.sourceKey)).length
+  );
+  assert.equal(
+    report.india.scraperWiredSources,
+    indiaRegistered.filter((source) => getScraperForSource(source.key || source.sourceKey)).length
+  );
   assert.equal(report.india.enabledWithoutScraper, 0);
-  assert.ok(report.totals.scraperWiredRecords <= report.totals.registeredSourceRecords);
+});
+
+test('adding a registered source with an existing scraper automatically increments coverage', () => {
+  const before = buildRecruitmentCoverageReport();
+  const testSource = {
+    key: 'tnpsc',
+    name: 'Coverage regression test source',
+    enabled: false
+  };
+
+  OFFICIAL_EXAM_SOURCES.push(testSource);
+  try {
+    const after = buildRecruitmentCoverageReport();
+    assert.equal(after.totals.registeredSourceRecords, before.totals.registeredSourceRecords + 1);
+    assert.equal(after.totals.scraperWiredRecords, before.totals.scraperWiredRecords + 1);
+    assert.equal(after.india.registeredNationalAndStateSources, before.india.registeredNationalAndStateSources + 1);
+    assert.equal(after.india.scraperWiredSources, before.india.scraperWiredSources + 1);
+  } finally {
+    OFFICIAL_EXAM_SOURCES.pop();
+  }
+});
+
+test('district-like key prefixes without an actual map entry are not counted as scraper-wired', () => {
+  const before = buildRecruitmentCoverageReport();
+  const testSource = {
+    key: 'dist_unregistered_fake_collectorate',
+    districtId: 'fake',
+    enabled: false
+  };
+
+  OFFICIAL_EXAM_SOURCES.push(testSource);
+  try {
+    const after = buildRecruitmentCoverageReport();
+    assert.equal(after.totals.registeredSourceRecords, before.totals.registeredSourceRecords + 1);
+    assert.equal(after.totals.scraperWiredRecords, before.totals.scraperWiredRecords);
+    assert.equal(after.india.registeredWithoutScraper, before.india.registeredWithoutScraper + 1);
+  } finally {
+    OFFICIAL_EXAM_SOURCES.pop();
+  }
 });
 
 test('every TN department classification appears exactly once in coverage report', () => {
@@ -36,7 +96,6 @@ test('every TN department classification appears exactly once in coverage report
   assert.equal(new Set(report.tamilNadu.departments.map((item) => item.departmentId)).size, 21);
   assert.ok(report.tamilNadu.departments.every((item) => item.registeredSources >= 0 && item.enabledSources <= item.registeredSources));
 });
-
 
 test('runtime coverage summary separates live verified, reachable-empty, failed, never-run and disabled sources', () => {
   const summary = buildRuntimeSourceCoverageSummary([
