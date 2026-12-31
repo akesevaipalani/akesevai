@@ -306,7 +306,7 @@ export const TN_38_DISTRICT_SOURCES = TAMIL_NADU_38_DISTRICTS.map((d) => ({
   officialWebsiteUrl: d.portalUrl,
   homepage: d.portalUrl,
   officialDomainPattern: d.domain,
-  enabled: true,
+  enabled: false,
   parserType: 's3waas_recruitment_table',
   sourceType: 's3waas_recruitment_table',
   expectedFields: ['service', 'openingDate', 'closingDate', 'detailsLink']
