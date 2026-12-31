@@ -39,6 +39,7 @@ import {
   validateActualConnectedDatabase,
   isCleanupSchedulerAllowedInEnvironment
 } from './server/db/databaseIsolation.js';
+import { buildReadinessStatus } from './server/health/readiness.js';
 import { getKolkataToday } from './src/utils/notificationDateHelper.js';
 import {
   escapeHtml,
@@ -1992,7 +1993,24 @@ const buildHealthStatusPayload = ({
   };
 };
 
-// Health Check (Safe production diagnostics without leaking secrets)
+// Liveness: confirms that the Node.js process and HTTP event loop can answer.
+app.get('/api/live', (req, res) => {
+  res.status(200).json({ status: 'alive', timestamp: new Date().toISOString() });
+});
+
+// Readiness: fail closed unless MongoDB is connected to the correct isolated
+// database and the runtime environment identity is verified.
+app.get('/api/ready', (req, res) => {
+  const readiness = buildReadinessStatus({
+    env: process.env,
+    mongooseConnection: mongoose.connection,
+    mongoUri: MONGODB_URI
+  });
+  res.status(readiness.status === 'ready' ? 200 : 503).json(readiness);
+});
+
+// Backward-compatible diagnostics endpoint. Use /api/live and /api/ready
+// for orchestrator health checks; this endpoint reports detailed diagnostics.
 app.get('/api/health', (req, res) => {
   res.json(buildHealthStatusPayload({
     env: process.env,
