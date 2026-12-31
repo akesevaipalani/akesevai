@@ -7,7 +7,7 @@ test('ICMR parser extracts vacancy title, closing date and validates official no
   const items = parseIcmrRecruitmentHtml(html, { url: 'https://recruitment.icmr.org.in/' });
   assert.equal(items.length, 1);
   assert.equal(items[0].service, 'Scientist-C (Medical)');
-  assert.equal(items[0].closingDate, '04-01-2027 5:30 PM');
+  assert.equal(items[0].closingDate, '2027-04-01');
   assert.equal(items[0].detailsLink, 'https://recruitment.icmr.org.in/recruitadmin/uploads/advertisement/notice.pdf');
   assert.equal(items[0].applyLink, 'https://recruitment.icmr.org.in/apply/123');
   assert.equal(items[0].sourceKey, 'icmr_recruitment');
