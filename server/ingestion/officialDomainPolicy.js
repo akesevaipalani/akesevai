@@ -94,11 +94,13 @@ export const EXPLICIT_SOURCE_DOMAIN_MAP = {
     allowedApplyHosts: ['careerairforce.gov.in', 'www.careerairforce.gov.in', 'afcat.cdac.in', 'careerindianairforce.cdac.in', 'afcat.edcil.co.in']
   },
   ctet_cbse: {
-    allowedNoticeHosts: ['ctet.nic.in', 'www.ctet.nic.in', 'examinationservices.nic.in'],
+    // CTET's official notice pages publish linked PDFs through the Government S3WaaS CDN.
+    allowedNoticeHosts: ['ctet.nic.in', 'www.ctet.nic.in', 'examinationservices.nic.in', 'cdnbbsr.s3waas.gov.in'],
     allowedApplyHosts: ['ctet.nic.in', 'www.ctet.nic.in', 'examinationservices.nic.in']
   },
   kvs_delhi: {
-    allowedNoticeHosts: ['kvs.gov.in', 'www.kvs.gov.in', 'kvsangathan.nic.in'],
+    // KVS official notices may be served from its linked Government S3WaaS PDF host.
+    allowedNoticeHosts: ['kvs.gov.in', 'www.kvs.gov.in', 'kvsangathan.nic.in', 'cdnbbsr.s3waas.gov.in'],
     allowedApplyHosts: ['kvs.gov.in', 'www.kvs.gov.in', 'kvsangathan.nic.in']
   },
   lic_careers: {
