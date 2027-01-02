@@ -707,8 +707,8 @@ export async function scrapePilotDistrictSource(sourceConfig, options = {}) {
   const recruitmentUrl = sourceConfig.recruitmentUrl || sourceConfig.url;
   const districtId = sourceConfig.districtId;
   const departmentId = String(sourceConfig.departmentId || '').trim();
-  const recruitmentPath = String(recruitmentUrl || '').replace(/\\/+$/, '').toLowerCase();
-  const isSharedDistrictAggregator = /\\/notice_category\\/recruitment$/.test(recruitmentPath);
+  const recruitmentPath = String(recruitmentUrl || '').replace(/\/+$/, '').toLowerCase();
+  const isSharedDistrictAggregator = /\/notice_category\/recruitment$/.test(recruitmentPath);
   if (isSharedDistrictAggregator && departmentId !== 'district_collectorate') {
     return {
       success: false,
