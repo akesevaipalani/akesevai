@@ -2523,7 +2523,7 @@ export function registerNotificationAndIngestionRoutes(app, deps) {
             $inc: { revisionCount: 1 },
             $push: savePushOps
           },
-          { new: true }
+          { returnDocument: 'after' }
         );
         if (!result) {
           return res.status(409).json({
@@ -2568,7 +2568,7 @@ export function registerNotificationAndIngestionRoutes(app, deps) {
               $inc: { revisionCount: 1 },
               $push: savePushOps
             },
-            { upsert: true, new: true }
+            { upsert: true, returnDocument: 'after' }
           );
         } catch (upsertErr) {
           if (upsertErr?.code === 11000) {
@@ -2817,7 +2817,7 @@ export function registerNotificationAndIngestionRoutes(app, deps) {
           $inc: { revisionCount: 1 },
           $push: { revisionHistory: { $each: [revEntry], $slice: -20 } }
         },
-        { new: true }
+        { returnDocument: 'after' }
       );
 
       if (!archivedDoc) {
@@ -3018,7 +3018,7 @@ export function registerNotificationAndIngestionRoutes(app, deps) {
           $inc: { revisionCount: 1 },
           $push: { revisionHistory: { $each: [revEntry], $slice: -20 } }
         },
-        { new: true }
+        { returnDocument: 'after' }
       );
 
       if (!restoredDoc) {
@@ -3751,7 +3751,7 @@ export function registerNotificationAndIngestionRoutes(app, deps) {
             revisionHistory: { $each: [revEntry], $slice: -20 }
           }
         },
-        { new: true }
+        { returnDocument: 'after' }
       );
 
       if (!updated) {
@@ -3890,7 +3890,7 @@ export function registerNotificationAndIngestionRoutes(app, deps) {
                 updatedAt: now
               }
             },
-            { new: true }
+            { returnDocument: 'after' }
           );
           if (!finalizedProposal) {
             return res.status(409).json({
@@ -4045,7 +4045,7 @@ export function registerNotificationAndIngestionRoutes(app, deps) {
               updatedAt: now
             }
           },
-          { new: true }
+          { returnDocument: 'after' }
         );
         if (!claimedProposal) {
           return res.status(409).json({
@@ -4274,7 +4274,7 @@ export function registerNotificationAndIngestionRoutes(app, deps) {
             $inc: { revisionCount: 1 },
             $push: parentPushOps
           },
-          { new: true }
+          { returnDocument: 'after' }
         );
 
         if (!updatedParent) {
@@ -4295,7 +4295,7 @@ export function registerNotificationAndIngestionRoutes(app, deps) {
                   updatedAt: now
                 }
               },
-              { new: true }
+              { returnDocument: 'after' }
             ).catch(() => null);
             return res.json({
               success: true,
@@ -4353,7 +4353,7 @@ export function registerNotificationAndIngestionRoutes(app, deps) {
               updatedAt: now
             }
           },
-          { new: true }
+          { returnDocument: 'after' }
         );
         if (!finalizedProposal) {
           const verifiedParent = await Notification.findOne({ id: parentDoc.id }).lean().catch(() => null);
@@ -4372,7 +4372,7 @@ export function registerNotificationAndIngestionRoutes(app, deps) {
                   updatedAt: now
                 }
               },
-              { new: true }
+              { returnDocument: 'after' }
             ).catch(() => null);
           }
         }
@@ -4628,7 +4628,7 @@ export function registerNotificationAndIngestionRoutes(app, deps) {
           $inc: { revisionCount: 1 },
           $push: standalonePushOps
         },
-        { new: true }
+        { returnDocument: 'after' }
       );
 
       if (!notif) {
@@ -4856,7 +4856,7 @@ export function registerNotificationAndIngestionRoutes(app, deps) {
           $inc: { revisionCount: 1 },
           $push: pushOps
         },
-        { new: true }
+        { returnDocument: 'after' }
       );
 
       if (!updatedRejected) {
