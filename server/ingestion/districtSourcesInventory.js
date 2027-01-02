@@ -133,6 +133,7 @@ export function buildDistrictOfficialSourcesRegistry() {
       organization: `${d.nameEn} District Administration`,
       officialWebsiteUrl: d.portalUrl,
       recruitmentUrl: d.recruitmentUrl,
+      scanLatestNews: d.id === 'chennai', // Homepage feed verified to contain recruitment PDFs outside the category page.
       sourceType: 'html_s3waas_table',
       enabled: false,
       status: 'NEEDS_MANUAL_REVIEW',
