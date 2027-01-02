@@ -1300,9 +1300,7 @@ export function registerNotificationAndIngestionRoutes(app, deps) {
 
     // Never substitute static seed notifications for Admin full DB listings or explicit status filters
     // (explicit status views on genuine empty DB must return [] rather than leaking unverified seeds).
-    let usedSeedFallback = false;
     if (!isAdminFullListing && !normStatusLower && (!rawList || rawList.length === 0)) {
-      usedSeedFallback = true;
       rawList = VERIFIED_ALL_EXAM_NOTIFICATIONS.filter((item) => {
         if (!category || category === 'all') return true;
         return normalizeCategoryStr(item.category) === normalizeCategoryStr(category);
