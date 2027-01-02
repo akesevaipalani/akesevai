@@ -2,18 +2,22 @@ import React, { useState, useEffect } from 'react';
 import { Landmark, Users, Clock, QrCode, Smartphone, Sparkles, CheckCircle2, ShieldCheck, ArrowRight, Zap, Building2, Eye, X, Copy, Check } from 'lucide-react';
 import { subscribeLiveQueue } from '../utils/dataService';
 import { getOperationalStatus } from '../config/businessHours';
+import {
+  STAGING_PAYMENT_WARNING_EN,
+  STAGING_PAYMENT_WARNING_TA,
+  STAGING_PAYMENT_SUBTEXT_TA,
+  PAYMENT_DISABLED_NOTICE_TA,
+  PAYMENT_DISABLED_NOTICE_EN,
+  resolvePaymentEnvironmentState
+} from '../utils/paymentSafety';
 
 export default function CscDigitalHubWidget({ navigate }) {
-  const [showQrModal, setShowQrModal] = useState(false);
-  const [copied, setCopied] = useState(false);
-
   const [queueStatus, setQueueStatus] = useState(() => {
     const op = getOperationalStatus('ta');
     return {
       queueCount: '0 நபர்கள் (In Queue)',
       waitTime: '~ 0 நிமிடங்கள்',
-      statusText: op.statusText,
-      upiId: 'alakesh.kumar7-1@okicici'
+      statusText: op.statusText
     };
   });
 
@@ -26,14 +30,7 @@ export default function CscDigitalHubWidget({ navigate }) {
     return () => unsubscribe();
   }, []);
 
-  const upiId = queueStatus.upiId || 'alakesh.kumar7-1@okicici';
-  const qrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=240x240&data=${encodeURIComponent(`upi://pay?pa=${upiId}&pn=AkEsevai%20Centre&am=50&cu=INR`)}`;
-
-  const handleCopyUpi = () => {
-    navigator.clipboard.writeText(upiId);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2500);
-  };
+  const paymentEnv = resolvePaymentEnvironmentState({ liveQueueSettings: queueStatus });
 
   return (
     <div className="csc-hub-card-container">
@@ -94,34 +91,55 @@ export default function CscDigitalHubWidget({ navigate }) {
           </a>
         </div>
 
-        {/* CARD 3: REAL SCAN & PAY QR CODE CARD */}
+        {/* CARD 3: ONLINE PAYMENT UNAVAILABLE / STAGING ISOLATION CARD (OPTION A) */}
         <div className="csc-metric-card glow-border-gold">
           <div className="metric-header-row">
-            <QrCode size={16} color="#d97706" />
-            <small>தொடுதல் இல்லா கட்டணம் / NO-TOUCH PAY</small>
+            <QrCode size={16} color={paymentEnv.isStaging ? '#dc2626' : '#d97706'} />
+            <small>{paymentEnv.isStaging ? 'STAGING / TEST MODE' : 'ஆன்லைன் கட்டணம் / ONLINE PAYMENT'}</small>
           </div>
-          <h4 className="metric-main-title">UPI & Instant Scan QR</h4>
+          <h4 className="metric-main-title">
+            {paymentEnv.isStaging ? 'Payments Disabled (Staging)' : 'Online Payment Unavailable'}
+          </h4>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: '12px', background: 'white', border: '1px solid #fde68a', padding: '8px', borderRadius: '10px', margin: '6px 0 10px' }}>
-            <img src={qrUrl} alt="AkEsevai Pay QR" style={{ width: '65px', height: '65px', borderRadius: '6px', cursor: 'pointer' }} onClick={() => setShowQrModal(true)} />
-            <div>
-              <strong style={{ display: 'block', fontSize: '12px', color: '#0f172a' }}>GPay / PhonePe / Paytm</strong>
-              <small style={{ display: 'block', fontSize: '10px', color: '#16a34a', fontWeight: 700 }}>Scan QR to Pay ₹50</small>
-              <button
-                onClick={() => setShowQrModal(true)}
-                style={{ background: '#fef3c7', border: '1px solid #fde68a', color: '#b45309', padding: '3px 8px', borderRadius: '4px', fontSize: '10px', fontWeight: 800, cursor: 'pointer', marginTop: '4px', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
-              >
-                <Eye size={12} /> QR பெரியதாகக் காண
-              </button>
+          {paymentEnv.isStaging ? (
+            <div
+              id="csc-staging-payment-warning"
+              role="alert"
+              style={{
+                background: '#fef2f2',
+                border: '1.5px solid #dc2626',
+                borderRadius: '10px',
+                padding: '10px',
+                margin: '6px 0 8px',
+                color: '#991b1b',
+                fontSize: '11px',
+                lineHeight: 1.45
+              }}
+            >
+              <strong style={{ display: 'block', marginBottom: '4px' }}>⚠️ {STAGING_PAYMENT_WARNING_EN}</strong>
+              <strong style={{ display: 'block', marginBottom: '4px' }}>{STAGING_PAYMENT_WARNING_TA}</strong>
+              <span>{STAGING_PAYMENT_SUBTEXT_TA}</span>
             </div>
-          </div>
-
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: '#f1f5f9', padding: '6px 10px', borderRadius: '6px' }}>
-            <small style={{ fontSize: '10px', color: '#334155', fontWeight: 700 }}>{upiId}</small>
-            <button onClick={handleCopyUpi} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#022c7a' }}>
-              {copied ? <Check size={14} color="#16a34a" /> : <Copy size={14} />}
-            </button>
-          </div>
+          ) : (
+            <div
+              id="csc-payment-disabled-notice"
+              role="status"
+              style={{
+                background: '#fffbeb',
+                border: '1px solid #fde68a',
+                borderRadius: '10px',
+                padding: '10px',
+                margin: '6px 0 8px',
+                color: '#92400e',
+                fontSize: '11.5px',
+                lineHeight: 1.45,
+                fontWeight: 600
+              }}
+            >
+              <strong style={{ display: 'block', marginBottom: '4px' }}>🔒 Online Payment Currently Unavailable</strong>
+              <span>{PAYMENT_DISABLED_NOTICE_TA} ({PAYMENT_DISABLED_NOTICE_EN})</span>
+            </div>
+          )}
         </div>
       </div>
 
@@ -156,30 +174,6 @@ export default function CscDigitalHubWidget({ navigate }) {
         </div>
       </div>
 
-      {/* QR MODAL POPUP DISPLAY */}
-      {showQrModal && (
-        <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, background: 'rgba(0,0,0,0.7)', zIndex: 9999, display: 'grid', placeItems: 'center', padding: '20px' }}>
-          <div style={{ background: 'white', borderRadius: '18px', padding: '28px', maxWidth: '360px', width: '100%', textAlign: 'center', position: 'relative', boxShadow: '0 20px 40px rgba(0,0,0,0.3)' }}>
-            <button onClick={() => setShowQrModal(false)} style={{ position: 'absolute', top: '14px', right: '14px', background: '#f1f5f9', border: 'none', borderRadius: '50%', width: '32px', height: '32px', cursor: 'pointer', display: 'grid', placeItems: 'center' }}>
-              <X size={18} />
-            </button>
-
-            <span style={{ background: '#dcfce7', color: '#15803d', padding: '4px 12px', borderRadius: '20px', fontSize: '11px', fontWeight: 800 }}>
-              GPay / PhonePe / Paytm SCAN & PAY
-            </span>
-
-            <h3 style={{ font: '800 20px Manrope', color: '#022c7a', margin: '14px 0 6px' }}>AkEsevai Centre Pay</h3>
-            <p style={{ fontSize: '12px', color: '#64748b', margin: '0 0 16px' }}>உங்கள் மொபைல் UPI ஆப் மூலம் ஸ்கேன் செய்து ₹50 செலுத்தவும்.</p>
-
-            <img src={qrUrl} alt="UPI QR Code" style={{ width: '220px', height: '220px', border: '3px solid #0052cc', borderRadius: '12px', padding: '6px', background: 'white' }} />
-
-            <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', padding: '10px', borderRadius: '8px', marginTop: '16px', fontSize: '12px' }}>
-              <small style={{ color: '#64748b', display: 'block' }}>Target UPI ID:</small>
-              <strong style={{ color: '#0f172a' }}>{upiId}</strong>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

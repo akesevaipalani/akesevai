@@ -1,8 +1,9 @@
 import React, { useState, useEffect } from 'react';
-import { Calendar, Clock, CheckCircle, AlertCircle, ChevronRight } from 'lucide-react';
+import { Calendar, Clock, CheckCircle, AlertCircle, ChevronRight, Printer } from 'lucide-react';
 import { saveApplicationRecord } from '../utils/statusStore';
 import { subscribeTokens, saveTokenBookingCloud } from '../utils/dataService';
 import { APPOINTMENT_TIME_SLOTS } from '../config/businessHours';
+import { printElement } from '../utils/printHelper';
 
 const TIME_SLOTS = APPOINTMENT_TIME_SLOTS;
 
@@ -96,18 +97,55 @@ export default function AppointmentSlotBooking({ notify, onBooked }) {
 
       <div style={{ padding: '24px 28px' }}>
         {bookedSuccess ? (
-          <div style={{ background: '#f0fdf4', border: '1.5px solid #86efac', borderRadius: '14px', padding: '24px', textAlign: 'center' }}>
-            <CheckCircle size={44} color="#16a34a" style={{ margin: '0 auto 12px' }} />
-            <h3 style={{ font: '800 20px Manrope', color: '#15803d', margin: '0 0 6px' }}>முன்பதிவு உறுதி செய்யப்பட்டது!</h3>
-            <p style={{ fontSize: '13px', color: '#166534', margin: '0 0 16px' }}>
-              அப்பாயிண்ட்மெண்ட் எண்: <strong>{bookedSuccess.tokenNo}</strong> | நாள்: <strong>{bookedSuccess.date}</strong> | நேரம்: <strong>{bookedSuccess.slot}</strong>
+          <div id="appointment-booking-confirmation-card" data-print-id="appointment-booking-confirmation-card" className="official-pass-card printable-card" style={{ background: '#ffffff', border: '2px solid #16a34a', borderRadius: '16px', padding: '24px', textAlign: 'center', boxShadow: '0 8px 24px rgba(22,163,74,0.12)' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1.5px solid #16a34a', paddingBottom: '12px', marginBottom: '16px', textAlign: 'left' }}>
+              <div>
+                <strong style={{ fontSize: '16px', color: '#022c7a', display: 'block' }}>AkEsevai Digital Service Centre</strong>
+                <small style={{ fontSize: '10px', color: '#16a34a', fontWeight: 900 }}>PRIVATE SERVICE CENTRE • WALK-IN APPOINTMENT PASS</small>
+                <div style={{ fontSize: '10.5px', color: '#64748b', marginTop: '2px' }}>Mill Road, Sanmugapuram, Palani - 624601 • 📞 93423 18844</div>
+              </div>
+              <div style={{ background: '#16a34a', color: 'white', padding: '6px 14px', borderRadius: '12px', fontSize: '15px', fontWeight: 900, textAlign: 'center' }}>
+                <small style={{ display: 'block', fontSize: '8px', letterSpacing: '0.5px' }}>SLOT PASS</small>
+                {bookedSuccess.tokenNo}
+              </div>
+            </div>
+
+            <CheckCircle size={40} color="#16a34a" style={{ margin: '0 auto 8px' }} />
+            <h3 style={{ font: '800 20px Manrope', color: '#15803d', margin: '0 0 4px' }}>முன்பதிவு உறுதி செய்யப்பட்டது!</h3>
+            <p style={{ fontSize: '12.5px', color: '#475569', margin: '0 0 16px' }}>
+              உங்கள் நேரடி மைய வருகைக்கான நேரம் வெற்றிகரமாக பதிவு செய்யப்பட்டுள்ளது.
             </p>
-            <button
-              onClick={() => { setBookedSuccess(null); setSelectedSlot(''); }}
-              style={{ background: '#16a34a', color: 'white', border: 'none', padding: '10px 20px', borderRadius: '10px', fontWeight: 800, fontSize: '13px', cursor: 'pointer' }}
-            >
-              மற்றொரு முன்பதிவு செய்ய
-            </button>
+
+            <div style={{ background: '#f8fafc', borderRadius: '12px', border: '1px solid #cbd5e1', padding: '14px', textAlign: 'left', marginBottom: '16px' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px', fontSize: '12.5px' }}>
+                <div><small style={{ color: '#64748b' }}>விண்ணப்பதாரர் பெயர்:</small><br /><strong>{bookedSuccess.name || name}</strong></div>
+                <div><small style={{ color: '#64748b' }}>மொபைல் எண்:</small><br /><strong>+91 {bookedSuccess.phone || phone}</strong></div>
+                <div style={{ gridColumn: '1 / -1' }}><small style={{ color: '#64748b' }}>தேர்ந்தெடுக்கப்பட்ட சேவை:</small><br /><strong style={{ color: '#022c7a' }}>{bookedSuccess.service}</strong></div>
+                <div><small style={{ color: '#64748b' }}>வருகை நாள்:</small><br /><strong>{bookedSuccess.date}</strong></div>
+                <div><small style={{ color: '#64748b' }}>முன்பதிவு நேரம்:</small><br /><strong style={{ color: '#d97706' }}>{bookedSuccess.slot}</strong></div>
+              </div>
+            </div>
+
+            <div style={{ borderTop: '1px dashed #cbd5e1', paddingTop: '10px', marginBottom: '16px', fontSize: '11px', color: '#64748b', textAlign: 'left', lineHeight: 1.5 }}>
+              📌 <strong>குறிப்பு:</strong> குறிப்பிட்ட நேரத்திற்கு 10 நிமிடங்களுக்கு முன்னதாக அசல் ஆவணங்களுடன் வரவும். இந்த அப்பாயிண்ட்மெண்ட் சீட்டை கவுண்டரில் காண்பிக்கவும்.
+            </div>
+
+            <div data-no-print="true" className="no-print print-hide" style={{ display: 'flex', gap: '10px', justifyContent: 'center', flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                onClick={() => printElement('appointment-booking-confirmation-card', { title: `AkEsevai_Appointment_${bookedSuccess.tokenNo}`, pageSize: 'a4' })}
+                style={{ background: '#022c7a', color: 'white', border: 'none', padding: '10px 18px', borderRadius: '10px', fontWeight: 800, fontSize: '13px', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+              >
+                <Printer size={16} /> 🖨️ அப்பாயிண்ட்மெண்ட் சீட்டு அச்சிடு (Print Pass)
+              </button>
+              <button
+                type="button"
+                onClick={() => { setBookedSuccess(null); setSelectedSlot(''); }}
+                style={{ background: '#f1f5f9', color: '#475569', border: '1px solid #cbd5e1', padding: '10px 18px', borderRadius: '10px', fontWeight: 800, fontSize: '13px', cursor: 'pointer' }}
+              >
+                மற்றொரு முன்பதிவு செய்ய
+              </button>
+            </div>
           </div>
         ) : (
           <form onSubmit={handleBooking} style={{ display: 'grid', gap: '20px' }}>

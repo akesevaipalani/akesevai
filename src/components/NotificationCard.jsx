@@ -3,7 +3,9 @@ import {
   enrichNotificationWithDateStatus,
   getKolkataToday,
   getNotificationUiLabels,
-  normalizeLanguage
+  isSafeHttpsUrl,
+  normalizeLanguage,
+  resolveSafeNotificationCardLink
 } from '../utils/notificationDateHelper';
 
 export default function NotificationCard({ notification, lang }) {
@@ -16,14 +18,29 @@ export default function NotificationCard({ notification, lang }) {
   const enriched = enrichNotificationWithDateStatus(notification, today, { lang: resolvedLang });
   const { appStatus, examStatus, resultStatus, dateConsistency } = enriched;
 
+  // Hide closed applications from the public feed immediately; database deletion
+  // happens separately after the 10-day grace period and strict safety checks.
+  if (appStatus.isExpired) return null;
+
   const formattedClosingDate = enriched.formattedClosingDate;
   const formattedExamDate = enriched.formattedExamDate;
 
   const title = notification.service || notification.title || 'Official Notification';
   const org = notification.organization || notification.english || 'Government of India / Tamil Nadu';
-  const linkHref = enriched.canShowApplyCta
-    ? notification.applyLink
-    : (notification.detailsLink || notification.href || notification.applyLink || '#');
+  // M-204 / L-221: Strictly separate Apply CTA resolution from Official Details link resolution;
+  // only valid HTTPS URLs become clickable and unverified applyLink NEVER falls back as detailsLink.
+  const applyLinkResolution = enriched.canShowApplyCta
+    ? resolveSafeNotificationCardLink(notification, enriched)
+    : { href: '', isClickable: false };
+  const detailsLinkResolution = resolveSafeNotificationCardLink(notification, { ...enriched, canShowApplyCta: false });
+  const canRenderApplyAnchor = Boolean(enriched.canShowApplyCta && applyLinkResolution.isClickable);
+  const safeLinkHref = canRenderApplyAnchor ? applyLinkResolution.href : detailsLinkResolution.href;
+  const hasSafeLink = canRenderApplyAnchor ? applyLinkResolution.isClickable : detailsLinkResolution.isClickable;
+  const nonApplyLabel = appStatus.isExpired
+    ? ui.cardClosedRefLink
+    : (enriched.applyCtaState === 'NEEDS_REVIEW_DISABLED' && enriched.adminVerificationStatus?.label
+      ? enriched.adminVerificationStatus.label
+      : (enriched.needsAdminReview ? ui.cardReviewRefLink : ui.cardOfficialRefLink));
 
   return (
     <article
@@ -32,8 +49,9 @@ export default function NotificationCard({ notification, lang }) {
       data-app-status={enriched.applicationStatus}
       data-exam-status={enriched.examStatusCode}
       data-result-status={enriched.resultStatusCode}
+      data-lifecycle-status={enriched.lifecycleStatus}
     >
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px', flexWrap: 'wrap', marginBottom: '8px' }}>
         {Icon ? (
           <span className="notification-icon"><Icon size={20} /></span>
         ) : (
@@ -45,12 +63,12 @@ export default function NotificationCard({ notification, lang }) {
             fontWeight: 800,
             padding: '3px 8px',
             borderRadius: '12px',
-            background: appStatus.tagBg,
-            color: appStatus.tagColor,
-            border: `1px solid ${appStatus.tagBorder}`
+            background: enriched.lifecycleMeta?.bg || appStatus.tagBg,
+            color: enriched.lifecycleMeta?.color || appStatus.tagColor,
+            border: `1px solid ${enriched.lifecycleMeta?.border || appStatus.tagBorder}`
           }}
         >
-          {appStatus.label}
+          {enriched.lifecycleMeta?.label || appStatus.label}
         </span>
       </div>
 
@@ -58,11 +76,26 @@ export default function NotificationCard({ notification, lang }) {
       <p style={{ fontSize: '12px', color: '#64748b', margin: '0 0 10px' }}>{org}</p>
 
       {/* Date Tiles */}
-      {(notification.openingDate || notification.closingDate || notification.extendedClosingDate || notification.examDate) && (
+      {(notification.notificationDate || notification.sourcePublishedAt || notification.openingDate || notification.closingDate || notification.extendedClosingDate || notification.examDate) && (
         <div style={{ display: 'grid', gap: '4px', fontSize: '11.5px', background: '#f8fafc', padding: '8px 10px', borderRadius: '8px', margin: '8px 0' }}>
+          {(notification.notificationDate || notification.sourcePublishedAt) && enriched.formattedNotificationDate && (
+            <div style={{ color: '#475569', fontWeight: 600 }}>
+              {ui.cardPublishedPrefix || ui.publishedPrefix} {enriched.formattedNotificationDate}
+            </div>
+          )}
+          {notification.openingDate && enriched.formattedOpeningDate && (
+            <div style={{ color: '#0369a1', fontWeight: 700 }}>
+              {ui.cardOpeningPrefix || '🟢 Opening:'} {enriched.formattedOpeningDate}
+            </div>
+          )}
           {(notification.closingDate || notification.extendedClosingDate) && (
             <div style={{ color: appStatus.tagColor, fontWeight: 700 }}>
               {ui.cardClosingPrefix} {formattedClosingDate} ({appStatus.countdown})
+            </div>
+          )}
+          {notification.admitCardDate && (
+            <div style={{ color: '#0369a1', fontWeight: 700 }}>
+              {ui.admitCardDateLabel} {enriched.formattedAdmitCardDate || notification.admitCardDate}
             </div>
           )}
           {notification.examDate && (
@@ -70,9 +103,19 @@ export default function NotificationCard({ notification, lang }) {
               {ui.cardExamPrefix} {formattedExamDate} ({examStatus.countdown})
             </div>
           )}
-          <div style={{ color: resultStatus.tagColor, fontWeight: 700 }}>
-            {ui.cardResultPrefix} {resultStatus.label}
+          <div style={{ color: resultStatus.tagColor, fontWeight: 700, display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+            <span>{ui.cardResultPrefix} {resultStatus.label}{enriched.isResultPublished && enriched.formattedResultDate ? ` (${enriched.formattedResultDate})` : ''}</span>
+            {enriched.isResultPublished && enriched.verifiedResultUrl && isSafeHttpsUrl(enriched.verifiedResultUrl) && (
+              <a href={enriched.verifiedResultUrl} target="_blank" rel="noopener noreferrer" style={{ color: '#15803d', textDecoration: 'underline' }}>
+                {ui.viewResultLink}
+              </a>
+            )}
           </div>
+          {enriched.formattedLastVerifiedAt && (
+            <div style={{ color: '#64748b', fontSize: '10.5px', fontWeight: 600 }}>
+              {ui.lastVerifiedLabel} {enriched.formattedLastVerifiedAt}
+            </div>
+          )}
         </div>
       )}
 
@@ -100,23 +143,30 @@ export default function NotificationCard({ notification, lang }) {
 
       {notification.text && <small style={{ display: 'block', color: '#64748b', margin: '6px 0' }}>{notification.text}</small>}
 
-      {enriched.canShowApplyCta ? (
-        <a className="card-link" href={linkHref} target="_blank" rel="noopener noreferrer" style={{ marginTop: '8px' }}>
+      {canRenderApplyAnchor ? (
+        <a className="card-link" href={safeLinkHref} target="_blank" rel="noopener noreferrer" style={{ marginTop: '8px' }}>
           {ui.applyNowCardLink} <ExternalLink size={14} />
         </a>
-      ) : (
+      ) : hasSafeLink ? (
         <a
           className="card-link"
-          href={linkHref}
+          href={safeLinkHref}
           target="_blank"
           rel="noopener noreferrer"
           style={{ marginTop: '8px', color: '#475569' }}
         >
-          {appStatus.isExpired
-            ? ui.cardClosedRefLink
-            : (enriched.needsAdminReview ? ui.cardReviewRefLink : ui.cardOfficialRefLink)}{' '}
+          {nonApplyLabel}{' '}
           <ExternalLink size={14} />
         </a>
+      ) : (
+        <span
+          className="card-link"
+          aria-disabled="true"
+          data-unsafe-link-blocked="true"
+          style={{ marginTop: '8px', color: '#64748b', cursor: 'not-allowed', opacity: 0.85, textDecoration: 'none' }}
+        >
+          {nonApplyLabel}
+        </span>
       )}
     </article>
   );

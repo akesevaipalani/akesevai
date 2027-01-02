@@ -117,14 +117,19 @@ export function isDuplicateNotification(candidate, existingList = []) {
       matchReason = 'DIRECT_PDF_LINK_MATCH';
     }
 
-    // 6. Exact or Corrigendum-stripped title similarity within same organization
-    if (!matchReason && candidateNormService && candidateNormService.length > 15 && normalizeText(existing.organization) === normalizeText(candidate.organization)) {
-      if (normalizeText(existing.service) === candidateNormService) {
+    // 6. Exact or Corrigendum/Result/Lifecycle-stripped title similarity within same organization or sourceKey
+    const sameOrgOrSource =
+      (normalizeText(existing.organization) && normalizeText(existing.organization) === normalizeText(candidate.organization)) ||
+      (existing.sourceKey && candidate.sourceKey && String(existing.sourceKey).trim().toLowerCase() === String(candidate.sourceKey).trim().toLowerCase());
+    if (!matchReason && candidateNormService && candidateNormService.length > 12 && sameOrgOrSource) {
+      const existingNormService = normalizeText(existing.service);
+      const existingBaseService = normalizeText(stripCorrigendumMarkers(existing.service));
+      if (existingNormService === candidateNormService) {
         matchReason = 'TITLE_AND_ORG_MATCH';
       } else if (
-        candidateBaseService.length > 15 &&
-        normalizeText(stripCorrigendumMarkers(existing.service)) === candidateBaseService &&
-        candidateBaseService !== candidateNormService
+        candidateBaseService.length > 12 &&
+        existingBaseService === candidateBaseService &&
+        (candidateBaseService !== candidateNormService || existingBaseService !== existingNormService)
       ) {
         matchReason = 'CORRIGENDUM_BASE_TITLE_MATCH';
       }
@@ -147,9 +152,10 @@ export function isDuplicateNotification(candidate, existingList = []) {
     };
   }
 
-  // Prefer exact ID / rejected / published match deterministically
+  // Prefer exact ID / rejected / published match deterministically (avoid matching child proposals over published parent)
   const primary = matchedParents.find((m) => m.matchReason === 'EXACT_ID_MATCH')
     || matchedParents.find((m) => m.existing.ingestionStatus === 'rejected')
+    || matchedParents.find((m) => (!m.existing.ingestionStatus || m.existing.ingestionStatus === 'published') && !m.existing.parentNotificationId)
     || matchedParents[0];
 
   const { existing, matchReason } = primary;

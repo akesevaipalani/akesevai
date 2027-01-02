@@ -1,6 +1,43 @@
 @import '../styles.css';
 @import '../additional.css';
 @import './esevai-animations.css';
+@import './print.css';
+
+/* Accessibility: Skip-to-Content & Keyboard Focus Ring */
+.skip-to-content-link {
+  position: fixed;
+  top: -120px;
+  left: 16px;
+  z-index: 9999;
+  background: #022c7a;
+  color: #ffffff;
+  padding: 10px 18px;
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 800;
+  text-decoration: none;
+  box-shadow: 0 6px 20px rgba(2, 44, 122, 0.35);
+  transition: top 0.15s ease;
+}
+
+.skip-to-content-link:focus {
+  top: 12px;
+  outline: 3px solid #fbbf24;
+  outline-offset: 2px;
+}
+
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 2.5px solid #0284c7;
+  outline-offset: 2px;
+}
+
+main#main-content:focus {
+  outline: none;
+}
 
 /* =========================================================================
    AK E-SEVAI PREMIUM HEADER & HOMEPAGE RESPONSIVE STYLES
@@ -448,6 +485,87 @@
   border-radius: 16px;
   padding: 26px;
   box-shadow: 0 10px 25px rgba(21, 128, 61, 0.2);
+}
+
+/* Compact Desktop Header Fit (1025px - 1440px): prevents nav overlap & button clipping at 1280px in EN & TA */
+@media (min-width: 1025px) and (max-width: 1440px) {
+  header.site-header {
+    padding: 0 !important;
+  }
+  .site-header .header-inner,
+  .header-inner {
+    padding: 0 8px !important;
+    gap: 6px !important;
+    width: 100% !important;
+  }
+  .brand {
+    gap: 7px !important;
+    max-width: none !important;
+  }
+  .brand-logo-container {
+    padding: 3px 4px !important;
+  }
+  .brand-logo-img {
+    height: 33px !important;
+  }
+  .brand-name {
+    font-size: 16px !important;
+  }
+  .brand-tagline {
+    font-size: 8.5px !important;
+  }
+  .main-nav {
+    flex: 1 1 auto !important;
+    min-width: 0 !important;
+    margin: 0 3px !important;
+    gap: 1px !important;
+    justify-content: center !important;
+    overflow: hidden !important;
+  }
+  .main-nav .nav-links-container {
+    gap: 2px !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
+    overflow-x: auto !important;
+    scrollbar-width: none !important;
+  }
+  .main-nav .nav-links-container::-webkit-scrollbar {
+    display: none !important;
+  }
+  .main-nav .nav-link-btn {
+    padding: 4px 5px !important;
+    font-size: 11px !important;
+    letter-spacing: -0.015em !important;
+    flex-shrink: 0 !important;
+  }
+  :lang(ta) .main-nav .nav-links-container,
+  html[lang="ta"] .main-nav .nav-links-container {
+    gap: 1px !important;
+  }
+  :lang(ta) .main-nav .nav-link-btn,
+  html[lang="ta"] .main-nav .nav-link-btn {
+    padding: 4px 3px !important;
+    font-size: 10.25px !important;
+    letter-spacing: -0.02em !important;
+    flex-shrink: 0 !important;
+  }
+  .header-actions-right {
+    gap: 4px !important;
+    flex-shrink: 0 !important;
+  }
+  .header-actions-right .lang-switcher-btn,
+  .desktop-header-lang-btn {
+    padding: 4px 7px !important;
+    margin-left: 0 !important;
+    font-size: 10.5px !important;
+    white-space: nowrap !important;
+  }
+  .nav-btn-customer,
+  .nav-btn-admin {
+    padding: 5px 7px !important;
+    font-size: 10.5px !important;
+    white-space: nowrap !important;
+  }
 }
 
 /* Media Queries for Responsive Layouts */

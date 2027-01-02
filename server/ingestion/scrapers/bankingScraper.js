@@ -1,6 +1,7 @@
 import * as cheerio from 'cheerio';
 import { safeFetchHtml } from '../fetchHelper.js';
 import { EXPLICIT_SOURCE_DOMAIN_MAP } from '../officialDomainPolicy.js';
+import { isNonRecruitmentNotice } from '../trustScoringEngine.js';
 
 function withSourceKey(sourceConfig, options = {}, fallbackKey = '') {
   const canonicalFallback = String(fallbackKey || '').trim();
@@ -53,11 +54,20 @@ function resolveUrlSafe(href, baseUrl) {
   return parsed.toString();
 }
 
+/** Extract only explicitly published numeric application windows; never infer missing dates. */
+export function extractBankApplicationWindow(value) {
+  const text = String(value || '').replace(/\s+/g, ' ').trim();
+  const date = '(\\d{1,2}[.\\/-]\\d{1,2}[.\\/-]\\d{4})';
+  const match = text.match(new RegExp('\\b' + date + '\\s*(?:to|through|until|–|—)\\s*' + date + '\\b', 'i'));
+  if (!match) return { openingDate: '', closingDate: '' };
+  return { openingDate: match[1], closingDate: match[2] };
+}
+
 export async function scrapeIbpsNotifications(sourceConfig, options = {}) {
   const url = sourceConfig.url;
   const res = await safeFetchHtml(url, withSourceKey(sourceConfig, options, 'ibps'));
   if (!res.ok) {
-    return { success: false, source: sourceConfig.key, error: res.error, items: [] };
+    return { success: false, source: sourceConfig.key, status: res.status, failureCode: res.failureCode, error: res.error, items: [] };
   }
 
   const $ = cheerio.load(res.html);
@@ -70,6 +80,8 @@ export async function scrapeIbpsNotifications(sourceConfig, options = {}) {
     if (!href || !text || text.length < 10) return;
 
     const lower = text.toLowerCase();
+    const contextText = $(a).closest('li, tr, .card, .panel, p').text().replace(/\s+/g, ' ').trim() || $(a).parent().text().replace(/\s+/g, ' ').trim() || text;
+    const { openingDate, closingDate } = extractBankApplicationWindow(contextText);
     const isRecruitment =
       lower.includes('crp') ||
       lower.includes('clerk') ||
@@ -86,7 +98,7 @@ export async function scrapeIbpsNotifications(sourceConfig, options = {}) {
       lower.includes('result of') ||
       lower.includes('candidature cancelled');
 
-    if (isRecruitment && !isPastResult && !seenTitles.has(text)) {
+    if (isRecruitment && !isPastResult && !isNonRecruitmentNotice(text) && !seenTitles.has(text)) {
       const absLink = resolveUrlSafe(href, url);
       if (!absLink) return;
       seenTitles.add(text);
@@ -97,8 +109,8 @@ export async function scrapeIbpsNotifications(sourceConfig, options = {}) {
         service: text,
         postName: text,
         notificationNo: text.match(/CRP[\s\w\-\/]+/i)?.[0] || '',
-        openingDate: '',
-        closingDate: '',
+        openingDate,
+        closingDate,
         examDate: 'To Be Announced',
         qualification: 'Refer Official Notification',
         ageLimit: 'Refer Official Notification',
@@ -119,7 +131,7 @@ export async function scrapeSbiNotifications(sourceConfig, options = {}) {
   const url = sourceConfig.url;
   const res = await safeFetchHtml(url, withSourceKey(sourceConfig, options, 'sbi_careers'));
   if (!res.ok) {
-    return { success: false, source: sourceConfig.key, error: res.error, items: [] };
+    return { success: false, source: sourceConfig.key, status: res.status, failureCode: res.failureCode, error: res.error, items: [] };
   }
 
   const $ = cheerio.load(res.html);
@@ -139,6 +151,7 @@ export async function scrapeSbiNotifications(sourceConfig, options = {}) {
     const lower = rawHeading.toLowerCase();
     // Exclude past results, marks secured, waitlists, archive
     if (
+      isNonRecruitmentNotice(rawHeading) ||
       lower.includes('final result') ||
       lower.includes('marks secured') ||
       lower.includes('waitlist') ||
@@ -165,9 +178,7 @@ export async function scrapeSbiNotifications(sourceConfig, options = {}) {
 
     // Extract dates if available: "APPLY ONLINE (19.10.2026 TO 09.11.2026)"
     const contentText = $(content).text().replace(/\s+/g, ' ');
-    const dateMatch = contentText.match(/(\d{2}[\.\/\-]\d{2}[\.\/\-]\d{4})\s*TO\s*(\d{2}[\.\/\-]\d{2}[\.\/\-]\d{4})/i);
-    const openingDate = dateMatch ? dateMatch[1] : '';
-    const closingDate = dateMatch ? dateMatch[2] : '';
+    const { openingDate, closingDate } = extractBankApplicationWindow(contentText);
 
     // Find links: prioritize Apply Now or English PDF advertisement
     let applyLink = '';
@@ -220,7 +231,7 @@ export async function scrapeRbiNotifications(sourceConfig, options = {}) {
   const url = sourceConfig.url;
   const res = await safeFetchHtml(url, withSourceKey(sourceConfig, options, 'rbi_vacancies'));
   if (!res.ok) {
-    return { success: false, source: sourceConfig.key, error: res.error, items: [] };
+    return { success: false, source: sourceConfig.key, status: res.status, failureCode: res.failureCode, error: res.error, items: [] };
   }
 
   const $ = cheerio.load(res.html);
@@ -246,7 +257,7 @@ export async function scrapeRbiNotifications(sourceConfig, options = {}) {
       const title = a.text().trim().replace(/\s+/g, ' ') || text;
       const link = resolveUrlSafe(a.attr('href') || '', url);
 
-      if (title && title.length > 5) {
+      if (title && title.length > 5 && !isNonRecruitmentNotice(title)) {
         items.push({
           sourceKey: 'rbi_vacancies',
           category: 'banking',
@@ -254,8 +265,9 @@ export async function scrapeRbiNotifications(sourceConfig, options = {}) {
           service: title,
           postName: title,
           notificationNo: '',
-          openingDate: currentDate || '',
+          openingDate: '',
           closingDate: '',
+          sourcePublishedAt: currentDate || '',
           examDate: 'To Be Announced',
           qualification: 'Refer Official Notification',
           ageLimit: 'Refer Official Notification',

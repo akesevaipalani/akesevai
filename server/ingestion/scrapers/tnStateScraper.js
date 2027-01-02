@@ -3,7 +3,7 @@ import * as cheerio from 'cheerio';
 import { safeFetchHtml } from '../fetchHelper.js';
 import { EXPLICIT_SOURCE_DOMAIN_MAP, validateExplicitSourceUrl } from '../officialDomainPolicy.js';
 import { parseDateDetailed, isGenericRootHomepage } from '../../../src/utils/notificationDateHelper.js';
-import { isGenericListingOrDirectoryUrl } from '../trustScoringEngine.js';
+import { isGenericListingOrDirectoryUrl, isNonRecruitmentNotice } from '../trustScoringEngine.js';
 
 function withSourceKey(sourceConfig, options = {}, fallbackKey = '') {
   const canonicalFallback = String(fallbackKey || '').trim();
@@ -87,7 +87,19 @@ export function resolveUrlSafe(href, baseUrl) {
 
 function normalizeUrlForCompare(rawUrl) {
   if (!rawUrl || typeof rawUrl !== 'string') return '';
-  return rawUrl.trim().split('#')[0].replace(/\/+$/, '').toLowerCase();
+  const trimmed = rawUrl.trim().split('#')[0];
+  try {
+    const u = new URL(trimmed);
+    const host = u.hostname.toLowerCase().replace(/^www\./, '');
+    const pathname = (u.pathname || '/').replace(/\/+$/, '').toLowerCase() || '/';
+    const sortedParams = [...u.searchParams.entries()]
+      .sort(([ak, av], [bk, bv]) => ak.localeCompare(bk) || av.localeCompare(bv))
+      .map(([k, v]) => `${k.toLowerCase()}=${v}`)
+      .join('&');
+    return `${host}${pathname}${sortedParams ? `?${sortedParams}` : ''}`;
+  } catch {
+    return trimmed.replace(/\/+$/, '').toLowerCase();
+  }
 }
 
 function isPdfUrl(rawUrl) {
@@ -586,10 +598,10 @@ function extractExamDateFromCell(rawCell, fallbackText = '') {
  * Covers Group 1, Group 2/2A, Group 4, Engineering, Technical recruitments and Corrigenda.
  */
 export async function scrapeTnpscNotifications(sourceConfig, options = {}) {
-  const url = sourceConfig.url || 'https://www.tnpsc.gov.in/English/Notification.aspx';
+  const url = sourceConfig.url || 'https://www.tnpsc.gov.in/English/Notification1.aspx';
   const res = await safeFetchHtml(url, withSourceKey(sourceConfig, options, 'tnpsc'));
   if (!res.ok) {
-    return { success: false, source: sourceConfig.key, error: res.error, items: [] };
+    return { success: false, source: sourceConfig.key, status: res.status, failureCode: res.failureCode, error: res.error, items: [] };
   }
 
   const $ = cheerio.load(res.html);
@@ -614,7 +626,7 @@ export async function scrapeTnpscNotifications(sourceConfig, options = {}) {
         const deptIdx = colMap.department;
 
         const postCol = $(cols[postIdx]).text().replace(/\s+/g, ' ').trim();
-        if (!postCol || postCol.length <= 5 || postCol.toLowerCase().includes('name of the post')) {
+        if (!postCol || postCol.length <= 5 || postCol.toLowerCase().includes('name of the post') || isNonRecruitmentNotice(postCol)) {
           continue;
         }
 
@@ -665,12 +677,17 @@ export async function scrapeTnpscNotifications(sourceConfig, options = {}) {
       const hasExplicitHeaders = colMap.service !== -1 || colMap.openingDate !== -1 || colMap.closingDate !== -1 || colMap.publishedDate !== -1;
       const notifIdx = colMap.notifNo !== -1 ? colMap.notifNo : (cols.length >= 5 ? 1 : -1);
       const serviceIdx = colMap.service !== -1 ? colMap.service : (cols.length >= 5 ? 2 : 1);
-      const openIdx = colMap.openingDate !== -1 ? colMap.openingDate : (!hasExplicitHeaders && cols.length >= 5 ? 3 : -1);
-      const closeIdx = colMap.closingDate !== -1 ? colMap.closingDate : (!hasExplicitHeaders && cols.length >= 5 ? 4 : -1);
+      // TNPSC renders "Online Registration" as a grouped header with From/To
+      // sub-columns. The first header row can expose service labels but omit
+      // the nested date labels, so use the official seven-column layout only
+      // when the row shape matches that table.
+      const tnpscRegistrationLayout = cols.length >= 7;
+      const openIdx = colMap.openingDate !== -1 ? colMap.openingDate : (tnpscRegistrationLayout ? 3 : (!hasExplicitHeaders && cols.length >= 5 ? 3 : -1));
+      const closeIdx = colMap.closingDate !== -1 ? colMap.closingDate : (tnpscRegistrationLayout ? 4 : (!hasExplicitHeaders && cols.length >= 5 ? 4 : -1));
       const pubIdx = colMap.publishedDate;
       const vacIdx = colMap.vacancies;
       const deptIdx = colMap.department;
-      const examIdx = colMap.examDate !== -1 ? colMap.examDate : (!hasExplicitHeaders && cols.length >= 6 ? 5 : -1);
+      const examIdx = colMap.examDate !== -1 ? colMap.examDate : (tnpscRegistrationLayout ? 5 : (!hasExplicitHeaders && cols.length >= 6 ? 5 : -1));
 
       const serviceEl = $(cols[serviceIdx]);
       const serviceFullText = serviceEl.text().replace(/\s+/g, ' ').trim();
@@ -689,7 +706,7 @@ export async function scrapeTnpscNotifications(sourceConfig, options = {}) {
         .replace(/\s+/g, ' ')
         .trim();
 
-      if (!cleanService || cleanService.length <= 3 || cleanService.toLowerCase().includes('name of the post')) {
+      if (!cleanService || cleanService.length <= 3 || cleanService.toLowerCase().includes('name of the post') || isNonRecruitmentNotice(cleanService)) {
         continue;
       }
 
@@ -821,7 +838,7 @@ export async function scrapeTnusrbNotifications(sourceConfig, options = {}) {
   const url = sourceConfig.url;
   const res = await safeFetchHtml(url, withSourceKey(sourceConfig, options, 'tnusrb'));
   if (!res.ok) {
-    return { success: false, source: sourceConfig.key, error: res.error, items: [] };
+    return { success: false, source: sourceConfig.key, status: res.status, failureCode: res.failureCode, error: res.error, items: [] };
   }
 
   const $ = cheerio.load(res.html);
@@ -1027,7 +1044,7 @@ export async function scrapeTrbNotifications(sourceConfig, options = {}) {
   const url = sourceConfig.url;
   const res = await safeFetchHtml(url, withSourceKey(sourceConfig, options, 'trb_tn'));
   if (!res.ok) {
-    return { success: false, source: sourceConfig.key, error: res.error, items: [] };
+    return { success: false, source: sourceConfig.key, status: res.status, failureCode: res.failureCode, error: res.error, items: [] };
   }
 
   const $ = cheerio.load(res.html);
@@ -1049,16 +1066,20 @@ export async function scrapeTrbNotifications(sourceConfig, options = {}) {
       const hasExplicitHeaders = colMap.service !== -1 || colMap.openingDate !== -1 || colMap.closingDate !== -1;
       const notifIdx = colMap.notifNo !== -1 ? colMap.notifNo : 1;
       const serviceIdx = colMap.service !== -1 ? colMap.service : 2;
-      const openIdx = colMap.openingDate !== -1 ? colMap.openingDate : (!hasExplicitHeaders ? 3 : -1);
-      const closeIdx = colMap.closingDate !== -1 ? colMap.closingDate : (!hasExplicitHeaders ? 4 : -1);
+      // TRB renders "Online Registration" as a grouped header with From/To
+      // sub-columns. inspectTableHeaders reads the first header row only, so
+      // retain the official seven-column layout as a guarded fallback.
+      const trbRegistrationLayout = cols.length >= 7;
+      const openIdx = colMap.openingDate !== -1 ? colMap.openingDate : (trbRegistrationLayout ? 3 : (!hasExplicitHeaders && cols.length >= 5 ? 3 : -1));
+      const closeIdx = colMap.closingDate !== -1 ? colMap.closingDate : (trbRegistrationLayout ? 4 : (!hasExplicitHeaders && cols.length >= 5 ? 4 : -1));
       const pubIdx = colMap.publishedDate;
       const vacIdx = colMap.vacancies;
       const deptIdx = colMap.department;
-      const examIdx = colMap.examDate !== -1 ? colMap.examDate : (!hasExplicitHeaders && cols.length >= 6 ? 5 : -1);
+      const examIdx = colMap.examDate !== -1 ? colMap.examDate : (trbRegistrationLayout ? 5 : (!hasExplicitHeaders && cols.length >= 6 ? 5 : -1));
 
       const rowText = $(row).text().replace(/\s+/g, ' ').trim();
       const service = $(cols[serviceIdx]).text().replace(/\s+/g, ' ').trim();
-      if (!service || service.length <= 5 || service.toLowerCase().includes('name of the post')) {
+      if (!service || service.length <= 5 || service.toLowerCase().includes('name of the post') || isNonRecruitmentNotice(service)) {
         continue;
       }
 
@@ -1160,7 +1181,7 @@ export async function scrapeMrbNotifications(sourceConfig, options = {}) {
   const url = sourceConfig.url;
   const res = await safeFetchHtml(url, withSourceKey(sourceConfig, options, 'mrb_tn'));
   if (!res.ok) {
-    return { success: false, source: sourceConfig.key, error: res.error, items: [] };
+    return { success: false, source: sourceConfig.key, status: res.status, failureCode: res.failureCode, error: res.error, items: [] };
   }
 
   const $ = cheerio.load(res.html);
@@ -1212,7 +1233,7 @@ export async function scrapeMrbNotifications(sourceConfig, options = {}) {
         postName = titleSource.split(/[\(\.\n]/)[0].trim().slice(0, 100);
       }
 
-      if (!postName || postName.length < 3 || postName.toLowerCase().includes('name of the post')) {
+      if (!postName || postName.length < 3 || postName.toLowerCase().includes('name of the post') || isNonRecruitmentNotice(postName) || isNonRecruitmentNotice(descText)) {
         continue;
       }
 

@@ -2,13 +2,15 @@
 import * as cheerio from 'cheerio';
 import { safeFetchHtml } from '../fetchHelper.js';
 import { EXPLICIT_SOURCE_DOMAIN_MAP, validateExplicitSourceUrl } from '../officialDomainPolicy.js';
+import { findRegisteredSourceByKey } from '../sourcesConfig.js';
 import { toKolkataIsoDate } from '../../../src/utils/notificationDateHelper.js';
+import { isNonRecruitmentNotice } from '../trustScoringEngine.js';
 
 function withSourceKey(sourceConfig, options = {}, fallbackKey = '') {
   const canonicalFallback = String(fallbackKey || '').trim();
   const configKey = String(sourceConfig?.key || '').trim();
   const callerKey = String(options?.sourceKey || '').trim();
-  const isRegistered = (key) => Boolean(key && Object.prototype.hasOwnProperty.call(EXPLICIT_SOURCE_DOMAIN_MAP, key));
+  const isRegistered = (key) => Boolean(key && (Object.prototype.hasOwnProperty.call(EXPLICIT_SOURCE_DOMAIN_MAP, key) || (key.startsWith('state_psc_') && findRegisteredSourceByKey(key))));
 
   let resolvedKey = '';
   if (isRegistered(canonicalFallback)) {
@@ -55,6 +57,138 @@ export function resolveUrlSafe(href, baseUrl) {
   return parsed.toString();
 }
 
+const CENTRAL_RECRUITMENT_KEYWORDS = /\b(recruitment|career|careers|vacanc(?:y|ies)|advertisement|notification|scientist|engineer|technical officer|apprentice|fellowship|project staff)\b/i;
+const CENTRAL_EXCLUDE_KEYWORDS = /\b(result|shortlist|selected candidates|admit card|answer key|corrigendum|cancellation|tender|procurement)\b/i;
+
+export function parseCentralRecruitmentLinks(html, sourceConfig = {}) {
+  const sourceKey = String(sourceConfig.key || '');
+  const isStatePsc = sourceKey.startsWith('state_psc_') && Boolean(findRegisteredSourceByKey(sourceKey));
+  if (!isStatePsc && !['isro_careers', 'drdo_careers', 'bhel_psu', 'ncs_govt_jobs', 'nabard_careers', 'gic_careers', 'canara_bank_careers', 'union_bank_careers', 'indian_bank_careers', 'central_bank_careers', 'bank_of_india_careers', 'iob_careers', 'exim_bank_careers', 'indian_army', 'indian_navy', 'indian_airforce', 'ctet_cbse', 'kvs_delhi', 'lic_careers', 'niacl_careers', 'bel_psu', 'indian_coast_guard', 'capf_crpf', 'csir_careers', 'icar_asrb', 'aiims_exams', 'central_univ_cutn', 'tnrd_recruitment'].includes(sourceKey)) return [];
+  const baseUrl = sourceConfig.url || '';
+  const sourceMeta = {
+    isro_careers: ['Indian Space Research Organisation (ISRO)', 'central_scientific'],
+    drdo_careers: ['Defence Research and Development Organisation (DRDO)', 'central_defence_research'],
+    bhel_psu: ['Bharat Heavy Electricals Limited (BHEL)', 'psu'],
+    ncs_govt_jobs: ['National Career Service Government Jobs Directory', 'central_employment_portal'],
+    nabard_careers: ['National Bank for Agriculture and Rural Development (NABARD)', 'banking'],
+    gic_careers: ['General Insurance Corporation of India (GIC Re)', 'insurance'],
+    canara_bank_careers: ['Canara Bank', 'banking'],
+    union_bank_careers: ['Union Bank of India', 'banking'],
+    indian_bank_careers: ['Indian Bank', 'banking'],
+    central_bank_careers: ['Central Bank of India', 'banking'],
+    bank_of_india_careers: ['Bank of India', 'banking'],
+    iob_careers: ['Indian Overseas Bank', 'banking'],
+    exim_bank_careers: ['Export-Import Bank of India', 'banking'],
+    indian_army: ['Indian Army', 'central_defence'],
+    indian_navy: ['Indian Navy', 'central_defence'],
+    indian_airforce: ['Indian Air Force', 'central_defence'],
+    ctet_cbse: ['Central Teacher Eligibility Test (CTET)', 'education'],
+    kvs_delhi: ['Kendriya Vidyalaya Sangathan (KVS)', 'education'],
+    lic_careers: ['Life Insurance Corporation of India (LIC)', 'insurance'],
+    niacl_careers: ['The New India Assurance Company Limited (NIACL)', 'insurance'],
+    bel_psu: ['Bharat Electronics Limited (BEL)', 'psu'],
+    indian_coast_guard: ['Indian Coast Guard', 'central_defence'],
+    capf_crpf: ['Central Reserve Police Force (CRPF)', 'central_defence'],
+    csir_careers: ['Council of Scientific and Industrial Research (CSIR)', 'central_scientific'],
+    icar_asrb: ['Agricultural Scientists Recruitment Board (ASRB)', 'central_scientific'],
+    aiims_exams: ['All India Institute of Medical Sciences (AIIMS)', 'medical'],
+    central_univ_cutn: ['Central University of Tamil Nadu', 'education'],
+    tnrd_recruitment: ['Tamil Nadu Rural Development and Panchayat Raj Department (TNRD)', 'rural_development_panchayat_raj']
+  }[sourceKey];
+  const registeredPsc = isStatePsc ? findRegisteredSourceByKey(sourceKey) : null;
+  const resolvedMeta = sourceMeta || (registeredPsc ? [registeredPsc.name, 'state_psc'] : null);
+  if (!baseUrl || !resolvedMeta) return [];
+  const [organization, category] = resolvedMeta;
+  const $ = cheerio.load(String(html || ''));
+  const seen = new Set();
+  const items = [];
+  $('a[href]').each((_, node) => {
+    const title = $(node).text().replace(/\s+/g, ' ').trim();
+    if (!title || title.length < 8 || !CENTRAL_RECRUITMENT_KEYWORDS.test(title) || CENTRAL_EXCLUDE_KEYWORDS.test(title)) return;
+    const resolved = resolveUrlSafe($(node).attr('href'), baseUrl);
+    if (!resolved) return;
+    const validation = validateExplicitSourceUrl(resolved, sourceKey, 'notice');
+    if (!validation.valid) return;
+    const key = title.toLowerCase() + '|' + resolved;
+    if (seen.has(key)) return;
+    seen.add(key);
+    items.push({
+      sourceKey, category, organization, service: title, postName: title,
+      notificationNo: '', openingDate: '', closingDate: '', examDate: 'To Be Announced',
+      qualification: 'Refer Official Notification', ageLimit: 'Refer Official Notification',
+      applicationFee: 'Refer Official Notification', vacancies: 'Not Specified',
+      detailsLink: resolved, applyLink: '', extractionLevel: 'LINK_ONLY', requiresManualReview: true, ingestionStatus: 'pending_review', source: 'Official Recruitment Website', sourceUrl: baseUrl
+    });
+  });
+  return items.slice(0, 30);
+}
+
+export async function scrapeCentralRecruitmentLinks(sourceConfig, options = {}) {
+  const sourceKey = sourceConfig.key;
+  if (!(sourceKey.startsWith('state_psc_') && findRegisteredSourceByKey(sourceKey)) && !['isro_careers', 'drdo_careers', 'bhel_psu', 'ncs_govt_jobs', 'nabard_careers', 'gic_careers', 'canara_bank_careers', 'union_bank_careers', 'indian_bank_careers', 'central_bank_careers', 'bank_of_india_careers', 'iob_careers', 'exim_bank_careers', 'indian_army', 'indian_navy', 'indian_airforce', 'ctet_cbse', 'kvs_delhi', 'lic_careers', 'niacl_careers', 'bel_psu', 'indian_coast_guard', 'capf_crpf', 'csir_careers', 'icar_asrb', 'aiims_exams', 'central_univ_cutn', 'tnrd_recruitment'].includes(sourceKey)) return { success: false, source: sourceKey, items: [], error: 'Unsupported central recruitment source' };
+  const url = sourceConfig.url;
+  const res = await safeFetchHtml(url, withSourceKey(sourceConfig, options, sourceKey));
+  if (!res.ok) return { success: false, source: sourceKey, status: res.status, failureCode: res.failureCode, error: res.error, items: [] };
+  return { success: true, source: sourceKey, items: parseCentralRecruitmentLinks(res.html, { ...sourceConfig, url }) };
+}
+
+/** Parse the current ICMR recruitment portal table into normalized notices. */
+export function parseIcmrRecruitmentHtml(html, sourceConfig = {}) {
+  const $ = cheerio.load(String(html || ''));
+  const items = [];
+  const seen = new Set();
+  $('table').each((_, table) => {
+    const headerCells = $(table).find('tr').first().find('th,td');
+    const headers = headerCells.map((__, cell) => $(cell).text().replace(/\s+/g, ' ').trim().toLowerCase()).get();
+    const findCol = (patterns, fallback) => {
+      const index = headers.findIndex((header) => patterns.some((pattern) => header.includes(pattern)));
+      return index >= 0 ? index : fallback;
+    };
+    const titleIndex = findCol(['post name', 'vacancy', 'name of post'], 1);
+    const deadlineIndex = findCol(['last date', 'closing date'], 4);
+    const noticeIndex = findCol(['notice', 'advertisement', 'document'], 5);
+    const applyIndex = findCol(['action', 'apply'], 6);
+    $(table).find('tr').slice(1).each((__, row) => {
+      const cells = $(row).find('td');
+      if (cells.length <= Math.max(titleIndex, deadlineIndex)) return;
+      const title = $(cells[titleIndex]).text().replace(/\s+/g, ' ').trim();
+      if (!title || title.length < 5 || isNonRecruitmentNotice(title) || /\b(result|shortlist|selected candidates|admit card|answer key|corrigendum|cancellation)\b/i.test(title) || seen.has(title.toLowerCase())) return;
+      const deadlineRaw = $(cells[deadlineIndex]).text().replace(/\s+/g, ' ').trim();
+      const noticeAnchor = $(cells[noticeIndex]).find('a[href]').first();
+      const applyAnchor = $(cells[applyIndex]).find('a[href]').first();
+      const sourceUrl = sourceConfig.url || 'https://recruitment.icmr.org.in/';
+      const safeLink = (href, kind) => {
+        const resolved = resolveUrlSafe(href || '', sourceUrl);
+        if (!resolved) return '';
+        const check = validateExplicitSourceUrl(resolved, 'icmr_recruitment', kind);
+        return check.valid ? resolved : '';
+      };
+      const detailsLink = safeLink(noticeAnchor.attr('href'), 'notice') || sourceUrl;
+      const applyLink = safeLink(applyAnchor.attr('href'), 'apply') || sourceUrl;
+      seen.add(title.toLowerCase());
+      items.push({
+        sourceKey: 'icmr_recruitment', category: 'medical_research',
+        organization: 'Indian Council of Medical Research (ICMR)',
+        service: title, postName: title, notificationNo: '', openingDate: '',
+        closingDate: deadlineRaw ? (toKolkataIsoDate(deadlineRaw) || deadlineRaw) : '',
+        examDate: 'To Be Announced', qualification: 'Refer Official Notification',
+        ageLimit: 'Refer Official Notification', applicationFee: 'Refer Official Notification',
+        vacancies: 'Not Specified', detailsLink, applyLink,
+        source: 'Official ICMR Recruitment Portal', sourceUrl
+      });
+    });
+  });
+  return items.slice(0, 20);
+}
+
+export async function scrapeIcmrRecruitmentNotifications(sourceConfig, options = {}) {
+  const url = sourceConfig.url || 'https://recruitment.icmr.org.in/';
+  const res = await safeFetchHtml(url, withSourceKey(sourceConfig, options, 'icmr_recruitment'));
+  if (!res.ok) return { success: false, source: sourceConfig.key, status: res.status, failureCode: res.failureCode, error: res.error, items: [] };
+  const items = parseIcmrRecruitmentHtml(res.html, { ...sourceConfig, url });
+  return { success: true, source: sourceConfig.key, items };
+}
+
 /**
  * Scrapes UPSC Active Examinations & Notices
  * Supports both structured table layout and Drupal .views-row layout.
@@ -63,7 +197,7 @@ export async function scrapeUpscNotifications(sourceConfig, options = {}) {
   const url = sourceConfig.url || 'https://upsc.gov.in/active-examinations';
   const res = await safeFetchHtml(url, withSourceKey(sourceConfig, options, 'upsc_active'));
   if (!res.ok) {
-    return { success: false, source: sourceConfig.key, error: res.error, items: [] };
+    return { success: false, source: sourceConfig.key, status: res.status, failureCode: res.failureCode, error: res.error, items: [] };
   }
 
   const $ = cheerio.load(res.html);
@@ -79,7 +213,7 @@ export async function scrapeUpscNotifications(sourceConfig, options = {}) {
     const titleEl = $(cols[0]);
     const a = titleEl.find('a').first();
     const rawTitle = titleEl.text().replace(/\s+/g, ' ').trim();
-    if (!rawTitle || rawTitle.toLowerCase().includes('examination name')) return;
+    if (!rawTitle || rawTitle.toLowerCase().includes('examination name') || isNonRecruitmentNotice(rawTitle)) return;
 
     const lower = rawTitle.toLowerCase();
     if (lower.startsWith('final result:') || lower.includes('marks of recommended candidates')) {
@@ -121,7 +255,7 @@ export async function scrapeUpscNotifications(sourceConfig, options = {}) {
       const a = $(row).find('a').first();
       const rawTitle = $(row).text().replace(/\s+/g, ' ').trim();
       const href = a.attr('href') || '';
-      if (!rawTitle || !href) return;
+      if (!rawTitle || !href || isNonRecruitmentNotice(rawTitle)) return;
 
       const lower = rawTitle.toLowerCase();
       if (lower.startsWith('final result:') || lower.includes('marks of recommended candidates')) {
@@ -256,7 +390,7 @@ export async function scrapeSscNotifications(sourceConfig, options = {}) {
   const url = sourceConfig.url;
   const res = await safeFetchHtml(url, withSourceKey(sourceConfig, options, 'ssc_notices'));
   if (!res.ok) {
-    return { success: false, source: sourceConfig.key, error: res.error, items: [] };
+    return { success: false, source: sourceConfig.key, status: res.status, failureCode: res.failureCode, error: res.error, items: [] };
   }
 
   const items = [];
@@ -266,7 +400,7 @@ export async function scrapeSscNotifications(sourceConfig, options = {}) {
 
     for (const notice of notices) {
       const headline = (notice.headline || '').replace(/[\r\n]+/g, ' ').replace(/\s+/g, ' ').trim();
-      if (!headline || headline.length < 5) continue;
+      if (!headline || headline.length < 5 || isNonRecruitmentNotice(headline)) continue;
 
       let detailsLink = 'https://ssc.gov.in/notices';
       if (Array.isArray(notice.attachments) && notice.attachments.length > 0) {
@@ -306,7 +440,7 @@ export async function scrapeSscNotifications(sourceConfig, options = {}) {
         service: headline,
         postName: headline,
         notificationNo: notice.id !== undefined && notice.id !== null ? String(notice.id).trim() : '',
-        openingDate: startIso || publishedDate || '',
+        openingDate: startIso || '',
         closingDate: endIso || '',
         examDate: 'To Be Announced',
         qualification: 'Refer Official Notification',
@@ -336,7 +470,7 @@ export async function scrapeRrbNotifications(sourceConfig, options = {}) {
   const url = sourceConfig.url;
   const res = await safeFetchHtml(url, withSourceKey(sourceConfig, options, 'rrb_chennai'));
   if (!res.ok) {
-    return { success: false, source: sourceConfig.key, error: res.error, items: [] };
+    return { success: false, source: sourceConfig.key, status: res.status, failureCode: res.failureCode, error: res.error, items: [] };
   }
 
   const $ = cheerio.load(res.html);
@@ -358,7 +492,7 @@ export async function scrapeRrbNotifications(sourceConfig, options = {}) {
       href.includes('category=Application') ||
       href.includes('category=Special+Notice');
 
-    if (isCenLink && isRecruitmentCat && rawText.length > 5) {
+    if (isCenLink && isRecruitmentCat && rawText.length > 5 && !isNonRecruitmentNotice(rawText)) {
       seenLinks.add(href);
 
       // Extract CEN Number (e.g., "(09/2025)" -> "CEN 09/2025")
@@ -367,7 +501,7 @@ export async function scrapeRrbNotifications(sourceConfig, options = {}) {
 
       // Extract date if present (e.g. "(21-10-2026)")
       const dateMatch = rawText.match(/\((\d{2}-\d{2}-\d{4})\)/);
-      const notifDate = dateMatch ? dateMatch[1] : '';
+      const sourcePublishedAt = dateMatch ? dateMatch[1] : '';
 
       const absLink = resolveUrlSafe(href, 'https://rrbchennai.gov.in/');
       if (!absLink) return;
@@ -379,8 +513,9 @@ export async function scrapeRrbNotifications(sourceConfig, options = {}) {
         service: `Indian Railways ${cenNo ? cenNo + ' ' : ''}Recruitment Notification: ${rawText}`,
         postName: `${cenNo ? cenNo + ' - ' : ''}Railway Recruitment (NTPC / ALP / Technician / Group D)`,
         notificationNo: cenNo,
-        openingDate: notifDate,
+        openingDate: '',
         closingDate: '',
+        sourcePublishedAt,
         examDate: 'To Be Announced',
         qualification: 'Refer Official Notification',
         ageLimit: 'Refer Official Notification',
@@ -404,7 +539,7 @@ export async function scrapeIndiaPostNotifications(sourceConfig, options = {}) {
   const url = sourceConfig.url;
   const res = await safeFetchHtml(url, withSourceKey(sourceConfig, options, 'india_post_gds'));
   if (!res.ok) {
-    return { success: false, source: sourceConfig.key, error: res.error, items: [] };
+    return { success: false, source: sourceConfig.key, status: res.status, failureCode: res.failureCode, error: res.error, items: [] };
   }
 
   const $ = cheerio.load(res.html);
@@ -419,10 +554,11 @@ export async function scrapeIndiaPostNotifications(sourceConfig, options = {}) {
 
     const lower = text.toLowerCase();
     if (
-      lower.includes('descriptive notification') ||
+      !isNonRecruitmentNotice(text) &&
+      (lower.includes('descriptive notification') ||
       lower.includes('gds online engagement') ||
       lower.includes('gramin dak sevak') ||
-      lower.includes('special drive')
+      lower.includes('special drive'))
     ) {
       seenHrefs.add(href);
       items.push({

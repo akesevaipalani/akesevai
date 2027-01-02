@@ -1,5 +1,6 @@
 import React from 'react';
 import PhotoToolsEngine from '../components/tools/PhotoToolsEngine';
+import TamilFontConverterEngine from '../components/tools/TamilFontConverterEngine';
 import NotFoundPage from './NotFoundPage';
 import { getToolBySlugOrId } from '../data/photoToolsData';
 import { Home } from 'lucide-react';
@@ -43,7 +44,11 @@ export default function PhotoToolPage({ toolId, navigate, notify, lang = 'ta' })
       </nav>
 
       {/* Main Tool Engine */}
-      <PhotoToolsEngine tool={tool} lang={lang} navigate={navigate} notify={notify} />
+      {tool.id === 'tamil-font-converter' ? (
+        <TamilFontConverterEngine tool={tool} lang={lang} notify={notify} navigate={navigate} />
+      ) : (
+        <PhotoToolsEngine tool={tool} lang={lang} navigate={navigate} notify={notify} />
+      )}
     </div>
   );
 }

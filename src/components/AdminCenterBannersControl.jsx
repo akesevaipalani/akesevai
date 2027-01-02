@@ -6,6 +6,13 @@ import {
   saveServiceOfDayCloud,
   subscribeServiceOfDay
 } from '../utils/dataService';
+import {
+  STAGING_PAYMENT_WARNING_EN,
+  STAGING_PAYMENT_WARNING_TA,
+  PAYMENT_DISABLED_NOTICE_EN,
+  PAYMENT_DISABLED_NOTICE_TA,
+  resolvePaymentEnvironmentState
+} from '../utils/paymentSafety';
 
 const PRESET_SOD_LIST = [
   { tamil: 'சாதிச் சான்றிதழ்', english: 'Community Certificate', emoji: '🏛️', color: '#16a34a', bg: '#f0fdf4', desc: 'கல்லூரி சேர்க்கை மற்றும் அரசு வேலைவாய்ப்புகளுக்குத் தேவை.', fee: '₹60', days: '3-5 நாட்கள்' },
@@ -23,8 +30,7 @@ export default function AdminCenterBannersControl({ notify }) {
   const [waitingCount, setWaitingCount] = useState('3');
   const [waitTime, setWaitTime] = useState('5-10');
   const [openTime, setOpenTime] = useState('திங்கள் - சனி காலை 10:00 - இரவு 8:00');
-  const [upiId, setUpiId] = useState('alakesh.kumar7-1@okicici');
-  const [upiTouched, setUpiTouched] = useState(false);
+  const [liveQueueMeta, setLiveQueueMeta] = useState(null);
 
   // Service of the Day State
   const [sodTamil, setSodTamil] = useState('சாதிச் சான்றிதழ்');
@@ -39,11 +45,11 @@ export default function AdminCenterBannersControl({ notify }) {
   useEffect(() => {
     const unsubQueue = subscribeLiveQueue((data) => {
       if (data) {
+        setLiveQueueMeta(data);
         if (data.status) setCenterStatus(data.status);
         if (data.queueCount !== undefined) setWaitingCount(String(data.queueCount));
         if (data.waitTime) setWaitTime(data.waitTime);
         if (data.openTime) setOpenTime(data.openTime);
-        if (data.upiId && !upiTouched) setUpiId(data.upiId);
       }
     });
 
@@ -66,31 +72,19 @@ export default function AdminCenterBannersControl({ notify }) {
     };
   }, []);
 
+  const paymentEnv = resolvePaymentEnvironmentState({ liveQueueSettings: liveQueueMeta });
+
   const handleSaveLiveQueue = async (e) => {
     e.preventDefault();
-
-    const cleanUpi = String(upiId || '').trim();
-    if (!cleanUpi) {
-      if (notify) notify('⚠️ UPI ID காலியாக இருக்கக்கூடாது (UPI ID is required)!');
-      return;
-    }
-
-    const upiRegex = /^[a-zA-Z0-9.\-_]{2,256}@[a-zA-Z0-9]{2,64}$/;
-    if (!upiRegex.test(cleanUpi)) {
-      if (notify) notify('⚠️ சரியான UPI ID வடிவத்தை உள்ளிடவும் (e.g. username@okaxis, name@okhdfcbank, mobile@upi)!');
-      return;
-    }
 
     const payload = {
       status: centerStatus,
       queueCount: waitingCount,
       waitTime: waitTime,
-      openTime: openTime,
-      upiId: cleanUpi
+      openTime: openTime
     };
     await saveLiveQueueCloud(payload);
-    setUpiTouched(false);
-    if (notify) notify('🟢 மைய நேரலை நிலை, காத்திருப்பு நேரம் மற்றும் UPI ID வெற்றிகரமாக புதுப்பிக்கப்பட்டது!');
+    if (notify) notify('🟢 மைய நேரலை நிலை மற்றும் காத்திருப்பு நேரம் வெற்றிகரமாக புதுப்பிக்கப்பட்டது!');
   };
 
   const handlePresetSelect = (preset) => {
@@ -138,10 +132,10 @@ export default function AdminCenterBannersControl({ notify }) {
           </div>
           <div>
             <h3 style={{ margin: 0, fontSize: '18px', fontWeight: 800, color: '#0369a1' }}>
-              மையத்தின் நேரலை வரிசை & கட்டண UPI ID (Live Queue & UPI Banner)
+              மையத்தின் நேரலை வரிசை & செயல்பாட்டு நிலை (Live Queue & Center Status)
             </h3>
             <p style={{ margin: '2px 0 0', fontSize: '12px', color: '#0284c7', fontWeight: 600 }}>
-              வாடிக்கையாளர் இணையதள முகப்பு, டோக்கன் பக்கம் & கட்டண QR-ல் இந்த தகவல்கள் நேரலையாகத் தெரியும்.
+              வாடிக்கையாளர் இணையதள முகப்பு மற்றும் டோக்கன் பக்கத்தில் இந்த நேரலை வரிசைத் தகவல்கள் தெரியும். (ஆன்லைன் கட்டணம் தற்போது முடக்கப்பட்டுள்ளது.)
             </p>
           </div>
         </div>
@@ -210,25 +204,27 @@ export default function AdminCenterBannersControl({ notify }) {
           </div>
 
           <div>
-            <label htmlFor="admin-upi-id-input" style={{ fontSize: '11px', fontWeight: 800, color: '#0369a1', display: 'block', marginBottom: '4px' }}>
-              💳 கட்டணம் செலுத்தும் UPI ID (GPay / PhonePe / Paytm / QR):
-            </label>
-            <input
-              id="admin-upi-id-input"
-              name="upi_id_text"
-              type="text"
-              required
-              value={upiId}
-              onChange={(e) => {
-                setUpiTouched(true);
-                setUpiId(e.target.value);
+            <span style={{ fontSize: '11px', fontWeight: 800, color: '#0369a1', display: 'block', marginBottom: '4px' }}>
+              💳 ஆன்லைன் UPI கட்டண நிலை (Online Payment Policy):
+            </span>
+            <div
+              id="admin-payment-disabled-notice"
+              role="status"
+              style={{
+                background: paymentEnv.isStaging ? '#fef2f2' : '#fffbeb',
+                border: paymentEnv.isStaging ? '1.5px solid #dc2626' : '1.5px solid #f59e0b',
+                borderRadius: '8px',
+                padding: '10px 12px',
+                fontSize: '11.5px',
+                fontWeight: 800,
+                color: paymentEnv.isStaging ? '#991b1b' : '#92400e',
+                lineHeight: 1.45
               }}
-              placeholder="e.g. alakesh.kumar7-1@okicici"
-              style={{ width: '100%', padding: '8px 12px', borderRadius: '8px', border: '1.5px solid #7dd3fc', fontSize: '13px', fontWeight: 800, color: '#022c7a', background: '#f0f9ff' }}
-            />
-            <small style={{ fontSize: '11px', color: '#64748b', display: 'block', marginTop: '3px' }}>
-              வாடிக்கையாளர் முன்னுரிமை டோக்கன் QR மற்றும் நேரலை கட்டணங்களுக்கு இந்த UPI ID பயன்படுத்தப்படும்.
-            </small>
+            >
+              ⚠️ {paymentEnv.isStaging
+                ? `${STAGING_PAYMENT_WARNING_EN} (${STAGING_PAYMENT_WARNING_TA})`
+                : `${PAYMENT_DISABLED_NOTICE_TA} (${PAYMENT_DISABLED_NOTICE_EN})`}
+            </div>
           </div>
 
           <button

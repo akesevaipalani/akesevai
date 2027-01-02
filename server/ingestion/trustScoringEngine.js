@@ -38,10 +38,76 @@ const BOILERPLATE_PATTERNS = [
   /\btender\b/i,
   /\bquotation\b/i,
   /\be-?tender\b/i,
+  /\be-?procurement\b/i,
+  /\bnotice inviting tender\b/i,
+  /\bshort\s+tender\b/i,
+  /\bre-?tender\b/i,
+  /\brfp\b/i,
+  /\brfq\b/i,
+  /\brate\s+contract\b/i,
   /\bexpression of interest\b/i,
   /\bdebarment\b/i,
-  /\bauction notice\b/i
+  /\bauction\s+notice\b/i,
+  /\be-?auction\b/i,
+  /\bpublic\s+auction\b/i,
+  /\bscrap\s+(?:sale|disposal)\b/i,
+  /\bvendor\s+(?:registration|empanelment)\b/i,
+  /\bempanelment\s+of\s+(?:agency|agencies|vendor|vendors|contractor|contractors|supplier|suppliers|firm|firms)\b/i,
+  /\btransfer\s+(?:order|list|posting)\b/i,
+  /\bgeneral\s+transfer\b/i,
+  /\bposting\s+order\b/i,
+  /\bpromotion\s+panel\b/i,
+  /\bseniority\s+list\b/i,
+  /\b(?:public|local|declared|gazetted|restricted)\s+holiday(?:s)?\b/i,
+  /\bholiday\s+list\b/i,
+  /\bright\s+to\s+information\b/i,
+  /\brti\s+(?:act|disclosure|manual|officer|circular)\b/i,
+  /\bcitizen(?:'s)?\s+charter\b/i,
+  /\belectoral\s+roll\b/i,
+  /\bvoter(?:'s)?\s+list\b/i,
+  /\bgram\s+sabha\b/i,
+  /\b(?:public|farmers?)\s+grievance\s+(?:day|redressal|meeting)\b/i,
+  /\bpublic\s+hearing\b/i,
+  /\bland\s+acquisition\b/i,
+  /\bsection\s+144\b/i,
+  /\bprohibitory\s+order\b/i,
+  /\btraffic\s+(?:diversion|advisory)\b/i,
+  /\b(?:weather|cyclone|flood)\s+(?:warning|alert)\b/i,
+  /\b(?:property|house|water)\s+tax\s+(?:collection|notice|camp|assessment)\b/i,
+  /\b(?:vaccination|blood\s+donation|dengue\s+awareness|aadhaar\s+enrollment|ration\s+card)\s+camp\b/i,
+  /\b(?:obituary|condolence)\b/i,
+  /\bannual\s+(?:audit|financial)\s+report\b/i,
+  /\b(?:supply|purchase|procurement)\s+of\s+(?:stationery|furniture|computers?|vehicles?|medicines?|equipment|uniforms?|materials?)\b/i
 ];
+
+const STRICT_HARD_NON_RECRUITMENT_PATTERNS = [
+  /\b(?:e-?tender|tender|re-?tender|quotation|e-?auction|auction\s+notice|public\s+auction|scrap\s+(?:sale|disposal)|rate\s+contract|expression\s+of\s+interest|notice\s+inviting\s+tender|vendor\s+registration|vendor\s+empanelment|debarment)\b/i,
+  /\b(?:supply|purchase|procurement)\s+of\s+(?:stationery|furniture|computers?|vehicles?|medicines?|equipment|uniforms?|materials?)\b/i
+];
+
+const POSITIVE_RECRUITMENT_OR_EXAM_RE =
+  /\b(recruit(?:ment)?|vacanc(?:y|ies)|applications?\s+invited|apply\s+online|walk[- ]?in\s+interview|apprentice(?:ship)?|engagement\s+of|post(?:s)?\s+of|exam(?:ination)?|admit\s+card|hall\s+ticket|answer\s+key|merit\s+list|selection\s+list|written\s+result|final\s+result|corrigendum|addendum|tnpsc|tnusrb|trb|mrb|upsc|ssc|rrb|ibps|ctet|tntet|agniveer|admission|counselling)\b/i;
+
+/**
+ * Shared non-recruitment noise filter used by both scrapers and trustScoringEngine.
+ * Strictly blocks tenders, auctions, quotations, procurement, transfers, holidays, RTI,
+ * electoral rolls, grievance days, and civic circulars while preserving genuine recruitments,
+ * competitive exams, admissions, hall tickets, answer keys, results, and exam corrigenda.
+ */
+export function isNonRecruitmentNotice(rawTitle = '') {
+  const title = String(rawTitle || '').replace(/\s+/g, ' ').trim();
+  if (!title) return true;
+  if (STRICT_HARD_NON_RECRUITMENT_PATTERNS.some((pat) => pat.test(title))) {
+    return true;
+  }
+  const matchesBoilerplate = BOILERPLATE_PATTERNS.some((pat) => pat.test(title));
+  if (!matchesBoilerplate) return false;
+  // Allow genuine recruitment/exam notices unless they match a strict hard exclusion above
+  if (POSITIVE_RECRUITMENT_OR_EXAM_RE.test(title)) {
+    return false;
+  }
+  return true;
+}
 
 const CAPTCHA_OR_HTML_INJECTION_PATTERNS = [
   /<script\b/i,
@@ -95,9 +161,16 @@ export function inferNoticeType(candidate = {}, sourceConfig = null) {
     return 'examination';
   }
 
+  const effectiveKey = String(candidate.sourceKey || sourceConfig?.key || sourceConfig?.sourceKey || '').trim().toLowerCase();
+  const isDistrictOrCorpSource = Boolean(
+    sourceConfig?.coverageTier === 'tn_district_38' ||
+    effectiveKey.startsWith('dist_') ||
+    effectiveKey.startsWith('corp_')
+  );
+
   if (
-    ['upsc', 'ssc', 'banking', 'railway', 'tnpsc', 'police_defence', 'teaching', 'medical', 'psu'].includes(cat) &&
-    /\b(recruit|vacancy|vacancies|engagement|probationary|clerk|officer|constable|inspector|assistant|apprentice|post|cgl|chsl|mts|cen|crp|group|combined|civil service|scientist|engineer|surgeon|nurse|agniveer|vayu|ssc|course|entry)\b/i.test(title)
+    (['upsc', 'ssc', 'banking', 'railway', 'tnpsc', 'police_defence', 'teaching', 'medical', 'psu'].includes(cat) || isDistrictOrCorpSource) &&
+    /\b(recruit|vacancy|vacancies|engagement|probationary|clerk|officer|constable|inspector|assistant|apprentice|post|cgl|chsl|mts|cen|crp|group|combined|civil service|scientist|engineer|surgeon|nurse|agniveer|vayu|ssc|course|entry|village|collectorate|panchayat|municipal|corporation)\b/i.test(title)
   ) {
     return 'recruitment';
   }
@@ -315,7 +388,7 @@ export function evaluateContentHygiene(candidate = {}) {
     reviewReasons.push('TITLE_OVERSIZED');
   }
 
-  if (BOILERPLATE_PATTERNS.some((pat) => pat.test(title))) {
+  if (isNonRecruitmentNotice(title)) {
     quarantineReasons.push('BOILERPLATE_OR_NON_RECRUITMENT_NOISE');
   }
 

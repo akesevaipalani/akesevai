@@ -697,10 +697,18 @@ export const handleViewDocument = async (docObj, notify, options = {}) => {
     .btn { display: inline-flex; align-items: center; gap: 6px; padding: 7px 14px; border-radius: 6px; font-size: 12.5px; font-weight: 700; text-decoration: none; border: none; cursor: pointer; transition: background 0.15s; }
     .btn-download { background: #16a34a; color: white; }
     .btn-download:hover { background: #15803d; }
+    .btn-print { background: #0052cc; color: white; }
+    .btn-print:hover { background: #003e99; }
     .btn-close { background: #334155; color: white; }
     .btn-close:hover { background: #475569; }
     .image-container { flex: 1; display: flex; align-items: center; justify-content: center; padding: 24px; min-height: calc(100vh - 70px); }
     img { max-width: 95vw; max-height: calc(100vh - 100px); object-fit: contain; border-radius: 8px; box-shadow: 0 12px 36px rgba(0,0,0,0.7); background: #ffffff; border: 1px solid #334155; }
+    @media print {
+      body { background: #ffffff !important; color: #000000 !important; margin: 0 !important; padding: 0 !important; }
+      .viewer-header { display: none !important; }
+      .image-container { padding: 0 !important; margin: 0 !important; min-height: auto !important; height: auto !important; }
+      img { max-width: 100% !important; max-height: 100% !important; box-shadow: none !important; border: none !important; object-fit: contain !important; page-break-inside: avoid !important; }
+    }
   </style>
 </head>
 <body>
@@ -710,6 +718,7 @@ export const handleViewDocument = async (docObj, notify, options = {}) => {
       <span class="title">📄 ${docName}</span>
     </div>
     <div class="actions">
+      <button onclick="window.print()" class="btn btn-print">🖨️ Print (அச்சிடு)</button>
       <a href="${imageDisplayUrl}" download="${docName}" class="btn btn-download">📥 Download (பதிவிறக்கு)</a>
       <button onclick="window.close()" class="btn btn-close">✕ Close</button>
     </div>

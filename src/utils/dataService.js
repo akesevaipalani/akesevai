@@ -28,17 +28,31 @@ import {
   subscribeDeletedCustomersMongo,
   uploadFileToMongoStorage,
   fetchNotificationsMongo,
+  fetchNotificationsResultMongo,
   saveNotificationMongo,
   deleteNotificationMongo,
+  deleteNotificationResultMongo,
+  archiveNotificationResultMongo,
+  restoreNotificationResultMongo,
   syncBankingNotificationsMongo,
   subscribeNotificationsMongo,
   fetchPendingNotificationsMongo,
+  fetchPendingNotificationsResultMongo,
   fetchQuarantinedNotificationsMongo,
+  fetchQuarantinedNotificationsResultMongo,
+  fetchRejectedNotificationsMongo,
+  fetchRejectedNotificationsResultMongo,
+  resolveQuarantinedEvidenceMongo,
   fetchNotificationRevisionsMongo,
   approveNotificationMongo,
+  approveNotificationResultMongo,
   rejectNotificationMongo,
+  rejectNotificationResultMongo,
   triggerIngestionJobMongo,
   fetchIngestionStatusMongo,
+  fetchIngestionStatusResultMongo,
+  fetchSourceHealthDetailMongo,
+  retrySourceHealthMongo,
   sendOtpMongo,
   verifyOtpMongo,
   loginCustomerPasswordMongo,
@@ -100,32 +114,68 @@ export const fetchTokensByPhoneCloud = async (phone, date = '') => {
   return await fetchTokensByPhoneMongo(phone, date);
 };
 
-export const fetchNotificationsCloud = async (category, status) => {
-  return await fetchNotificationsMongo(category, status);
+export const fetchNotificationsCloud = async (category, status, options) => {
+  return await fetchNotificationsMongo(category, status, options);
+};
+
+export const fetchNotificationsResultCloud = async (category, status, options) => {
+  return await fetchNotificationsResultMongo(category, status, options);
 };
 
 export const saveNotificationCloud = async (notifData) => {
   return await saveNotificationMongo(notifData);
 };
 
-export const deleteNotificationCloud = async (notifId) => {
-  return await deleteNotificationMongo(notifId);
+export const deleteNotificationCloud = async (notifId, options = {}) => {
+  return await deleteNotificationMongo(notifId, options);
+};
+
+export const deleteNotificationResultCloud = async (notifId, options = {}) => {
+  return await deleteNotificationResultMongo(notifId, options);
+};
+
+export const archiveNotificationResultCloud = async (notifId, options = {}) => {
+  return await archiveNotificationResultMongo(notifId, options);
+};
+
+export const restoreNotificationResultCloud = async (notifId, options = {}) => {
+  return await restoreNotificationResultMongo(notifId, options);
 };
 
 export const syncBankingNotificationsCloud = async () => {
   return await syncBankingNotificationsMongo();
 };
 
-export const subscribeNotificationsCloud = (callback) => {
-  return subscribeNotificationsMongo(callback);
+export const subscribeNotificationsCloud = (callback, intervalMs, options) => {
+  return subscribeNotificationsMongo(callback, intervalMs, options);
 };
 
 export const fetchPendingNotificationsCloud = async () => {
   return await fetchPendingNotificationsMongo();
 };
 
+export const fetchPendingNotificationsResultCloud = async () => {
+  return await fetchPendingNotificationsResultMongo();
+};
+
 export const fetchQuarantinedNotificationsCloud = async () => {
   return await fetchQuarantinedNotificationsMongo();
+};
+
+export const fetchQuarantinedNotificationsResultCloud = async () => {
+  return await fetchQuarantinedNotificationsResultMongo();
+};
+
+export const fetchRejectedNotificationsCloud = async () => {
+  return await fetchRejectedNotificationsMongo();
+};
+
+export const fetchRejectedNotificationsResultCloud = async () => {
+  return await fetchRejectedNotificationsResultMongo();
+};
+
+export const resolveQuarantinedEvidenceCloud = async (id, payload) => {
+  return await resolveQuarantinedEvidenceMongo(id, payload);
 };
 
 export const fetchNotificationRevisionsCloud = async (id) => {
@@ -136,8 +186,16 @@ export const approveNotificationCloud = async (id) => {
   return await approveNotificationMongo(id);
 };
 
+export const approveNotificationResultCloud = async (id) => {
+  return await approveNotificationResultMongo(id);
+};
+
 export const rejectNotificationCloud = async (id) => {
   return await rejectNotificationMongo(id);
+};
+
+export const rejectNotificationResultCloud = async (id, reason = '') => {
+  return await rejectNotificationResultMongo(id, reason);
 };
 
 export const triggerIngestionJobCloud = async (sourceKey = '') => {
@@ -146,6 +204,18 @@ export const triggerIngestionJobCloud = async (sourceKey = '') => {
 
 export const fetchIngestionStatusCloud = async () => {
   return await fetchIngestionStatusMongo();
+};
+
+export const fetchIngestionStatusResultCloud = async () => {
+  return await fetchIngestionStatusResultMongo();
+};
+
+export const fetchSourceHealthDetailCloud = async (sourceKey) => {
+  return await fetchSourceHealthDetailMongo(sourceKey);
+};
+
+export const retrySourceHealthCloud = async (sourceKey) => {
+  return await retrySourceHealthMongo(sourceKey);
 };
 
 export const fetchSingleCustomerProfileCloud = async (phone) => {

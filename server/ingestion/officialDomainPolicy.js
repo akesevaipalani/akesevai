@@ -4,7 +4,7 @@
 // NEVER trusts generic domain suffixes (.gov.in, .nic.in, .ac.in, .edu.in) automatically.
 
 import net from 'net';
-import { OFFICIAL_EXAM_SOURCES } from './sourcesConfig.js';
+import { OFFICIAL_EXAM_SOURCES, STATE_PSC_DIRECTORY_SOURCES, findRegisteredSourceByKey } from './sourcesConfig.js';
 import { DISTRICT_OFFICIAL_SOURCES_REGISTRY, TAMIL_NADU_38_DISTRICTS } from './districtSourcesInventory.js';
 
 export const URL_SHORTENER_HOSTS = new Set([
@@ -31,6 +31,10 @@ export const URL_SHORTENER_HOSTS = new Set([
  * Every auto-publishable link or redirect hop MUST match this explicit map.
  */
 export const EXPLICIT_SOURCE_DOMAIN_MAP = {
+  tnrd_recruitment: {
+    allowedNoticeHosts: ['tnrd.tn.gov.in', 'www.tnrd.tn.gov.in'],
+    allowedApplyHosts: ['tnrd.tn.gov.in', 'www.tnrd.tn.gov.in']
+  },
   tnpsc: {
     allowedNoticeHosts: ['www.tnpsc.gov.in', 'tnpsc.gov.in', 'cdnbbsr.s3waas.gov.in'],
     allowedApplyHosts: ['apply.tnpscexams.in', 'www.tnpscexams.in', 'www.tnpsc.gov.in', 'tnpsc.gov.in']
@@ -86,15 +90,17 @@ export const EXPLICIT_SOURCE_DOMAIN_MAP = {
     allowedApplyHosts: ['www.joinindiannavy.gov.in', 'joinindiannavy.gov.in']
   },
   indian_airforce: {
-    allowedNoticeHosts: ['agnipathvayu.cdac.in'],
-    allowedApplyHosts: ['agnipathvayu.cdac.in']
+    allowedNoticeHosts: ['careerairforce.gov.in', 'www.careerairforce.gov.in'],
+    allowedApplyHosts: ['careerairforce.gov.in', 'www.careerairforce.gov.in', 'afcat.cdac.in', 'careerindianairforce.cdac.in', 'afcat.edcil.co.in']
   },
   ctet_cbse: {
-    allowedNoticeHosts: ['ctet.nic.in', 'www.ctet.nic.in', 'examinationservices.nic.in'],
+    // CTET's official notice pages publish linked PDFs through the Government S3WaaS CDN.
+    allowedNoticeHosts: ['ctet.nic.in', 'www.ctet.nic.in', 'examinationservices.nic.in', 'cdnbbsr.s3waas.gov.in'],
     allowedApplyHosts: ['ctet.nic.in', 'www.ctet.nic.in', 'examinationservices.nic.in']
   },
   kvs_delhi: {
-    allowedNoticeHosts: ['kvs.gov.in', 'www.kvs.gov.in', 'kvsangathan.nic.in'],
+    // KVS official notices may be served from its linked Government S3WaaS PDF host.
+    allowedNoticeHosts: ['kvs.gov.in', 'www.kvs.gov.in', 'kvsangathan.nic.in', 'cdnbbsr.s3waas.gov.in'],
     allowedApplyHosts: ['kvs.gov.in', 'www.kvs.gov.in', 'kvsangathan.nic.in']
   },
   lic_careers: {
@@ -130,6 +136,34 @@ export const EXPLICIT_SOURCE_DOMAIN_MAP = {
     allowedNoticeHosts: ['rrcmas.in', 'www.rrcmas.in'],
     allowedApplyHosts: ['rrcmas.in', 'www.rrcmas.in']
   },
+  canara_bank_careers: {
+    allowedNoticeHosts: ['www.canarabank.bank.in'],
+    allowedApplyHosts: ['www.canarabank.bank.in']
+  },
+  union_bank_careers: {
+    allowedNoticeHosts: ['www.unionbankofindia.bank.in'],
+    allowedApplyHosts: ['www.unionbankofindia.bank.in']
+  },
+  indian_bank_careers: {
+    allowedNoticeHosts: ['indianbank.bank.in'],
+    allowedApplyHosts: ['indianbank.bank.in']
+  },
+  central_bank_careers: {
+    allowedNoticeHosts: ['www.centralbankofindia.co.in'],
+    allowedApplyHosts: ['www.centralbankofindia.co.in']
+  },
+  bank_of_india_careers: {
+    allowedNoticeHosts: ['bankofindia.bank.in'],
+    allowedApplyHosts: ['bankofindia.bank.in']
+  },
+  iob_careers: {
+    allowedNoticeHosts: ['www.iob.in'],
+    allowedApplyHosts: ['www.iob.in']
+  },
+  exim_bank_careers: {
+    allowedNoticeHosts: ['www.eximbankindia.in'],
+    allowedApplyHosts: ['www.eximbankindia.in']
+  },
   nabard_careers: {
     allowedNoticeHosts: ['nabard.org', 'www.nabard.org'],
     allowedApplyHosts: ['nabard.org', 'www.nabard.org', 'ibpsonline.ibps.in', 'ibpsreg.ibps.in']
@@ -139,12 +173,20 @@ export const EXPLICIT_SOURCE_DOMAIN_MAP = {
     allowedApplyHosts: ['gicre.in', 'www.gicre.in', 'ibpsonline.ibps.in', 'ibpsreg.ibps.in']
   },
   indian_coast_guard: {
-    allowedNoticeHosts: ['joinindiancoastguard.cdac.in', 'www.joinindiancoastguard.cdac.in'],
+    allowedNoticeHosts: ['indiancoastguard.gov.in', 'www.indiancoastguard.gov.in', 'joinindiancoastguard.cdac.in', 'www.joinindiancoastguard.cdac.in'],
     allowedApplyHosts: ['joinindiancoastguard.cdac.in', 'www.joinindiancoastguard.cdac.in']
   },
   capf_crpf: {
     allowedNoticeHosts: ['rect.crpf.gov.in', 'www.rect.crpf.gov.in', 'crpf.gov.in'],
     allowedApplyHosts: ['rect.crpf.gov.in', 'www.rect.crpf.gov.in']
+  },
+  icmr_recruitment: {
+    allowedNoticeHosts: ['recruitment.icmr.org.in', 'icmr.gov.in', 'www.icmr.gov.in'],
+    allowedApplyHosts: ['recruitment.icmr.org.in', 'icmr.gov.in', 'www.icmr.gov.in']
+  },
+  ncs_govt_jobs: {
+    allowedNoticeHosts: ['ncs.gov.in', 'www.ncs.gov.in'],
+    allowedApplyHosts: ['ncs.gov.in', 'www.ncs.gov.in']
   },
   drdo_careers: {
     allowedNoticeHosts: ['drdo.gov.in', 'www.drdo.gov.in', 'rac.gov.in'],
@@ -155,7 +197,8 @@ export const EXPLICIT_SOURCE_DOMAIN_MAP = {
     allowedApplyHosts: ['isro.gov.in', 'www.isro.gov.in']
   },
   csir_careers: {
-    allowedNoticeHosts: ['csir.res.in', 'www.csir.res.in'],
+    allowedNoticeHosts: ['csir.res.in', 'www.csir.res.in', 'recruitment.csir.res.in'],
+    allowedApplyHosts: ['csir.res.in', 'www.csir.res.in', 'recruitment.csir.res.in'],
     allowedApplyHosts: ['csir.res.in', 'www.csir.res.in']
   },
   icar_asrb: {
@@ -173,11 +216,12 @@ export const EXPLICIT_SOURCE_DOMAIN_MAP = {
 };
 
 /**
- * Retrieves read-only source config from OFFICIAL_EXAM_SOURCES
+ * Retrieves read-only source config across all 58 registered sources
+ * (20 national/state sources + 38 Tamil Nadu district collectorate sources).
  */
 export function getRegisteredSourceConfig(sourceKey) {
   if (!sourceKey) return null;
-  return OFFICIAL_EXAM_SOURCES.find((s) => s.key === sourceKey) || null;
+  return findRegisteredSourceByKey(sourceKey) || OFFICIAL_EXAM_SOURCES.find((s) => s.key === sourceKey) || STATE_PSC_DIRECTORY_SOURCES.find((s) => s.key === sourceKey) || null;
 }
 
 /**
@@ -331,10 +375,40 @@ export function getAllowedHostsForSource(sourceKey) {
     };
   }
 
+  // State PSC portals: allow only the exact HTTPS hostname explicitly registered for that PSC.
+  // Do not infer .gov.in/.nic.in trust or allow arbitrary subdomains/CDN hosts.
+  if (sourceKey && sourceKey.startsWith('state_psc_')) {
+    const statePscSource = STATE_PSC_DIRECTORY_SOURCES.find((source) => source.key === sourceKey);
+    let registeredHost = '';
+    try {
+      registeredHost = new URL(statePscSource?.url || '').hostname.toLowerCase();
+    } catch {
+      registeredHost = '';
+    }
+    if (registeredHost) {
+      return {
+        known: true,
+        noticeHosts: new Set([registeredHost]),
+        applyHosts: new Set([registeredHost]),
+        reviewOnlyApplyHosts: new Set()
+      };
+    }
+  }
+
   // Phase B2-C: Support for District Official Sources Registry (Pilot Districts & Beyond)
   if (sourceKey && (sourceKey.startsWith('dist_') || sourceKey.startsWith('corp_'))) {
     const distSource = DISTRICT_OFFICIAL_SOURCES_REGISTRY.find(s => s.sourceKey === sourceKey);
     let dom = distSource?.officialDomainPattern;
+    // Court sources without a manually verified district portal must not inherit
+    // the district NIC hostname or the obsolete districts.ecourts.gov.in pattern.
+    if (distSource?.sourceType === 'ecourts_recruitment_table' && !dom) {
+      return {
+        known: false,
+        noticeHosts: new Set(),
+        applyHosts: new Set(),
+        reviewOnlyApplyHosts: new Set()
+      };
+    }
     if (!dom && sourceKey.startsWith('dist_')) {
       const parts = sourceKey.split('_');
       const distId = parts[1];
@@ -344,8 +418,8 @@ export function getAllowedHostsForSource(sourceKey) {
     if (dom) {
       const cleanDom = dom.toLowerCase();
       const hosts = [cleanDom, `www.${cleanDom}`, 'cdnbbsr.s3waas.gov.in', 'cdn.s3waas.gov.in'];
-      if (distSource?.departmentId === 'other_institutions' || cleanDom.includes('ecourts') || sourceKey.includes('ecourts')) {
-        hosts.push('districts.ecourts.gov.in', 'ecourts.gov.in');
+      if (distSource?.sourceType === 'ecourts_recruitment_table' || cleanDom.includes('dcourts.gov.in')) {
+        hosts.push('cdnbbsr.s3waas.gov.in', 'cdn.s3waas.gov.in');
       }
       return {
         known: true,

@@ -54,6 +54,21 @@ export default defineConfig({
               name: 'data-weblinks',
               test: /weblinksData/,
               priority: 20
+            },
+            {
+              name: 'data-seo-catalog',
+              test: /(seoRoutesConfig|seo03ServicePagesData|regionalCitiesData|photoToolsData)/,
+              priority: 20
+            },
+            {
+              name: 'utils-notifications',
+              test: /notificationDateHelper/,
+              priority: 18
+            },
+            {
+              name: 'utils-data-sync',
+              test: /(dataService|mongoService|statusStore|documentHelper|idbDocStore)/,
+              priority: 18
             }
           ]
         }
