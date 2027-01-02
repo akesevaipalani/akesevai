@@ -25,7 +25,13 @@ test('all district department and local-body sources are registered for controll
     assert.equal(registered.key, source.sourceKey, source.sourceKey + ' must use a normalized ingestion key');
     assert.equal(registered.enabled, false, source.sourceKey + ' must remain disabled until manually validated');
     assert.equal(typeof getScraperForSource(source.sourceKey), 'function', source.sourceKey + ' must resolve to the district scraper');
-    const policy = getAllowedHostsForSource(source.sourceKey);\n    if (source.sourceType === 'ecourts_recruitment_table' && !source.officialDomainPattern) {\n      assert.equal(policy.known, false, source.sourceKey + ' must remain blocked until its official court portal is verified');\n      assert.equal(source.recruitmentUrl, '', source.sourceKey + ' must not use a synthesized legacy URL');\n    } else {\n      assert.equal(policy.known, true, source.sourceKey + ' must have an explicit district-domain policy');\n    }
+    const policy = getAllowedHostsForSource(source.sourceKey);
+    if (source.sourceType === 'ecourts_recruitment_table' && !source.officialDomainPattern) {
+      assert.equal(policy.known, false, source.sourceKey + ' must remain blocked until its official court portal is verified');
+      assert.equal(source.recruitmentUrl, '', source.sourceKey + ' must not use a synthesized legacy URL');
+    } else {
+      assert.equal(policy.known, true, source.sourceKey + ' must have an explicit district-domain policy');
+    }
   }
 });
 
