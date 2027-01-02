@@ -819,7 +819,7 @@ export async function acquireCleanupLock(CleanupScheduleModel, options = {}) {
         updatedAt: now
       }
     },
-    { new: true }
+    { returnDocument: 'after' }
   );
 
   if (claimed && claimed.ownerRunId === runId) {
@@ -912,7 +912,7 @@ export async function renewCleanupLease(CleanupScheduleModel, lockData, addition
         updatedAt: now
       }
     },
-    { new: true }
+    { returnDocument: 'after' }
   );
 
   const updated = typeof updateQuery?.lean === 'function' ? await updateQuery.lean() : await updateQuery;
