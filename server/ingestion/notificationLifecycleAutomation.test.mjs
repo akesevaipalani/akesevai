@@ -50,6 +50,7 @@ import { notificationSchema } from '../../server.js';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const REPO_ROOT = path.resolve(__dirname, '../..');
+const FUTURE_CLOSING_DATE = getKolkataToday(new Date(Date.now() + 30 * 24 * 60 * 60 * 1000)).displayDate;
 
 // Minimal Mongo-faithful in-memory collection harness
 function createInMemoryCollection(initialRows = [], keyField = 'id') {
@@ -661,15 +662,15 @@ test('Step 2.142 — 5-date IST validation rejects invalid admitCardDate/resultD
     sourceKey: 'tnpsc',
     ingestionStatus: 'update_review_pending',
     updateCategory: 'deadline_extension',
-    closingDate: '31-12-2026',
-    extendedClosingDate: '31-12-2026',
+    closingDate: FUTURE_CLOSING_DATE,
+    extendedClosingDate: FUTURE_CLOSING_DATE,
     admitCardDate: '15-02-2027',
     detailsLink: closedParent.detailsLink,
     officialPdfUrl: closedParent.officialPdfUrl,
     applyLink: closedParent.applyLink,
     proposedFields: {
-      closingDate: '31-12-2026',
-      extendedClosingDate: '31-12-2026',
+      closingDate: FUTURE_CLOSING_DATE,
+      extendedClosingDate: FUTURE_CLOSING_DATE,
       admitCardDate: '15-02-2027'
     },
     previousValuesSnapshot: { closingDate: '15-11-2026', admitCardDate: '' },
@@ -780,7 +781,7 @@ test('Step 2.142 — All 7 dashboard views, pending sub-queues, lifecycleCounts 
       service: 'Open App QA',
       organization: 'TNPSC',
       openingDate: '01-12-2026',
-      closingDate: '31-12-2026',
+      closingDate: FUTURE_CLOSING_DATE,
       examDate: '28-02-2027',
       detailsLink: 'https://www.tnpsc.gov.in/Document/english/v_open.pdf',
       applyLink: 'https://apply.tnpscexams.in/v-open',
@@ -1199,7 +1200,7 @@ test('Step 2.143 — Source telemetry distinguishes liveVerified vs configured/z
       service: 'Active App QA',
       organization: 'TNPSC',
       openingDate: '01-12-2026',
-      closingDate: '31-12-2026',
+      closingDate: FUTURE_CLOSING_DATE,
       examDate: '28-02-2027',
       detailsLink: 'https://www.tnpsc.gov.in/Document/english/f_open.pdf',
       applyLink: 'https://apply.tnpscexams.in/f-open',
@@ -1374,7 +1375,7 @@ test('Step 2.143 — Archive endpoint protects result-pending exams & open apps,
       service: 'SSC CGL 2026',
       organization: 'SSC',
       openingDate: '01-12-2026',
-      closingDate: '31-12-2026',
+      closingDate: FUTURE_CLOSING_DATE,
       examDate: '20-02-2027',
       detailsLink: 'https://ssc.gov.in/api/attachment/uploads/cgl_2026.pdf',
       applyLink: 'https://ssc.gov.in/portal/apply-cgl-2026',
@@ -2208,7 +2209,7 @@ test('Step 2.144 (H-2143-2) — Archive and Restore enforce strict published all
       id: 'open-unverified',
       service: 'Open Unverified App',
       openingDate: '01-12-2026',
-      closingDate: '31-12-2026',
+      closingDate: FUTURE_CLOSING_DATE,
       ingestionStatus: 'published',
       status: 'active',
       isVerified: false,
@@ -4056,7 +4057,7 @@ test('Step 2.148 M-2147-1 — Server-side public API blocks archived/CANCELLED/u
       category: 'tnpsc',
       sourceKey: 'tnpsc',
       openingDate: '01-12-2026',
-      closingDate: '31-12-2026',
+      closingDate: FUTURE_CLOSING_DATE,
       examDate: '25-02-2027',
       detailsLink: 'https://www.tnpsc.gov.in/Document/english/2148_open.pdf',
       applyLink: 'https://apply.tnpscexams.in/2148-open',
