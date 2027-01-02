@@ -440,7 +440,7 @@ export async function scrapeSscNotifications(sourceConfig, options = {}) {
         service: headline,
         postName: headline,
         notificationNo: notice.id !== undefined && notice.id !== null ? String(notice.id).trim() : '',
-        openingDate: startIso || publishedDate || '',
+        openingDate: startIso || '',
         closingDate: endIso || '',
         examDate: 'To Be Announced',
         qualification: 'Refer Official Notification',
