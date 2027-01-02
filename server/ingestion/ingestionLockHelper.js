@@ -84,7 +84,7 @@ export async function acquireIngestionLock(IngestionLockModel, options = {}) {
         leaseExpiresAt: expiresAt
       }
     },
-    { new: true }
+    { returnDocument: 'after' }
   );
 
   if (claimed && claimed.ownerRunId === runId && typeof claimed.fencingToken === 'number') {
@@ -130,7 +130,7 @@ export async function acquireIngestionLock(IngestionLockModel, options = {}) {
           leaseExpiresAt: expiresAt
         }
       },
-      { new: true }
+      { returnDocument: 'after' }
     );
 
     if (retryClaim && retryClaim.ownerRunId === runId) {
@@ -207,7 +207,7 @@ export async function renewIngestionLock(IngestionLockModel, { lockKey = DEFAULT
         leaseExpiresAt: nextExpiry
       }
     },
-    { new: true }
+    { returnDocument: 'after' }
   );
 
   if (!updated) {
