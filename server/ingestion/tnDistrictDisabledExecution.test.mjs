@@ -55,3 +55,51 @@ test('pilot district source still passes pilot gate and remains subject to stric
   assert.equal(result.health.status, 'quarantined_domain_policy');
   assert.deepEqual(result.items, []);
 });
+
+test('explicit disabled district preview executes one source only in strict read-only dry-run', async () => {
+  let scraperCalls = 0;
+  const NotificationModel = {
+    find: () => ({ lean: async () => [] })
+  };
+  const result = await runAllIngestionJobs(NotificationModel, {
+    sourceKey: 'dist_dindigul_collectorate',
+    dryRun: true,
+    includeDistricts: true,
+    allowDisabledDistrictPreview: true,
+    scraperOverrides: {
+      dist_dindigul_collectorate: async () => {
+        scraperCalls += 1;
+        return { success: true, items: [] };
+      }
+    },
+    now: new Date('2026-12-31T07:00:00.000Z')
+  });
+
+  assert.equal(scraperCalls, 1);
+  assert.equal(result.dryRun, true);
+  assert.equal(result.readOnly, true);
+  assert.equal(result.persisted, false);
+  assert.equal(result.sourcesQueued, 1);
+  assert.equal(result.sourcesAttempted, 1);
+  assert.equal(result.sourcesSucceeded, 1);
+  assert.equal(result.newRecordsInserted, 0);
+  assert.equal(result.autoPublishedCount, 0);
+  assert.equal(result.sourceResults.dist_dindigul_collectorate.success, true);
+});
+
+test('disabled district preview flag cannot bypass strict dry-run', async () => {
+  const result = await runAllIngestionJobs({
+    find: () => ({ lean: async () => [] })
+  }, {
+    sourceKey: 'dist_dindigul_collectorate',
+    dryRun: false,
+    includeDistricts: true,
+    allowDisabledDistrictPreview: true,
+    scraperOverrides: {
+      dist_dindigul_collectorate: async () => ({ success: true, items: [] })
+    }
+  });
+  assert.equal(result.status, 'rejected');
+  assert.equal(result.error, 'SOURCE_DISABLED_OR_UNKNOWN');
+  assert.equal(result.persisted, false);
+});
