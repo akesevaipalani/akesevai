@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { OFFICIAL_EXAM_SOURCES, STATE_PSC_DIRECTORY_SOURCES, TN_38_DISTRICT_SOURCES } from './sourcesConfig.js';
+import { OFFICIAL_EXAM_SOURCES, STATE_PSC_DIRECTORY_SOURCES, TN_38_DISTRICT_SOURCES, findRegisteredSourceByKey } from './sourcesConfig.js';
 import { getScraperForSource } from './ingestionManager.js';
 import { getAllowedHostsForSource } from './officialDomainPolicy.js';
 import { DISTRICT_OFFICIAL_SOURCES_REGISTRY } from './districtSourcesInventory.js';
@@ -14,6 +14,18 @@ test('all 38 district collectorates and all catalogued district departments/loca
   }
   for (const source of DISTRICT_OFFICIAL_SOURCES_REGISTRY) {
     assert.equal(typeof getScraperForSource(source.sourceKey), 'function', source.sourceKey + ' must route to district scraper');
+  }
+});
+
+test('all district department and local-body sources are registered for controlled execution but remain disabled pending manual validation', () => {
+  assert.equal(DISTRICT_OFFICIAL_SOURCES_REGISTRY.length, 173);
+  for (const source of DISTRICT_OFFICIAL_SOURCES_REGISTRY) {
+    const registered = findRegisteredSourceByKey(source.sourceKey);
+    assert.ok(registered, source.sourceKey + ' must exist in the ingestion registry');
+    assert.equal(registered.key, source.sourceKey, source.sourceKey + ' must use a normalized ingestion key');
+    assert.equal(registered.enabled, false, source.sourceKey + ' must remain disabled until manually validated');
+    assert.equal(typeof getScraperForSource(source.sourceKey), 'function', source.sourceKey + ' must resolve to the district scraper');
+    assert.equal(getAllowedHostsForSource(source.sourceKey).known, true, source.sourceKey + ' must have an explicit district-domain policy');
   }
 });
 
