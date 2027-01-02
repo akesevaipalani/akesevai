@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { extractS3waasTableNotifications } from './scrapers/districtRecruitmentScraper.js';
+import { extractS3waasTableNotifications, classifyDistrictAggregatorNotice, scrapePilotDistrictSource } from './scrapers/districtRecruitmentScraper.js';
 
 const sourceConfig = {
   key: 'dist_coimbatore_collectorate',
@@ -35,4 +35,48 @@ test('S3WaaS row without an official PDF remains quarantined, never auto-publish
   assert.equal(result.items[0].pdfUrl, '');
   assert.equal(result.items[0].ingestionStatus, 'quarantined');
   assert.equal(result.items[0].quarantineReason, 'MISSING_OFFICIAL_SOURCE_EVIDENCE');
+});
+
+
+test('shared district aggregator classifies only explicit DHS and DRDA keywords', () => {
+  assert.deepEqual(classifyDistrictAggregatorNotice('Recruitment for 12 Posts - Staff Nurse'), {
+    departmentId: 'district_health_society',
+    department: 'District Health Society (DHS / NHM)',
+    category: 'medical'
+  });
+  assert.deepEqual(classifyDistrictAggregatorNotice('Recruitment for 8 Posts - Road Overseer, DRDA'), {
+    departmentId: 'rural_development_panchayat_raj',
+    department: 'District Rural Development Agency (DRDA)',
+    category: 'other'
+  });
+  assert.deepEqual(classifyDistrictAggregatorNotice('Recruitment for Office Assistant'), {
+    departmentId: 'district_collectorate',
+    department: 'District Collector Office',
+    category: 'other'
+  });
+});
+
+test('S3WaaS aggregator extraction classifies each row from its content, not the configured child department', () => {
+  const html = '<table><tbody><tr><td>Recruitment for 4 Posts - Staff Nurse</td><td>District Health Society</td><td>30/12/2026</td><td>12/01/2027</td><td><a href="https://cdn.s3waas.gov.in/s3waas-assets/nurse.pdf">View PDF</a></td></tr><tr><td>Recruitment for 2 Posts - Road Overseer</td><td>DRDA</td><td>30/12/2026</td><td>12/01/2027</td><td><a href="https://cdn.s3waas.gov.in/s3waas-assets/overseer.pdf">View PDF</a></td></tr></tbody></table>';
+  const result = extractS3waasTableNotifications(html, sourceConfig, { todayIso: '2026-12-31' });
+  assert.equal(result.items.length, 2);
+  assert.equal(result.items[0].departmentId, 'district_health_society');
+  assert.equal(result.items[0].category, 'medical');
+  assert.equal(result.items[1].departmentId, 'rural_development_panchayat_raj');
+  assert.equal(result.items[1].category, 'other');
+});
+
+test('shared NIC aggregator cannot be executed once per DHS / DRDA child source', async () => {
+  const result = await scrapePilotDistrictSource({
+    ...sourceConfig,
+    key: 'dist_coimbatore_health_society',
+    sourceKey: 'dist_coimbatore_health_society',
+    departmentId: 'district_health_society',
+    recruitmentUrl: 'https://coimbatore.nic.in/notice_category/recruitment/'
+  });
+  assert.equal(result.success, false);
+  assert.equal(result.status, 409);
+  assert.equal(result.failureCode, 'SHARED_AGGREGATOR_REQUIRES_SINGLE_SOURCE');
+  assert.equal(result.health.status, 'shared_aggregator_blocked');
+  assert.deepEqual(result.items, []);
 });
