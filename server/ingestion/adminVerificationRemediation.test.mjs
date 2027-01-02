@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   enrichNotificationWithDateStatus,
   resolveNotificationAdminStatus,
+  isNotificationEligibleForPublicView,
   getKolkataToday
 } from '../../src/utils/notificationDateHelper.js';
 import { registerNotificationAndIngestionRoutes } from './ingestionRoutes.js';
@@ -600,4 +601,34 @@ test('7. Admin authorization enforced on all verification, remediation, rejectio
   assert.equal(revResp.body.quarantineHistory.length, 1);
   assert.equal(revResp.body.revisionHistory.length, 1);
   assert.equal(revResp.body.revisionHistory[0].actor, 'admin_palani');
+});
+
+
+test('8. Public notification visibility fails closed when legacy verification flags are missing', async () => {
+  const verified = buildValidOfficialNotification({ id: 'public-verified' });
+  const missingFlags = buildValidOfficialNotification({
+    id: 'legacy-missing-verification',
+    isVerified: undefined,
+    sourceIntegrityVerified: undefined,
+    applicationDatesVerified: undefined,
+    sourceKey: ''
+  });
+  delete missingFlags.isVerified;
+  delete missingFlags.sourceIntegrityVerified;
+  delete missingFlags.applicationDatesVerified;
+
+  const explicitlyUnverified = buildValidOfficialNotification({
+    id: 'public-unverified',
+    isVerified: false,
+    sourceIntegrityVerified: false
+  });
+
+  assert.equal(isNotificationEligibleForPublicView(verified, { statusFilter: 'all', today: TODAY, lang: 'en' }), true);
+  assert.equal(isNotificationEligibleForPublicView(missingFlags, { statusFilter: 'all', today: TODAY, lang: 'en' }), false);
+  assert.equal(isNotificationEligibleForPublicView(explicitlyUnverified, { statusFilter: 'all', today: TODAY, lang: 'en' }), false);
+
+  const { app } = setupRoutes([verified, missingFlags, explicitlyUnverified]);
+  const publicFeed = await app.invoke('GET', '/api/notifications', {});
+  assert.equal(publicFeed.statusCode, 200);
+  assert.deepEqual(publicFeed.body.map((item) => item.id), ['public-verified']);
 });
