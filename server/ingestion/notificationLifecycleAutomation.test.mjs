@@ -740,8 +740,8 @@ test('Step 2.142 — 5-date IST validation rejects invalid admitCardDate/resultD
   });
   assert.equal(approveExt.status, 200);
   const reopened = Notification.getById(closedParent.id);
-  assert.equal(reopened.closingDate, '31-12-2026');
-  assert.equal(reopened.extendedClosingDate, '31-12-2026');
+  assert.equal(reopened.closingDate, FUTURE_CLOSING_DATE);
+  assert.equal(reopened.extendedClosingDate, FUTURE_CLOSING_DATE);
   assert.equal(reopened.originalClosingDate, '15-11-2026');
   assert.equal(reopened.admitCardDate, '15-02-2027');
   assert.equal(reopened.status, 'active');
