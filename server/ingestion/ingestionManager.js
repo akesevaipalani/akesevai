@@ -670,7 +670,14 @@ export async function runAllIngestionJobs(NotificationModel, options = {}) {
       const matchedSource = requestedSourceKey
         ? findRegisteredSourceByKey(requestedSourceKey)
         : null;
-      if (!matchedSource || matchedSource.enabled === false) {
+      const allowDisabledDistrictPreview =
+        isStrictReadOnlyDryRun &&
+        options.allowDisabledDistrictPreview === true &&
+        includeDistricts &&
+        matchedSource?.enabled === false &&
+        Boolean(matchedSource?.districtId) &&
+        matchedSource?.requiresManualReview === true;
+      if (!matchedSource || (matchedSource.enabled === false && !allowDisabledDistrictPreview)) {
         const rejectReason = !requestedSourceKey
           ? 'sourceKey cannot be empty or whitespace when explicitly provided'
           : (!matchedSource
@@ -705,8 +712,21 @@ export async function runAllIngestionJobs(NotificationModel, options = {}) {
       }
     }
 
+    const allowDisabledDistrictPreview =
+      isStrictReadOnlyDryRun &&
+      options.allowDisabledDistrictPreview === true &&
+      includeDistricts &&
+      Boolean(requestedSourceKey);
     const allMatchingSources = requestedSourceKey
-      ? ALL_INGESTION_SOURCES.filter((s) => (s.key === requestedSourceKey || s.sourceKey === requestedSourceKey) && s.enabled !== false)
+      ? (() => {
+          const matched = findRegisteredSourceByKey(requestedSourceKey);
+          const isAllowedDisabledDistrict =
+            allowDisabledDistrictPreview &&
+            matched?.enabled === false &&
+            Boolean(matched?.districtId) &&
+            matched?.requiresManualReview === true;
+          return matched && (matched.enabled !== false || isAllowedDisabledDistrict) ? [matched] : [];
+        })()
       : catalogPool.filter((s) => s.enabled);
 
     // L-2143-3: Operationally invoke getResultMonitoringTargets() inside the existing ingestion lifecycle
