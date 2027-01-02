@@ -399,6 +399,16 @@ export function getAllowedHostsForSource(sourceKey) {
   if (sourceKey && (sourceKey.startsWith('dist_') || sourceKey.startsWith('corp_'))) {
     const distSource = DISTRICT_OFFICIAL_SOURCES_REGISTRY.find(s => s.sourceKey === sourceKey);
     let dom = distSource?.officialDomainPattern;
+    // Court sources without a manually verified district portal must not inherit
+    // the district NIC hostname or the obsolete districts.ecourts.gov.in pattern.
+    if (distSource?.sourceType === 'ecourts_recruitment_table' && !dom) {
+      return {
+        known: false,
+        noticeHosts: new Set(),
+        applyHosts: new Set(),
+        reviewOnlyApplyHosts: new Set()
+      };
+    }
     if (!dom && sourceKey.startsWith('dist_')) {
       const parts = sourceKey.split('_');
       const distId = parts[1];
@@ -408,8 +418,8 @@ export function getAllowedHostsForSource(sourceKey) {
     if (dom) {
       const cleanDom = dom.toLowerCase();
       const hosts = [cleanDom, `www.${cleanDom}`, 'cdnbbsr.s3waas.gov.in', 'cdn.s3waas.gov.in'];
-      if (distSource?.departmentId === 'other_institutions' || cleanDom.includes('ecourts') || sourceKey.includes('ecourts')) {
-        hosts.push('districts.ecourts.gov.in', 'ecourts.gov.in');
+      if (distSource?.sourceType === 'ecourts_recruitment_table' || cleanDom.includes('dcourts.gov.in')) {
+        hosts.push('cdnbbsr.s3waas.gov.in', 'cdn.s3waas.gov.in');
       }
       return {
         known: true,
