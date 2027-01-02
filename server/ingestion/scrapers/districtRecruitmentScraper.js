@@ -335,7 +335,6 @@ export function extractDistrictLatestNewsPdfNotifications(html, sourceConfig, op
   const baseUrl = sourceConfig.officialWebsiteUrl || sourceConfig.recruitmentUrl;
   const sourceKey = sourceConfig.sourceKey || sourceConfig.key || '';
   const seen = new Set();
-  const todayIso = options.todayIso || getKolkataToday().isoDate;
   const employmentTitlePattern = /\b(?:recruitment|vacanc(?:y|ies)|post\s+of|posts\s+of|position\s+of|technical\s+assistant|office\s+assistant|intern|naturalist|staff\s+nurse|medical\s+officer|data\s+entry\s+operator|support\s+person|case\s+worker|project\s+assistant|field\s+assistant|accountant|driver|typist|stenographer|watchman|attender|worker)\b/i;
 
   $('a[href]').each((_, anchor) => {
