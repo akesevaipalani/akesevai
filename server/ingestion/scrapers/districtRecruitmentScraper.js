@@ -29,17 +29,7 @@ export const PILOT_DISTRICT_IDS = new Set([
   'chennai',
   'coimbatore',
   'tiruchirappalli',
-  'madurai',
-  'salem',
-  'tirunelveli',
-  'erode',
-  'vellore',
-  'thanjavur',
-  'cuddalore',
-  'kancheepuram',
-  'thoothukudi',
-  'tiruppur',
-  'tiruvallur'
+  'madurai'
 ]);
 
 /**
@@ -720,7 +710,27 @@ export async function scrapePilotDistrictSource(sourceConfig, options = {}) {
     };
   }
 
-  // 2. Pre-flight outbound domain & URL validation
+  // 2. Enforce the agreed five-district pilot boundary before any outbound request.
+  if (!PILOT_DISTRICT_IDS.has(districtId)) {
+    return {
+      success: false,
+      source: sourceKey,
+      status: 403,
+      failureCode: 'OUTSIDE_PILOT_SCOPE',
+      error: `OUTSIDE_PILOT_SCOPE: District '${districtId}' is registered but not enabled for the five-district pilot`,
+      items: [],
+      health: {
+        sourceKey,
+        districtId,
+        departmentId: sourceConfig.departmentId,
+        status: 'outside_pilot_scope',
+        itemsExtracted: 0,
+        timestamp: new Date().toISOString()
+      }
+    };
+  }
+
+  // 3. Pre-flight outbound domain & URL validation
   const preCheck = validateExplicitSourceUrl(recruitmentUrl, sourceKey, 'notice', {
     allowHttpForLocalMock: Boolean(options.allowHttpForLocalMock)
   });
@@ -744,10 +754,10 @@ export async function scrapePilotDistrictSource(sourceConfig, options = {}) {
     };
   }
 
-  // 3. Polite Rate Limiting & Jitter
+  // 4. Polite Rate Limiting & Jitter
   await applyJitteredDelay(2000, 3000, Boolean(options.skipDelay || options.skipRateLimit));
 
-  // 4. Safe Fetch with controlled retry & exponential backoff
+  // 5. Safe Fetch with controlled retry & exponential backoff
   const maxRetries = typeof options.maxRetries === 'number' ? options.maxRetries : 1;
   const fetchRes = await safeFetchHtml(recruitmentUrl, {
     sourceKey,
@@ -779,7 +789,7 @@ export async function scrapePilotDistrictSource(sourceConfig, options = {}) {
     };
   }
 
-  // 5. Structure Dispatcher
+  // 6. Structure Dispatcher
   let extractionResult;
   if (sourceConfig.sourceType === 'ecourts_recruitment_table') {
     extractionResult = extractEcourtTableNotifications(fetchRes.html, sourceConfig, options);
