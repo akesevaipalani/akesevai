@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { OFFICIAL_EXAM_SOURCES, STATE_PSC_DIRECTORY_SOURCES, TN_38_DISTRICT_SOURCES, findRegisteredSourceByKey } from './sourcesConfig.js';
 import { getScraperForSource } from './ingestionManager.js';
 import { getAllowedHostsForSource } from './officialDomainPolicy.js';
-import { DISTRICT_OFFICIAL_SOURCES_REGISTRY } from './districtSourcesInventory.js';
+import { DISTRICT_OFFICIAL_SOURCES_REGISTRY, VERIFIED_DISTRICT_COURT_PORTALS } from './districtSourcesInventory.js';
 
 const allSources = [...OFFICIAL_EXAM_SOURCES, ...STATE_PSC_DIRECTORY_SOURCES, ...TN_38_DISTRICT_SOURCES];
 
@@ -25,7 +25,13 @@ test('all district department and local-body sources are registered for controll
     assert.equal(registered.key, source.sourceKey, source.sourceKey + ' must use a normalized ingestion key');
     assert.equal(registered.enabled, false, source.sourceKey + ' must remain disabled until manually validated');
     assert.equal(typeof getScraperForSource(source.sourceKey), 'function', source.sourceKey + ' must resolve to the district scraper');
-    assert.equal(getAllowedHostsForSource(source.sourceKey).known, true, source.sourceKey + ' must have an explicit district-domain policy');
+    const policy = getAllowedHostsForSource(source.sourceKey);
+    if (source.sourceType === 'ecourts_recruitment_table' && !source.officialDomainPattern) {
+      assert.equal(policy.known, false, source.sourceKey + ' must remain blocked until its official court portal is verified');
+      assert.equal(source.recruitmentUrl, '', source.sourceKey + ' must not use a synthesized legacy URL');
+    } else {
+      assert.equal(policy.known, true, source.sourceKey + ' must have an explicit district-domain policy');
+    }
   }
 });
 
@@ -49,5 +55,36 @@ test('all 28 state PSC directory sources have a registered parser route and rema
     assert.equal(source.enabled, false, source.key + ' must stay disabled until live validation');
     assert.equal(source.requiresManualReview, true);
     assert.equal(getAllowedHostsForSource(source.key).known, true, source.key + ' must have an explicit host policy');
+  }
+});
+
+
+test('five pilot district court sources use individually verified official dCourts recruitment URLs', () => {
+  const pilotIds = ['dindigul', 'chennai', 'coimbatore', 'madurai', 'tiruchirappalli'];
+  assert.deepEqual(Object.keys(VERIFIED_DISTRICT_COURT_PORTALS).sort(), [...pilotIds].sort());
+  for (const districtId of pilotIds) {
+    const source = DISTRICT_OFFICIAL_SOURCES_REGISTRY.find(item =>
+      item.sourceKey === `dist_${districtId}_ecourts`
+    );
+    const portal = VERIFIED_DISTRICT_COURT_PORTALS[districtId];
+    assert.ok(source, `Missing court source for ${districtId}`);
+    assert.equal(source.enabled, false);
+    assert.equal(new URL(source.officialWebsiteUrl).hostname, portal.domain);
+    assert.equal(new URL(source.recruitmentUrl).hostname, portal.domain);
+    assert.equal(new URL(source.recruitmentUrl).pathname, '/notice-category/recruitments/');
+    const policy = getAllowedHostsForSource(source.sourceKey);
+    assert.equal(policy.known, true);
+    assert.ok(policy.noticeHosts.has(portal.domain));
+    assert.ok(policy.noticeHosts.has('cdnbbsr.s3waas.gov.in'));
+  }
+});
+
+test('unverified non-pilot district court sources have no guessed URL and no outbound allowlist', () => {
+  for (const source of DISTRICT_OFFICIAL_SOURCES_REGISTRY.filter(item =>
+    item.sourceType === 'ecourts_recruitment_table' && !item.officialDomainPattern
+  )) {
+    assert.equal(source.enabled, false);
+    assert.equal(source.recruitmentUrl, '');
+    assert.equal(getAllowedHostsForSource(source.sourceKey).known, false);
   }
 });
