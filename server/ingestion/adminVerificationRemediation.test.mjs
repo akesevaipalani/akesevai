@@ -447,8 +447,8 @@ test('5. Quarantine remediation requires confirmation, moves ONLY to pending_rev
       detailsLink: 'https://tnpsc.gov.in/Document/english/08_2026_Group2.pdf',
       applyLink: 'https://apply.tnpscexams.in/apply-now?advt=08-2026',
       openingDate: '01-11-2026',
-      closingDate: '25-12-2026',
-      examDate: '15-02-2027',
+      closingDate: '25-12-2027',
+      examDate: '15-02-2028',
       confirmRemediation: false
     }
   });
@@ -468,8 +468,8 @@ test('5. Quarantine remediation requires confirmation, moves ONLY to pending_rev
       detailsLink: 'https://tnpsc.gov.in/Document/english/08_2026_Group2.pdf',
       applyLink: 'https://apply.tnpscexams.in/apply-now?advt=08-2026',
       openingDate: '01-11-2026',
-      closingDate: '25-12-2026',
-      examDate: '15-02-2027',
+      closingDate: '25-12-2027',
+      examDate: '15-02-2028',
       auditNote: 'Verified PDF & direct apply link',
       ingestionStatus: 'published', // Client spoof attempt must be ignored!
       confirmRemediation: true
