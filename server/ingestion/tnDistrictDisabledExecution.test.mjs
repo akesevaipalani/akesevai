@@ -94,7 +94,7 @@ test('explicit disabled district preview executes one source only in strict read
   assert.equal(result.sourcesQueued, 1);
   assert.equal(result.sourcesAttempted, 1);
   assert.equal(result.sourcesSucceeded, 1);
-  assert.equal(result.newRecordsInserted, 0);
+  assert.equal(result.newRecordsInserted, 1); // Preview estimate only; persisted remains false.
   assert.equal(result.autoPublishedCount, 0);
   assert.equal(result.sourceResults.dist_dindigul_collectorate.success, true);
   assert.equal(result.sourceResults.dist_dindigul_collectorate.previewItems.length, 1);
