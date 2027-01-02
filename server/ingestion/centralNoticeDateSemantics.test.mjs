@@ -36,7 +36,7 @@ test('KVS publication date is not misclassified as an application opening date',
   const start = source.indexOf('export async function scrapeKvsNotifications');
   const end = source.indexOf('export async function', start + 1);
   const kvs = source.slice(start, end < 0 ? undefined : end);
-  assert.match(kvs, /sourcePublishedAt:\\s*publishDate/);
-  assert.match(kvs, /openingDate:\\s*''/);
-  assert.doesNotMatch(kvs, /openingDate:\\s*publishDate/);
+  assert.match(kvs, /sourcePublishedAt:\s*publishDate/);
+  assert.match(kvs, /openingDate:\s*''/);
+  assert.doesNotMatch(kvs, /openingDate:\s*publishDate/);
 });
