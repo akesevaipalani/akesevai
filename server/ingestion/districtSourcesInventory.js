@@ -102,6 +102,18 @@ export const TAMIL_NADU_MUNICIPAL_CORPORATIONS = [
 ];
 
 /**
+ * District Court portals manually verified against the official eCourts directory.
+ * Unverified districts intentionally have no URL and remain non-executable.
+ */
+export const VERIFIED_DISTRICT_COURT_PORTALS = {
+  dindigul: { domain: 'dindigul.dcourts.gov.in', portalUrl: 'https://dindigul.dcourts.gov.in/', recruitmentUrl: 'https://dindigul.dcourts.gov.in/notice-category/recruitments/' },
+  chennai: { domain: 'chennai.dcourts.gov.in', portalUrl: 'https://chennai.dcourts.gov.in/', recruitmentUrl: 'https://chennai.dcourts.gov.in/notice-category/recruitments/' },
+  coimbatore: { domain: 'coimbatore.dcourts.gov.in', portalUrl: 'https://coimbatore.dcourts.gov.in/', recruitmentUrl: 'https://coimbatore.dcourts.gov.in/notice-category/recruitments/' },
+  madurai: { domain: 'madurai.dcourts.gov.in', portalUrl: 'https://madurai.dcourts.gov.in/', recruitmentUrl: 'https://madurai.dcourts.gov.in/notice-category/recruitments/' },
+  tiruchirappalli: { domain: 'tiruchirappalli.dcourts.gov.in', portalUrl: 'https://tiruchirappalli.dcourts.gov.in/', recruitmentUrl: 'https://tiruchirappalli.dcourts.gov.in/notice-category/recruitments/' }
+};
+
+/**
  * Master 38 District Sources Registry Builder
  * Constructs comprehensive source catalog for all 38 districts across Collectorate, Health, Courts, DRDA, etc.
  */
@@ -178,8 +190,8 @@ export function buildDistrictOfficialSourcesRegistry() {
       notes: `Road Overseers, Overseer/Junior Draughting Officer, Panchayat Secretary recruitments.`
     });
 
-    // 4. District Courts / eCourts Project
-    const ecourtUrl = `https://districts.ecourts.gov.in/${d.id}`;
+    // 4. District Courts / eCourts Project. Never synthesize unverified legacy URLs.
+    const courtPortal = VERIFIED_DISTRICT_COURT_PORTALS[d.id];
     sources.push({
       sourceKey: `dist_${d.id}_ecourts`,
       districtId: d.id,
@@ -189,17 +201,17 @@ export function buildDistrictOfficialSourcesRegistry() {
       departmentNameEn: 'District & Sessions Court (eCourts)',
       departmentNameTa: 'மாவட்ட முதன்மை நீதிமன்றம்',
       organization: `${d.nameEn} District Judiciary / eCourts Services`,
-      officialWebsiteUrl: ecourtUrl,
-      recruitmentUrl: `${ecourtUrl}/recruitment/`,
+      officialWebsiteUrl: courtPortal?.portalUrl || '',
+      recruitmentUrl: courtPortal?.recruitmentUrl || '',
       sourceType: 'ecourts_recruitment_table',
       enabled: false,
-      status: 'NEEDS_MANUAL_REVIEW',
+      status: courtPortal ? 'NEEDS_MANUAL_REVIEW' : 'NEEDS_OFFICIAL_SOURCE',
       pdfAvailability: 'direct_pdf',
       scrapingMethod: 'ecourts_scraper',
       updateFrequency: 'biweekly',
       requiresManualReview: true,
-      officialDomainPattern: 'districts.ecourts.gov.in',
-      notes: `Office Assistant, Typist, Steno-Typist, Bailiff, Examiner judicial posts.`
+      officialDomainPattern: courtPortal?.domain || '',
+      notes: courtPortal ? 'Official district court portal verified; recruitment listing remains disabled pending scraper/parser validation.' : 'Official district court portal not yet individually verified; URL intentionally blank and source disabled.'
     });
   }
 
