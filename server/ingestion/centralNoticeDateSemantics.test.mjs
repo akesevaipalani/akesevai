@@ -22,3 +22,12 @@ test('RBI publication date is stored separately from application dates', async (
   assert.match(rbi, /openingDate:\s*''/);
   assert.doesNotMatch(rbi, /openingDate:\s*currentDate/);
 });
+test('SSC publication date is not misclassified as an application opening date', async () => {
+  const source = await readFile(new URL('server/ingestion/scrapers/centralGovtScraper.js', root), 'utf8');
+  const start = source.indexOf('export async function scrapeSscNotifications');
+  const end = source.indexOf('Scrapes RRB', start);
+  const ssc = source.slice(start, end);
+  assert.match(ssc, /sourcePublishedAt:\\s*publishedDate/);
+  assert.match(ssc, /openingDate:\\s*startIso\\s*\\|\\|\\s*''/);
+  assert.doesNotMatch(ssc, /openingDate:\\s*startIso\\s*\\|\\|\\s*publishedDate/);
+});
