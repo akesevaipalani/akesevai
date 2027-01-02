@@ -44,3 +44,20 @@ test('municipal corporation sources are tied to known districts and remain revie
   assert.equal(corpSources.length, TAMIL_NADU_MUNICIPAL_CORPORATIONS.length);
   assert.ok(corpSources.every((s) => s.enabled === false && s.requiresManualReview === true));
 });
+
+test('only the verified Chennai collectorate scans homepage Latest News and remains review-gated', () => {
+  const collectorates = DISTRICT_OFFICIAL_SOURCES_REGISTRY.filter(
+    (source) => source.sourceType === 'html_s3waas_table'
+  );
+  const chennai = collectorates.find((source) => source.districtId === 'chennai');
+  assert.ok(chennai, 'Chennai collectorate source must exist');
+  assert.equal(chennai.scanLatestNews, true);
+  assert.equal(chennai.enabled, false);
+  assert.equal(chennai.requiresManualReview, true);
+
+  for (const source of collectorates.filter((entry) => entry.districtId !== 'chennai')) {
+    assert.notEqual(source.scanLatestNews, true, source.sourceKey + ' has not been validated for homepage feed scanning');
+    assert.equal(source.enabled, false, source.sourceKey + ' must remain disabled');
+    assert.equal(source.requiresManualReview, true);
+  }
+});
