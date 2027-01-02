@@ -2773,7 +2773,7 @@ function createOtpRouteHandlers({
           consumedAt: nowDate
         }
       },
-      { new: true }
+      { returnDocument: 'after' }
     );
     return Boolean(consumed);
   };
@@ -3006,7 +3006,7 @@ function createOtpRouteHandlers({
             await OtpSessionModel.findOneAndUpdate(
               { phone: cleanPhone },
               { $set: sessionSetDoc },
-              { upsert: true, new: true }
+              { upsert: true, returnDocument: 'after' }
             );
           } catch (upsertErr) {
             if (upsertErr && upsertErr.code === 11000) {
@@ -3037,7 +3037,7 @@ function createOtpRouteHandlers({
               const retried = await OtpSessionModel.findOneAndUpdate(
                 { phone: cleanPhone },
                 { $set: sessionSetDoc },
-                { upsert: false, new: true }
+                { upsert: false, returnDocument: 'after' }
               );
               if (!retried) {
                 const dupPayload = {
@@ -3195,7 +3195,7 @@ function createOtpRouteHandlers({
               attempts: { $lt: maxAllowed }
             },
             { $inc: { attempts: 1 } },
-            { new: true }
+            { returnDocument: 'after' }
           );
 
           if (!incremented) {
@@ -3302,7 +3302,7 @@ function createOtpRouteHandlers({
               consumedAt: null
             }
           },
-          { new: true }
+          { returnDocument: 'after' }
         );
 
         if (!updatedSession) {
@@ -3400,7 +3400,7 @@ function createOtpRouteHandlers({
               updatedAt: new Date(nowFn())
             }
           },
-          { upsert: true, new: true }
+          { upsert: true, returnDocument: 'after' }
         );
 
         const safeCustomer = typeof customer?.toObject === 'function' ? customer.toObject() : { ...customer };
@@ -3490,7 +3490,7 @@ function createOtpRouteHandlers({
               updatedAt: new Date(nowFn())
             }
           },
-          { new: true }
+          { returnDocument: 'after' }
         );
 
         if (!customer) {
@@ -4228,7 +4228,7 @@ function createVaultRouteHandlers(deps = {}) {
         const result = await CustomerModel.findOneAndUpdate(
           buildPhoneFilter(cleanPhone),
           { $set: updateData },
-          { upsert: true, new: true }
+          { upsert: true, returnDocument: 'after' }
         );
         const obj = result && result.toObject ? result.toObject() : (result || updateData);
         if (obj) {
@@ -4550,7 +4550,7 @@ function createVaultRouteHandlers(deps = {}) {
               uploadedAt
             }
           },
-          { upsert: true, new: true }
+          { upsert: true, returnDocument: 'after' }
         );
 
         const canonicalCustDoc = {
@@ -4973,7 +4973,7 @@ function createApplicationRouteHandlers({
             result = await ApplicationModel.findOneAndUpdate(
               ownerWriteFilter,
               { $set: sanitizedPayload },
-              { upsert: !existing, new: true }
+              { upsert: !existing, returnDocument: 'after' }
             );
           } catch (saveErr) {
             if (saveErr && saveErr.code === 11000) {
@@ -5005,7 +5005,7 @@ function createApplicationRouteHandlers({
         const result = await ApplicationModel.findOneAndUpdate(
           { id: appId },
           { $set: sanitizedPayload },
-          { upsert: true, new: true }
+          { upsert: true, returnDocument: 'after' }
         );
         const obj = typeof result?.toObject === 'function' ? result.toObject() : result;
         return res.json({ success: true, ...obj });
@@ -6038,7 +6038,7 @@ function createPaymentWebhookHandler({
             updatedAt: new Date()
           }
         },
-        { new: true }
+        { returnDocument: 'after' }
       );
 
       if (!updated) {
@@ -6099,7 +6099,7 @@ app.post('/api/tokens', async (req, res) => {
     const result = await Token.findOneAndUpdate(
       { $or: [{ tokenNo: key }, { id: key }] },
       { $set: { ...tokenData, updatedAt: new Date() } },
-      { upsert: true, new: true }
+      { upsert: true, returnDocument: 'after' }
     );
     const obj = result.toObject ? result.toObject() : result;
     res.json({ success: true, ...obj });
@@ -6247,7 +6247,7 @@ app.post('/api/advertisements', async (req, res) => {
     const result = await Advertisement.findOneAndUpdate(
       { id: adId },
       { $set: safeAdPayload },
-      { upsert: true, new: true }
+      { upsert: true, returnDocument: 'after' }
     );
     const obj = result.toObject ? result.toObject() : result;
     res.json({ success: true, advertisement: obj });
@@ -6366,7 +6366,7 @@ function createLiveQueueSettingsHandlers({
         const updatedQuery = CenterSettingsModel.findOneAndUpdate(
           { key: 'live_queue_settings' },
           { $set: updateDoc },
-          { new: true, upsert: true, setDefaultsOnInsert: true }
+          { returnDocument: 'after', upsert: true, setDefaultsOnInsert: true }
         );
         const settings = typeof updatedQuery?.lean === 'function' ? await updatedQuery.lean() : await updatedQuery;
 
