@@ -16,7 +16,6 @@ test('disabled district collectorate source cannot be executed even when explici
   assert.equal(result.sourcesQueued, 0);
   assert.equal(result.sourcesAttempted, 0);
   assert.equal(result.persisted, false);
-  assert.equal(writeCalls.length, 0);
 });
 
 
@@ -101,6 +100,7 @@ test('explicit disabled district preview executes one source only in strict read
   assert.equal(result.dryRun, true);
   assert.equal(result.readOnly, true);
   assert.equal(result.persisted, false);
+  assert.equal(writeCalls.length, 0);
   assert.equal(result.sourcesQueued, 1);
   assert.equal(result.sourcesAttempted, 1);
   assert.equal(result.sourcesSucceeded, 1);
