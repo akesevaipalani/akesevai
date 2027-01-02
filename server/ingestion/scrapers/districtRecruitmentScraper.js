@@ -480,7 +480,9 @@ export function extractEcourtTableNotifications(html, sourceConfig, options = {}
     const cells = $row.find('td');
     if (cells.length < 3) return;
 
-    const rawTitle = $(cells[1] || cells[0]).text().replace(/\s+/g, ' ').trim();
+    const titleCell = $(cells[0]).text().replace(/\s+/g, ' ').trim();
+    const descriptionCell = $(cells[1]).text().replace(/\s+/g, ' ').trim();
+    const rawTitle = titleCell || descriptionCell;
     if (!rawTitle || /^(?:sl\.?\s*no\.?|s\.?\s*no\.?|post\s*name|recruitment(?:\s*(?:title|details|notice))?|name\s*of\s*the\s*post|description|\d{1,4}\.?)$/i.test(rawTitle)) return;
     if (isNonRecruitmentNotice(rawTitle)) return;
 
