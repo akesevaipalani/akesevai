@@ -64,3 +64,23 @@ test('all 28 state PSC sources are registered in the generic scraper map and cov
     assert.equal(typeof getScraperForSource(source.key), 'function', source.key + ' must be routed in the actual scraper map');
   }
 });
+
+test('CTET and KVS official notice policies accept only the explicitly approved S3WaaS PDF host', () => {
+  for (const sourceKey of ['ctet_cbse', 'kvs_delhi']) {
+    assert.equal(
+      validateExplicitSourceUrl('https://cdnbbsr.s3waas.gov.in/s3443dec3062d0286986e21dc0631734c9/uploads/2026/09/example.pdf', sourceKey, 'notice').valid,
+      true,
+      sourceKey + ' must accept the linked Government S3WaaS notice host'
+    );
+    assert.equal(
+      validateExplicitSourceUrl('https://untrusted.s3waas.gov.in/example.pdf', sourceKey, 'notice').valid,
+      false,
+      sourceKey + ' must reject unregistered S3WaaS hosts'
+    );
+    assert.equal(
+      validateExplicitSourceUrl('https://cdnbbsr.s3waas.gov.in/example.pdf', sourceKey, 'apply').valid,
+      false,
+      sourceKey + ' must not treat the notice CDN as an approved application host'
+    );
+  }
+});
