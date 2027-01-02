@@ -6,6 +6,7 @@ import {
   TAMIL_NADU_MUNICIPAL_CORPORATIONS,
   DISTRICT_OFFICIAL_SOURCES_REGISTRY
 } from './districtSourcesInventory.js';
+import { findRegisteredSourceByKey } from './sourcesConfig.js';
 
 test('Tamil Nadu district inventory contains 38 unique districts with official portal metadata', () => {
   assert.equal(TAMIL_NADU_38_DISTRICTS.length, 38);
@@ -60,4 +61,19 @@ test('only the verified Chennai collectorate scans homepage Latest News and rema
     assert.equal(source.enabled, false, source.sourceKey + ' must remain disabled');
     assert.equal(source.requiresManualReview, true);
   }
+});
+
+test('source lookup returns canonical Chennai district config with Latest News parser flag', () => {
+  const chennai = findRegisteredSourceByKey('dist_chennai_collectorate');
+  assert.ok(chennai);
+  assert.equal(chennai.key, 'dist_chennai_collectorate');
+  assert.equal(chennai.sourceType, 'html_s3waas_table');
+  assert.equal(chennai.scanLatestNews, true);
+  assert.equal(chennai.enabled, false);
+  assert.equal(chennai.requiresManualReview, true);
+
+  const coimbatore = findRegisteredSourceByKey('dist_coimbatore_collectorate');
+  assert.ok(coimbatore);
+  assert.notEqual(coimbatore.scanLatestNews, true);
+  assert.equal(coimbatore.enabled, false);
 });
