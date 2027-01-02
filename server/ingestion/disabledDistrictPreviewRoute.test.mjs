@@ -87,6 +87,7 @@ test('admin route accepts one disabled district only with explicit strict read-o
   assert.equal(runnerOptions.includeDistricts, true);
   assert.equal(runnerOptions.dryRun, true);
   assert.equal(runnerOptions.allowDisabledDistrictPreview, true);
+  assert.equal(runnerOptions.includePreviewItems, true);
   assert.equal(runnerOptions.maxSources, 1);
 });
 
