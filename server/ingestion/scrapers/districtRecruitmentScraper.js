@@ -314,11 +314,11 @@ function validateDistrictDatePair(rawStart, rawEnd, todayIso = getKolkataToday()
  * Unknown / ambiguous titles stay under the District Collector Office.
  */
 export function classifyDistrictAggregatorNotice(text = '') {
-  const value = String(text || '').replace(/\\s+/g, ' ').trim().toLowerCase();
-  if (/\\b(?:district health society|health society|nhm|medical officer|staff nurse|lab technician|laboratory technician|pharmacist|radiographer|health inspector|auxiliary nurse|anm|nursing officer|hospital attendant)\\b/i.test(value)) {
+  const value = String(text || '').replace(/\s+/g, ' ').trim().toLowerCase();
+  if (/\b(?:district health society|health society|nhm|medical officer|staff nurse|lab technician|laboratory technician|pharmacist|radiographer|health inspector|auxiliary nurse|anm|nursing officer|hospital attendant)\b/i.test(value)) {
     return { departmentId: 'district_health_society', department: 'District Health Society (DHS / NHM)', category: 'medical' };
   }
-  if (/\\b(?:district rural development|rural development|drda|panchayat union|block development officer|bdo|road overseer|junior draughting officer|draughtsman|panchayat secretary)\\b/i.test(value)) {
+  if (/\b(?:district rural development|rural development|drda|panchayat union|block development officer|bdo|road overseer|junior draughting officer|draughtsman|panchayat secretary)\b/i.test(value)) {
     return { departmentId: 'rural_development_panchayat_raj', department: 'District Rural Development Agency (DRDA)', category: 'other' };
   }
   return { departmentId: 'district_collectorate', department: 'District Collector Office', category: 'other' };
