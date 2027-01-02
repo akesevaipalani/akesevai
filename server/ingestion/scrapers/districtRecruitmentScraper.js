@@ -309,6 +309,21 @@ function validateDistrictDatePair(rawStart, rawEnd, todayIso = getKolkataToday()
  * Parses Standard NIC S3WaaS Recruitment Tables
  * Covers Collectorate, DHS, DRDA, DCPU, ATMA notices
  */
+/**
+ * Conservatively classify notices from the shared district NIC S3WaaS aggregator.
+ * Unknown / ambiguous titles stay under the District Collector Office.
+ */
+export function classifyDistrictAggregatorNotice(text = '') {
+  const value = String(text || '').replace(/\s+/g, ' ').trim().toLowerCase();
+  if (/\b(?:district health society|health society|nhm|medical officer|staff nurse|lab technician|laboratory technician|pharmacist|radiographer|health inspector|auxiliary nurse|anm|nursing officer|hospital attendant)\b/i.test(value)) {
+    return { departmentId: 'district_health_society', department: 'District Health Society (DHS / NHM)', category: 'medical' };
+  }
+  if (/\b(?:district rural development|rural development|drda|panchayat union|block development officer|bdo|road overseer|junior draughting officer|draughtsman|panchayat secretary)\b/i.test(value)) {
+    return { departmentId: 'rural_development_panchayat_raj', department: 'District Rural Development Agency (DRDA)', category: 'other' };
+  }
+  return { departmentId: 'district_collectorate', department: 'District Collector Office', category: 'other' };
+}
+
 export function extractS3waasTableNotifications(html, sourceConfig, options = {}) {
   const items = [];
   const $ = cheerio.load(html);
@@ -385,6 +400,7 @@ export function extractS3waasTableNotifications(html, sourceConfig, options = {}
     const todayIso = options.todayIso || getKolkataToday().isoDate;
     const dateCheck = validateDistrictDatePair(startCell, endCell, todayIso);
     const closingAnalysis = dateCheck.closingAnalysis;
+    const departmentClassification = classifyDistrictAggregatorNotice(rawTitle + ' ' + $row.text());
     const vacancies = extractExplicitVacancies(rawTitle);
     const qualification = extractExplicitQualification(rawTitle);
     const identityFingerprint = computeIdentityFingerprint(sourceConfig.organization, rawTitle, closingAnalysis.parsedIso || dateCheck.closingDate);
@@ -409,8 +425,9 @@ export function extractS3waasTableNotifications(html, sourceConfig, options = {}
 
     items.push({
       sourceKey: sourceConfig.sourceKey,
-      category: sourceConfig.departmentId === 'district_health_society' ? 'medical' : (sourceConfig.category || 'other'),
-      department: sourceConfig.departmentNameEn || 'District Collector Office',
+      category: departmentClassification.category,
+      department: departmentClassification.department,
+      departmentId: departmentClassification.departmentId,
       district: sourceConfig.districtId,
       districtIds: [sourceConfig.districtId],
       organization: sourceConfig.organization,
@@ -689,6 +706,20 @@ export async function scrapePilotDistrictSource(sourceConfig, options = {}) {
   const sourceKey = sourceConfig.sourceKey || sourceConfig.key;
   const recruitmentUrl = sourceConfig.recruitmentUrl || sourceConfig.url;
   const districtId = sourceConfig.districtId;
+  const departmentId = String(sourceConfig.departmentId || '').trim();
+  const recruitmentPath = String(recruitmentUrl || '').replace(/\/+$/, '').toLowerCase();
+  const isSharedDistrictAggregator = /\/notice_category\/recruitment$/.test(recruitmentPath);
+  if (isSharedDistrictAggregator && departmentId !== 'district_collectorate') {
+    return {
+      success: false,
+      source: sourceKey,
+      status: 409,
+      failureCode: 'SHARED_AGGREGATOR_REQUIRES_SINGLE_SOURCE',
+      error: 'SHARED_AGGREGATOR_REQUIRES_SINGLE_SOURCE: classify DHS / DRDA notices from the single Collectorate aggregator until independent official recruitment pages are validated',
+      items: [],
+      health: { sourceKey, districtId, departmentId, status: 'shared_aggregator_blocked', itemsExtracted: 0, timestamp: new Date().toISOString() }
+    };
+  }
 
   // 1. Validate districtId against the official 38-district Tamil Nadu registry (no artificial 15-district pilot cap)
   if (!districtId || !ALL_TN_38_DISTRICT_IDS.has(districtId)) {
