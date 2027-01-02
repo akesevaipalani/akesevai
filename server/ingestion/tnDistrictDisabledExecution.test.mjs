@@ -69,9 +69,21 @@ test('explicit disabled district preview executes one source only in strict read
     scraperOverrides: {
       dist_dindigul_collectorate: async () => {
         scraperCalls += 1;
-        return { success: true, items: [] };
+        return {
+          success: true,
+          items: [{
+            service: 'Sample District Recruitment',
+            postName: 'Sample District Recruitment',
+            notificationNo: 'DR-2027-01',
+            openingDate: '2027-01-01',
+            closingDate: '2027-01-09',
+            detailsLink: '',
+            officialPdfUrl: ''
+          }]
+        };
       }
     },
+    includePreviewItems: true,
     now: new Date('2026-12-31T07:00:00.000Z')
   });
 
@@ -85,6 +97,9 @@ test('explicit disabled district preview executes one source only in strict read
   assert.equal(result.newRecordsInserted, 0);
   assert.equal(result.autoPublishedCount, 0);
   assert.equal(result.sourceResults.dist_dindigul_collectorate.success, true);
+  assert.equal(result.sourceResults.dist_dindigul_collectorate.previewItems.length, 1);
+  assert.equal(result.sourceResults.dist_dindigul_collectorate.previewItems[0].service, 'Sample District Recruitment');
+  assert.equal(result.sourceResults.dist_dindigul_collectorate.previewItems[0].closingDate, '2027-01-09');
 });
 
 test('disabled district preview flag cannot bypass strict dry-run', async () => {
