@@ -2339,7 +2339,8 @@ export function isNotificationEligibleForPublicView(
 ) {
   if (!item || typeof item !== 'object') return false;
   if (item.published === false || item.isPublished === false) return false;
-  if (item.isVerified === false) return false;
+  // Missing verification flags are unknown legacy state, not verified evidence.
+  if (item.isVerified !== true || item.sourceIntegrityVerified !== true) return false;
   if (item.isQuarantined === true || item.quarantined === true || Boolean(String(item.quarantineReason || '').trim())) return false;
   if (item.isArchived === true) return false;
   if (item.isCancelled === true || item.examCancelled === true) return false;

@@ -798,7 +798,8 @@ test('Step 2.142 — All 7 dashboard views, pending sub-queues, lifecycleCounts 
       closingDate: '15-11-2026',
       examDate: '20-01-2027',
       ingestionStatus: 'published',
-      isVerified: true
+      isVerified: true,
+      sourceIntegrityVerified: true
     },
     {
       id: 'AKSEV-QA-2134-V-AWAITED',
@@ -808,7 +809,8 @@ test('Step 2.142 — All 7 dashboard views, pending sub-queues, lifecycleCounts 
       closingDate: '31-08-2026',
       examDate: '20-11-2026',
       ingestionStatus: 'published',
-      isVerified: true
+      isVerified: true,
+      sourceIntegrityVerified: true
     },
     {
       id: 'AKSEV-QA-2134-V-PUBLISHED',
@@ -822,7 +824,8 @@ test('Step 2.142 — All 7 dashboard views, pending sub-queues, lifecycleCounts 
       resultPublished: true,
       resultVerified: true,
       ingestionStatus: 'published',
-      isVerified: true
+      isVerified: true,
+      sourceIntegrityVerified: true
     },
     {
       id: 'AKSEV-QA-2134-V-ARCHIVED',
@@ -834,7 +837,8 @@ test('Step 2.142 — All 7 dashboard views, pending sub-queues, lifecycleCounts 
       ingestionStatus: 'published',
       status: 'closed',
       isArchived: true,
-      isVerified: true
+      isVerified: true,
+      sourceIntegrityVerified: true
     },
     {
       id: 'AKSEV-QA-2134-V-NEW-PEND',
@@ -1654,7 +1658,8 @@ test('Step 2.142 — Active public listings exclude expired/completed/archived n
       closingDate: '25-12-2026',
       examDate: '20-02-2027',
       ingestionStatus: 'published',
-      isVerified: true
+      isVerified: true,
+      sourceIntegrityVerified: true
     },
     {
       id: 'pub-upcoming',
@@ -1664,7 +1669,8 @@ test('Step 2.142 — Active public listings exclude expired/completed/archived n
       closingDate: '20-11-2026',
       examDate: '18-01-2027',
       ingestionStatus: 'published',
-      isVerified: true
+      isVerified: true,
+      sourceIntegrityVerified: true
     },
     {
       id: 'pub-result-awaited',
@@ -1675,7 +1681,8 @@ test('Step 2.142 — Active public listings exclude expired/completed/archived n
       examDate: '25-11-2026',
       detailsLink: 'https://www.tnusrb.tn.gov.in/pdfs/si_2026.pdf',
       ingestionStatus: 'published',
-      isVerified: true
+      isVerified: true,
+      sourceIntegrityVerified: true
     },
     {
       id: 'pub-result-done',
@@ -1689,7 +1696,8 @@ test('Step 2.142 — Active public listings exclude expired/completed/archived n
       resultPublished: true,
       resultVerified: true,
       ingestionStatus: 'published',
-      isVerified: true
+      isVerified: true,
+      sourceIntegrityVerified: true
     },
     {
       id: 'pub-archived-future-exam',
@@ -1700,7 +1708,8 @@ test('Step 2.142 — Active public listings exclude expired/completed/archived n
       examDate: '25-02-2027',
       isArchived: true,
       ingestionStatus: 'published',
-      isVerified: true
+      isVerified: true,
+      sourceIntegrityVerified: true
     }
   ], 'id');
 
@@ -2826,7 +2835,8 @@ test('Step 2.144 (L-2143-2) — Undated interview descriptions do not keep expir
     examDate: 'Interview based on GATE Score',
     ingestionStatus: 'published',
     status: 'active',
-    isVerified: true
+    isVerified: true,
+      sourceIntegrityVerified: true
   };
   assert.equal(isNotificationActive(ongcClosed, today), false);
   const enrichedOngc = enrichNotificationWithDateStatus(ongcClosed, today);
@@ -2843,7 +2853,8 @@ test('Step 2.144 (L-2143-2) — Undated interview descriptions do not keep expir
     examDate: 'Walk-in Interview on 28/12/2026',
     ingestionStatus: 'published',
     status: 'active',
-    isVerified: true
+    isVerified: true,
+      sourceIntegrityVerified: true
   };
   assert.equal(calculateInterviewStatus('Walk-in Interview on 28/12/2026', today).isUpcoming, true);
   assert.equal(hasFutureMonthOrPendingStage('Interview January 2027', today), true);
@@ -4993,7 +5004,8 @@ test('Step 2.148 L-2147-2 — executePublicNotificationsRefresh passes resolved 
       examDate: '25-02-2027',
       ingestionStatus: 'published',
       status: 'active',
-      isVerified: true
+      isVerified: true,
+      sourceIntegrityVerified: true
     },
     {
       id: 'ref-upcoming-2148',
@@ -5004,7 +5016,8 @@ test('Step 2.148 L-2147-2 — executePublicNotificationsRefresh passes resolved 
       examDate: '22-01-2027',
       ingestionStatus: 'published',
       status: 'active',
-      isVerified: true
+      isVerified: true,
+      sourceIntegrityVerified: true
     },
     {
       id: 'ref-awaited-2148',
@@ -5015,7 +5028,8 @@ test('Step 2.148 L-2147-2 — executePublicNotificationsRefresh passes resolved 
       examDate: '20-11-2026',
       ingestionStatus: 'published',
       status: 'active',
-      isVerified: true
+      isVerified: true,
+      sourceIntegrityVerified: true
     },
     {
       id: 'ref-result-2148',
@@ -5032,7 +5046,8 @@ test('Step 2.148 L-2147-2 — executePublicNotificationsRefresh passes resolved 
       lifecycleStatus: 'RESULT_PUBLISHED',
       ingestionStatus: 'published',
       status: 'active',
-      isVerified: true
+      isVerified: true,
+      sourceIntegrityVerified: true
     },
     {
       id: 'ref-cancelled-2148',
@@ -5045,7 +5060,8 @@ test('Step 2.148 L-2147-2 — executePublicNotificationsRefresh passes resolved 
       status: 'cancelled',
       isArchived: false,
       ingestionStatus: 'published',
-      isVerified: true
+      isVerified: true,
+      sourceIntegrityVerified: true
     }
   ], 'id');
 

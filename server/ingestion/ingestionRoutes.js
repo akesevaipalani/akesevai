@@ -1300,9 +1300,7 @@ export function registerNotificationAndIngestionRoutes(app, deps) {
 
     // Never substitute static seed notifications for Admin full DB listings or explicit status filters
     // (explicit status views on genuine empty DB must return [] rather than leaking unverified seeds).
-    let usedSeedFallback = false;
     if (!isAdminFullListing && !normStatusLower && (!rawList || rawList.length === 0)) {
-      usedSeedFallback = true;
       rawList = VERIFIED_ALL_EXAM_NOTIFICATIONS.filter((item) => {
         if (!category || category === 'all') return true;
         return normalizeCategoryStr(item.category) === normalizeCategoryStr(category);
@@ -1324,7 +1322,9 @@ export function registerNotificationAndIngestionRoutes(app, deps) {
       if (n.isArchived === true) return false;
       if (n.isCancelled === true || n.examCancelled === true) return false;
       if (n.isQuarantined === true || n.quarantined === true || Boolean(String(n.quarantineReason || '').trim())) return false;
-      if (!usedSeedFallback && n.isVerified === false) return false;
+      // Public exposure is fail-closed for both DB records and static seed fallback.
+      // Missing verification flags are legacy/unknown, never proof of official verification.
+      if (n.isVerified !== true || n.sourceIntegrityVerified !== true) return false;
       const lifecycleUpper = String(n.lifecycleStatus || '').trim().toUpperCase();
       if (
         lifecycleUpper === NOTIFICATION_LIFECYCLE_STATUS.CANCELLED ||

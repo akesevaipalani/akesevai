@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   enrichNotificationWithDateStatus,
   resolveNotificationAdminStatus,
+  isNotificationEligibleForPublicView,
   getKolkataToday
 } from '../../src/utils/notificationDateHelper.js';
 import { registerNotificationAndIngestionRoutes } from './ingestionRoutes.js';
@@ -171,7 +172,7 @@ function buildValidOfficialNotification(overrides = {}) {
   };
 }
 
-function setupRoutes(initialDocs = [], envOverrides = {}) {
+function setupRoutes(initialDocs = [], envOverrides = {}, seedNotifications = []) {
   const app = createMockExpressApp();
   const Notification = createInMemoryNotificationModel(initialDocs);
   const env = {
@@ -189,7 +190,7 @@ function setupRoutes(initialDocs = [], envOverrides = {}) {
       }
       return { isAdmin: false };
     },
-    VERIFIED_ALL_EXAM_NOTIFICATIONS: [],
+    VERIFIED_ALL_EXAM_NOTIFICATIONS: seedNotifications,
     syncAllVerifiedNotificationsFeed: async () => {},
     env
   });
@@ -446,8 +447,8 @@ test('5. Quarantine remediation requires confirmation, moves ONLY to pending_rev
       detailsLink: 'https://tnpsc.gov.in/Document/english/08_2026_Group2.pdf',
       applyLink: 'https://apply.tnpscexams.in/apply-now?advt=08-2026',
       openingDate: '01-11-2026',
-      closingDate: '25-12-2026',
-      examDate: '15-02-2027',
+      closingDate: '25-12-2027',
+      examDate: '15-02-2028',
       confirmRemediation: false
     }
   });
@@ -467,8 +468,8 @@ test('5. Quarantine remediation requires confirmation, moves ONLY to pending_rev
       detailsLink: 'https://tnpsc.gov.in/Document/english/08_2026_Group2.pdf',
       applyLink: 'https://apply.tnpscexams.in/apply-now?advt=08-2026',
       openingDate: '01-11-2026',
-      closingDate: '25-12-2026',
-      examDate: '15-02-2027',
+      closingDate: '25-12-2027',
+      examDate: '15-02-2028',
       auditNote: 'Verified PDF & direct apply link',
       ingestionStatus: 'published', // Client spoof attempt must be ignored!
       confirmRemediation: true
@@ -600,4 +601,43 @@ test('7. Admin authorization enforced on all verification, remediation, rejectio
   assert.equal(revResp.body.quarantineHistory.length, 1);
   assert.equal(revResp.body.revisionHistory.length, 1);
   assert.equal(revResp.body.revisionHistory[0].actor, 'admin_palani');
+});
+
+
+test('8. Public notification visibility fails closed when legacy verification flags are missing', async () => {
+  const verified = buildValidOfficialNotification({ id: 'public-verified' });
+  const missingFlags = buildValidOfficialNotification({
+    id: 'legacy-missing-verification',
+    isVerified: undefined,
+    sourceIntegrityVerified: undefined,
+    applicationDatesVerified: undefined,
+    sourceKey: ''
+  });
+  delete missingFlags.isVerified;
+  delete missingFlags.sourceIntegrityVerified;
+  delete missingFlags.applicationDatesVerified;
+
+  const explicitlyUnverified = buildValidOfficialNotification({
+    id: 'public-unverified',
+    isVerified: false,
+    sourceIntegrityVerified: false
+  });
+
+  assert.equal(isNotificationEligibleForPublicView(verified, { statusFilter: 'all', today: TODAY, lang: 'en' }), true);
+  assert.equal(isNotificationEligibleForPublicView(missingFlags, { statusFilter: 'all', today: TODAY, lang: 'en' }), false);
+  assert.equal(isNotificationEligibleForPublicView(explicitlyUnverified, { statusFilter: 'all', today: TODAY, lang: 'en' }), false);
+
+  const { app } = setupRoutes([verified, missingFlags, explicitlyUnverified]);
+  const publicFeed = await app.invoke('GET', '/api/notifications', {});
+  assert.equal(publicFeed.statusCode, 200);
+  assert.deepEqual(publicFeed.body.map((item) => item.id), ['public-verified']);
+
+  // Empty DB seed fallback must obey the same strict verification rule.
+  const { app: seedApp } = setupRoutes([], {}, [
+    buildValidOfficialNotification({ id: 'seed-verified' }),
+    buildValidOfficialNotification({ id: 'seed-unverified', isVerified: false, sourceIntegrityVerified: false })
+  ]);
+  const seedFeed = await seedApp.invoke('GET', '/api/notifications', {});
+  assert.equal(seedFeed.statusCode, 200);
+  assert.deepEqual(seedFeed.body.map((item) => item.id), ['seed-verified']);
 });
