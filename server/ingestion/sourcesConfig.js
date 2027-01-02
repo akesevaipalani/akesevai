@@ -444,6 +444,21 @@ export function getRegisteredIngestionSources({ includeDistricts = true } = {}) 
 export function findRegisteredSourceByKey(sourceKey) {
   const cleanKey = String(sourceKey || '').trim();
   if (!cleanKey) return null;
+
+  // Prefer the canonical district registry over the legacy collectorate alias.
+  // Both currently share a source key, but only the canonical entry carries
+  // per-district parser controls such as scanLatestNews.
+  const canonicalDistrictSource = DISTRICT_OFFICIAL_SOURCES_REGISTRY.find(
+    (source) => source.sourceKey === cleanKey
+  );
+  if (canonicalDistrictSource) {
+    return {
+      ...canonicalDistrictSource,
+      key: canonicalDistrictSource.sourceKey,
+      coverageTier: canonicalDistrictSource.coverageTier || 'district_department'
+    };
+  }
+
   return ALL_INGESTION_SOURCES.find((s) => s.key === cleanKey || s.sourceKey === cleanKey) || null;
 }
 
