@@ -25,11 +25,17 @@ test('district department inventory is registered but not falsely marked operati
 test('every district and municipal source uses an explicit exact-host notice allowlist', () => {
   for (const source of DISTRICT_OFFICIAL_SOURCES_REGISTRY) {
     const policy = getAllowedHostsForSource(source.sourceKey);
-    assert.equal(policy.known, true, source.sourceKey + ' must have an explicit domain policy');
-    const host = new URL(source.officialWebsiteUrl).hostname.toLowerCase();
-    assert.ok(policy.noticeHosts.has(host), source.sourceKey + ' official website host must be allowlisted');
-    const recruitmentHost = new URL(source.recruitmentUrl).hostname.toLowerCase();
-    assert.ok(policy.noticeHosts.has(recruitmentHost), source.sourceKey + ' recruitment URL host must be allowlisted');
+    if (source.sourceType === 'ecourts_recruitment_table' && !source.officialDomainPattern) {
+      assert.equal(policy.known, false, source.sourceKey + ' must be blocked until official court URL verification');
+      assert.equal(source.officialWebsiteUrl, '');
+      assert.equal(source.recruitmentUrl, '');
+    } else {
+      assert.equal(policy.known, true, source.sourceKey + ' must have an explicit domain policy');
+      const host = new URL(source.officialWebsiteUrl).hostname.toLowerCase();
+      assert.ok(policy.noticeHosts.has(host), source.sourceKey + ' official website host must be allowlisted');
+      const recruitmentHost = new URL(source.recruitmentUrl).hostname.toLowerCase();
+      assert.ok(policy.noticeHosts.has(recruitmentHost), source.sourceKey + ' recruitment URL host must be allowlisted');
+    }
     assert.equal(source.enabled, false, source.sourceKey + ' remains disabled until live validation');
     assert.equal(source.requiresManualReview, true);
   }
