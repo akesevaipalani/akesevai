@@ -324,6 +324,83 @@ export function classifyDistrictAggregatorNotice(text = '') {
   return { departmentId: 'district_collectorate', department: 'District Collector Office', category: 'other' };
 }
 
+/**
+ * Extract job-specific PDF notices surfaced in the district portal's homepage
+ * Latest News feed. These notices may not be listed in the Recruitment category.
+ * Missing application dates are deliberately retained as pending_review only.
+ */
+export function extractDistrictLatestNewsPdfNotifications(html, sourceConfig, options = {}) {
+  const items = [];
+  const $ = cheerio.load(html);
+  const baseUrl = sourceConfig.officialWebsiteUrl || sourceConfig.recruitmentUrl;
+  const sourceKey = sourceConfig.sourceKey || sourceConfig.key || '';
+  const seen = new Set();
+  const todayIso = options.todayIso || getKolkataToday().isoDate;
+  const employmentTitlePattern = /\b(?:recruitment|vacanc(?:y|ies)|post\s+of|posts\s+of|position\s+of|technical\s+assistant|office\s+assistant|intern|naturalist|staff\s+nurse|medical\s+officer|data\s+entry\s+operator|support\s+person|case\s+worker|project\s+assistant|field\s+assistant|accountant|driver|typist|stenographer|watchman|attender|worker)\b/i;
+
+  $('a[href]').each((_, anchor) => {
+    const rawTitle = $(anchor).text().replace(/\s+/g, ' ').trim();
+    if (!rawTitle || !employmentTitlePattern.test(rawTitle)) return;
+    const href = $(anchor).attr('href') || '';
+    const pdfUrl = resolveDistrictUrlSafe(href, baseUrl, sourceKey, 'notice', options);
+    if (!pdfUrl || !isPdfUrl(pdfUrl) || seen.has(pdfUrl)) return;
+    seen.add(pdfUrl);
+
+    const departmentClassification = classifyDistrictAggregatorNotice(rawTitle);
+    const vacancies = extractExplicitVacancies(rawTitle);
+    const qualification = extractExplicitQualification(rawTitle);
+    const identityFingerprint = computeIdentityFingerprint(
+      sourceConfig.organization,
+      rawTitle,
+      ''
+    );
+
+    items.push({
+      sourceKey,
+      category: departmentClassification.category,
+      department: departmentClassification.department,
+      departmentId: departmentClassification.departmentId,
+      district: sourceConfig.districtId,
+      districtIds: [sourceConfig.districtId],
+      organization: sourceConfig.organization,
+      service: rawTitle,
+      postName: rawTitle,
+      qualification: qualification || 'Refer Official Notification',
+      posts: vacancies || 'Not Specified',
+      vacancies: vacancies || 'Not Specified',
+      ageLimit: 'Refer Official Notification',
+      applicationFee: 'Refer Official Notification',
+      openingDate: '',
+      closingDate: '',
+      examDate: 'To Be Announced',
+      detailsLink: pdfUrl,
+      pdfUrl,
+      applyLink: '',
+      sourceUrl: baseUrl,
+      isExpired: false,
+      ingestionStatus: 'pending_review',
+      quarantineReason: null,
+      trustScore: 80,
+      identityFingerprint,
+      sourceEvidence: {
+        sourceKey,
+        officialDomain: sourceConfig.officialDomainPattern,
+        sourceUrl: baseUrl,
+        pdfUrl,
+        rawTitleExcerpt: rawTitle.substring(0, 150),
+        rawClosingDate: '',
+        evidenceClassification: 'OFFICIAL_HOMEPAGE_PDF_DATE_REVIEW_REQUIRED',
+        fetchedAt: new Date().toISOString()
+      }
+    });
+  });
+
+  return {
+    items,
+    note: items.length > 0 ? 'SUCCESS_LATEST_NEWS_PDF_EXTRACT' : 'NO_JOB_PDF_NOTICES_IN_LATEST_NEWS'
+  };
+}
+
 export function extractS3waasTableNotifications(html, sourceConfig, options = {}) {
   const items = [];
   const $ = cheerio.load(html);
@@ -830,6 +907,43 @@ export async function scrapePilotDistrictSource(sourceConfig, options = {}) {
     extractionResult = extractMunicipalCorpNotifications(fetchRes.html, sourceConfig, options);
   } else {
     extractionResult = extractS3waasTableNotifications(fetchRes.html, sourceConfig, options);
+  }
+
+  // Some NIC district portals publish recruitment PDFs in the homepage Latest
+  // News feed rather than the Recruitment category. Enable only per verified source.
+  if (
+    sourceConfig.scanLatestNews === true &&
+    sourceConfig.departmentId === 'district_collectorate' &&
+    sourceConfig.sourceType === 'html_s3waas_table'
+  ) {
+    const homepageUrl = sourceConfig.officialWebsiteUrl;
+    const homepageCheck = validateExplicitSourceUrl(homepageUrl, sourceKey, 'notice', {
+      allowHttpForLocalMock: Boolean(options.allowHttpForLocalMock)
+    });
+    if (homepageCheck.valid) {
+      await applyJitteredDelay(2000, 3000, Boolean(options.skipDelay || options.skipRateLimit));
+      const homepageRes = await safeFetchHtml(homepageUrl, {
+        sourceKey,
+        timeoutMs: options.timeoutMs || 15000,
+        maxRetries,
+        retryDelayMs: typeof options.retryDelayMs === 'number' ? options.retryDelayMs : 1500,
+        allowHttpForLocalMock: Boolean(options.allowHttpForLocalMock),
+        dnsLookup: options.dnsLookup,
+        skipRateLimit: Boolean(options.skipRateLimit)
+      });
+      if (homepageRes.ok) {
+        const latestNews = extractDistrictLatestNewsPdfNotifications(homepageRes.html, sourceConfig, options);
+        const existingPdfs = new Set(extractionResult.items.map(item => item.pdfUrl).filter(Boolean));
+        const additionalItems = latestNews.items.filter(item => !existingPdfs.has(item.pdfUrl));
+        extractionResult = {
+          ...extractionResult,
+          items: [...extractionResult.items, ...additionalItems],
+          note: additionalItems.length
+            ? 'SUCCESS_RECRUITMENT_AND_LATEST_NEWS_EXTRACT'
+            : extractionResult.note
+        };
+      }
+    }
   }
 
   return {
