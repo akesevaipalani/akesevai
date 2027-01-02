@@ -774,7 +774,7 @@ export async function runAllIngestionJobs(NotificationModel, options = {}) {
               },
               $inc: { attemptCount: 1 }
             },
-            { new: true }
+            { returnDocument: 'after' }
           );
           if (claimedJob) {
             activeJob = claimedJob.toObject ? claimedJob.toObject() : claimedJob;
@@ -839,7 +839,7 @@ export async function runAllIngestionJobs(NotificationModel, options = {}) {
             const jobMirror = await IngestionJob.findOneAndUpdate(
               { jobId, ownerRunId: runId, fencingToken, status: 'running' },
               { $set: { heartbeatAt: nowDt, leaseExpiresAt: renewed.leaseExpiresAt } },
-              { new: true }
+              { returnDocument: 'after' }
             );
             if (!jobMirror) {
               leaseLost = true;
