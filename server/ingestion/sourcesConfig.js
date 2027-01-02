@@ -1,6 +1,6 @@
 // server/ingestion/sourcesConfig.js
 // Master Registry of Official Government, Competitive Exam, Insurance, PSU & Tamil Nadu 38-District Sources
-import { TAMIL_NADU_38_DISTRICTS } from './districtSourcesInventory.js';
+import { TAMIL_NADU_38_DISTRICTS, DISTRICT_OFFICIAL_SOURCES_REGISTRY } from './districtSourcesInventory.js';
 
 export const OFFICIAL_EXAM_SOURCES = [
   // --- 1. TAMIL NADU STATE EXAMS ---
@@ -427,7 +427,14 @@ export const ALL_INGESTION_SOURCES = [
     coverageTier: s.coverageTier || 'national_state'
   })),
   ...STATE_PSC_DIRECTORY_SOURCES,
-  ...TN_38_DISTRICT_SOURCES
+  ...TN_38_DISTRICT_SOURCES,
+  // Keep every district department / local-body source addressable by the ingestion
+  // lifecycle. These remain disabled until source-specific manual validation passes.
+  ...DISTRICT_OFFICIAL_SOURCES_REGISTRY.map((source) => ({
+    ...source,
+    key: source.sourceKey,
+    coverageTier: source.coverageTier || 'district_department'
+  }))
 ];
 
 export function getRegisteredIngestionSources({ includeDistricts = true } = {}) {
