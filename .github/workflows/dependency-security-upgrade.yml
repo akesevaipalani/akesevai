@@ -4,6 +4,9 @@ on:
   push:
     branches:
       - fix/dependency-security-jan2027
+  pull_request:
+    branches:
+      - integration/staging-reconciliation
 
 permissions:
   contents: write
