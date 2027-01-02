@@ -51,7 +51,7 @@ test('pilot district source still passes pilot gate and remains subject to stric
     recruitmentUrl: 'https://untrusted.example/notice_category/recruitment/'
   });
   assert.equal(result.success, false);
-  assert.equal(result.failureCode, 'SECURITY_BLOCKED_URL');
+  assert.equal(result.failureCode, 'UNTRUSTED_NOTICE_DOMAIN');
   assert.equal(result.health.status, 'quarantined_domain_policy');
   assert.deepEqual(result.items, []);
 });
