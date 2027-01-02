@@ -58,8 +58,17 @@ test('pilot district source still passes pilot gate and remains subject to stric
 
 test('explicit disabled district preview executes one source only in strict read-only dry-run', async () => {
   let scraperCalls = 0;
+  const writeCalls = [];
+  const forbiddenWrite = async (...args) => {
+    writeCalls.push(args);
+    throw new Error('DRY_RUN_MUST_NOT_WRITE');
+  };
   const NotificationModel = {
-    find: () => ({ lean: async () => [] })
+    find: () => ({ lean: async () => [] }),
+    create: forbiddenWrite,
+    updateOne: forbiddenWrite,
+    findOneAndUpdate: forbiddenWrite,
+    bulkWrite: forbiddenWrite
   };
   const result = await runAllIngestionJobs(NotificationModel, {
     sourceKey: 'dist_dindigul_collectorate',
@@ -69,9 +78,21 @@ test('explicit disabled district preview executes one source only in strict read
     scraperOverrides: {
       dist_dindigul_collectorate: async () => {
         scraperCalls += 1;
-        return { success: true, items: [] };
+        return {
+          success: true,
+          items: [{
+            service: 'Sample District Recruitment',
+            postName: 'Sample District Recruitment',
+            notificationNo: 'DR-2027-01',
+            openingDate: '2027-01-01',
+            closingDate: '2027-01-09',
+            detailsLink: '',
+            officialPdfUrl: ''
+          }]
+        };
       }
     },
+    includePreviewItems: true,
     now: new Date('2026-12-31T07:00:00.000Z')
   });
 
@@ -79,12 +100,16 @@ test('explicit disabled district preview executes one source only in strict read
   assert.equal(result.dryRun, true);
   assert.equal(result.readOnly, true);
   assert.equal(result.persisted, false);
+  assert.equal(writeCalls.length, 0);
   assert.equal(result.sourcesQueued, 1);
   assert.equal(result.sourcesAttempted, 1);
   assert.equal(result.sourcesSucceeded, 1);
-  assert.equal(result.newRecordsInserted, 0);
+  assert.equal(result.newRecordsInserted, 1); // Preview estimate only; persisted remains false.
   assert.equal(result.autoPublishedCount, 0);
   assert.equal(result.sourceResults.dist_dindigul_collectorate.success, true);
+  assert.equal(result.sourceResults.dist_dindigul_collectorate.previewItems.length, 1);
+  assert.equal(result.sourceResults.dist_dindigul_collectorate.previewItems[0].service, 'Sample District Recruitment');
+  assert.equal(result.sourceResults.dist_dindigul_collectorate.previewItems[0].closingDate, '2027-01-09');
 });
 
 test('disabled district preview flag cannot bypass strict dry-run', async () => {

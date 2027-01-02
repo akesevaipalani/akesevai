@@ -1029,6 +1029,8 @@ export async function runAllIngestionJobs(NotificationModel, options = {}) {
         const extractedItems = scrapeResult.items || [];
         const srcStats = emptySourceStats();
         srcStats.itemsFound = extractedItems.length;
+        const previewItems = [];
+        const includePreviewItems = isStrictReadOnlyDryRun && options.includePreviewItems === true;
 
         const nowDt = getNow();
         const todayKolkata = getKolkataToday(nowDt);
@@ -1053,6 +1055,24 @@ export async function runAllIngestionJobs(NotificationModel, options = {}) {
             officialNotificationUrl: derivedOfficialNotificationUrl,
             posts: normalizeNotificationPosts(rawItem)
           };
+          if (includePreviewItems && previewItems.length < 25) {
+            const previewFields = [
+              'service', 'postName', 'notificationNo', 'officialNotificationNumber',
+              'organization', 'vacancies', 'qualification', 'ageLimit', 'applicationFee',
+              'openingDate', 'closingDate', 'examDate', 'sourcePublishedAt',
+              'detailsLink', 'officialPdfUrl', 'officialNotificationUrl', 'applyLink'
+            ];
+            const previewItem = { sourceKey: source.key };
+            for (const field of previewFields) {
+              const value = item[field];
+              if (typeof value === 'string') previewItem[field] = value.slice(0, 1000);
+              else if (typeof value === 'number' || typeof value === 'boolean') previewItem[field] = value;
+            }
+            if (Array.isArray(item.invalidDateFields)) {
+              previewItem.invalidDateFields = item.invalidDateFields.slice(0, 20).map((v) => String(v).slice(0, 120));
+            }
+            previewItems.push(previewItem);
+          }
           if (Array.isArray(item.invalidDateFields) && item.invalidDateFields.length > 0) {
             srcStats.invalidDateCount++;
           }
@@ -1389,7 +1409,8 @@ export async function runAllIngestionJobs(NotificationModel, options = {}) {
           success: true,
           ...srcStats,
           inserted: srcStats.newlyInserted,
-          duplicates: srcStats.duplicatesSkipped
+          duplicates: srcStats.duplicatesSkipped,
+          ...(includePreviewItems ? { previewItems } : {})
         };
 
         if (!isStrictReadOnlyDryRun) {
