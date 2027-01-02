@@ -172,7 +172,7 @@ function buildValidOfficialNotification(overrides = {}) {
   };
 }
 
-function setupRoutes(initialDocs = [], envOverrides = {}) {
+function setupRoutes(initialDocs = [], envOverrides = {}, seedNotifications = []) {
   const app = createMockExpressApp();
   const Notification = createInMemoryNotificationModel(initialDocs);
   const env = {
@@ -190,7 +190,7 @@ function setupRoutes(initialDocs = [], envOverrides = {}) {
       }
       return { isAdmin: false };
     },
-    VERIFIED_ALL_EXAM_NOTIFICATIONS: [],
+    VERIFIED_ALL_EXAM_NOTIFICATIONS: seedNotifications,
     syncAllVerifiedNotificationsFeed: async () => {},
     env
   });
@@ -631,4 +631,13 @@ test('8. Public notification visibility fails closed when legacy verification fl
   const publicFeed = await app.invoke('GET', '/api/notifications', {});
   assert.equal(publicFeed.statusCode, 200);
   assert.deepEqual(publicFeed.body.map((item) => item.id), ['public-verified']);
+
+  // Empty DB seed fallback must obey the same strict verification rule.
+  const { app: seedApp } = setupRoutes([], {}, [
+    buildValidOfficialNotification({ id: 'seed-verified' }),
+    buildValidOfficialNotification({ id: 'seed-unverified', isVerified: false, sourceIntegrityVerified: false })
+  ]);
+  const seedFeed = await seedApp.invoke('GET', '/api/notifications', {});
+  assert.equal(seedFeed.statusCode, 200);
+  assert.deepEqual(seedFeed.body.map((item) => item.id), ['seed-verified']);
 });
