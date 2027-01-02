@@ -16,6 +16,7 @@ test('disabled district collectorate source cannot be executed even when explici
   assert.equal(result.sourcesQueued, 0);
   assert.equal(result.sourcesAttempted, 0);
   assert.equal(result.persisted, false);
+  assert.equal(writeCalls.length, 0);
 });
 
 
@@ -58,8 +59,17 @@ test('pilot district source still passes pilot gate and remains subject to stric
 
 test('explicit disabled district preview executes one source only in strict read-only dry-run', async () => {
   let scraperCalls = 0;
+  const writeCalls = [];
+  const forbiddenWrite = async (...args) => {
+    writeCalls.push(args);
+    throw new Error('DRY_RUN_MUST_NOT_WRITE');
+  };
   const NotificationModel = {
-    find: () => ({ lean: async () => [] })
+    find: () => ({ lean: async () => [] }),
+    create: forbiddenWrite,
+    updateOne: forbiddenWrite,
+    findOneAndUpdate: forbiddenWrite,
+    bulkWrite: forbiddenWrite
   };
   const result = await runAllIngestionJobs(NotificationModel, {
     sourceKey: 'dist_dindigul_collectorate',
