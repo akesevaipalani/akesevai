@@ -463,14 +463,20 @@ function getRequestParam(req, key) {
   return undefined;
 }
 
-function resolveValidatedSourceKey(sourceKey, { includeDistricts = false } = {}) {
+function resolveValidatedSourceKey(sourceKey, { includeDistricts = false, allowDisabledDistrictPreview = false } = {}) {
   const pool = getRegisteredIngestionSources({ includeDistricts });
   if (sourceKey === undefined) {
     return { valid: true, normalized: '', sources: pool.filter((s) => s.enabled) };
   }
   const normalized = String(sourceKey).trim();
   const matchedSingle = normalized ? findRegisteredSourceByKey(normalized) : null;
-  const matched = matchedSingle && matchedSingle.enabled !== false ? [matchedSingle] : [];
+  const isPreviewableDisabledDistrict =
+    allowDisabledDistrictPreview &&
+    includeDistricts &&
+    matchedSingle?.enabled === false &&
+    Boolean(matchedSingle?.districtId) &&
+    matchedSingle?.requiresManualReview === true;
+  const matched = matchedSingle && (matchedSingle.enabled !== false || isPreviewableDisabledDistrict) ? [matchedSingle] : [];
   if (matched.length === 0) {
     return {
       valid: false,
@@ -487,6 +493,32 @@ function resolveValidatedSourceKey(sourceKey, { includeDistricts = false } = {})
     };
   }
   return { valid: true, normalized, sources: matched };
+}
+
+function resolveDisabledDistrictPreviewRequest(req, { dryRunCheck, includeDistricts, sourceKey }) {
+  const requested = String(getRequestParam(req, 'previewDisabledSources') || '').trim().toLowerCase() === 'true';
+  if (!requested) return { valid: true, enabled: false };
+  const source = sourceKey ? findRegisteredSourceByKey(String(sourceKey).trim()) : null;
+  const allowed =
+    dryRunCheck?.valid === true &&
+    dryRunCheck.value === true &&
+    includeDistricts === true &&
+    Boolean(sourceKey) &&
+    source?.enabled === false &&
+    Boolean(source?.districtId) &&
+    source?.requiresManualReview === true;
+  if (!allowed) {
+    return {
+      valid: false,
+      status: 400,
+      body: {
+        success: false,
+        error: 'INVALID_DISABLED_SOURCE_PREVIEW',
+        message: 'previewDisabledSources=true requires dryRun=true, includeDistricts=true, and exactly one registered disabled district source.'
+      }
+    };
+  }
+  return { valid: true, enabled: true };
 }
 
 function buildEnforcedNoAutoPublishEnv(env = {}) {
@@ -1014,14 +1046,22 @@ export function registerNotificationAndIngestionRoutes(app, deps) {
   async function executeWorkerTickRequest(req, res, { isSecretValid }) {
     const rawSourceKey = getRequestParam(req, 'sourceKey');
     const includeDistricts = String(getRequestParam(req, 'includeDistricts') || '').trim().toLowerCase() === 'true';
-    const sourceCheck = resolveValidatedSourceKey(rawSourceKey, { includeDistricts });
-    if (!sourceCheck.valid) {
-      return res.status(sourceCheck.status).json(sourceCheck.body);
-    }
-
     const dryRunCheck = resolveDryRunParam(req);
     if (!dryRunCheck.valid) {
       return res.status(dryRunCheck.status).json(dryRunCheck.body);
+    }
+    const previewCheck = resolveDisabledDistrictPreviewRequest(req, {
+      dryRunCheck,
+      includeDistricts,
+      sourceKey: rawSourceKey
+    });
+    if (!previewCheck.valid) return res.status(previewCheck.status).json(previewCheck.body);
+    const sourceCheck = resolveValidatedSourceKey(rawSourceKey, {
+      includeDistricts,
+      allowDisabledDistrictPreview: previewCheck.enabled
+    });
+    if (!sourceCheck.valid) {
+      return res.status(sourceCheck.status).json(sourceCheck.body);
     }
     const parsedDryRun = dryRunCheck.provided ? dryRunCheck.value : undefined;
     const isDryRunRequest = dryRunCheck.value === true;
@@ -1039,6 +1079,7 @@ export function registerNotificationAndIngestionRoutes(app, deps) {
       const summary = await ingestionRunner(Notification, {
         sourceKey: sourceCheck.normalized || undefined,
         includeDistricts,
+        allowDisabledDistrictPreview: previewCheck.enabled,
         sourceOffset,
         dryRun: true,
         maxSources: batchLimit,
@@ -3134,14 +3175,22 @@ export function registerNotificationAndIngestionRoutes(app, deps) {
         return await executeWorkerTickRequest(req, res, { isSecretValid });
       }
 
-      const sourceCheck = resolveValidatedSourceKey(sourceKey, { includeDistricts });
-      if (!sourceCheck.valid) {
-        return res.status(sourceCheck.status).json(sourceCheck.body);
-      }
-
       const dryRunCheck = resolveDryRunParam(req);
       if (!dryRunCheck.valid) {
         return res.status(dryRunCheck.status).json(dryRunCheck.body);
+      }
+      const previewCheck = resolveDisabledDistrictPreviewRequest(req, {
+        dryRunCheck,
+        includeDistricts,
+        sourceKey
+      });
+      if (!previewCheck.valid) return res.status(previewCheck.status).json(previewCheck.body);
+      const sourceCheck = resolveValidatedSourceKey(sourceKey, {
+        includeDistricts,
+        allowDisabledDistrictPreview: previewCheck.enabled
+      });
+      if (!sourceCheck.valid) {
+        return res.status(sourceCheck.status).json(sourceCheck.body);
       }
       const parsedDryRun = dryRunCheck.provided ? dryRunCheck.value : undefined;
       const isDryRunRequest = dryRunCheck.value === true;
@@ -3218,6 +3267,7 @@ export function registerNotificationAndIngestionRoutes(app, deps) {
       const summary = await ingestionRunner(Notification, {
         sourceKey: sourceCheck.normalized || undefined,
         includeDistricts,
+        allowDisabledDistrictPreview: previewCheck.enabled,
         sourceOffset: Number.isInteger(parsedOffset) && parsedOffset >= 0 ? parsedOffset : undefined,
         dryRun: isDryRunRequest,
         maxSources: Number.isFinite(parsedMax) && parsedMax > 0 ? parsedMax : undefined,
